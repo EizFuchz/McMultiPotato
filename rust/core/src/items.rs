@@ -15,6 +15,8 @@ pub struct Item {
     pub tool: u8,
     /// What stays in the crafting grid, such as the bucket after using the milk. 0 for nothing.
     pub leftover: u16,
+    /// For how many ticks it keeps a furnace burning.
+    pub fuel: u16,
     pub food: Option<Food>,
 }
 

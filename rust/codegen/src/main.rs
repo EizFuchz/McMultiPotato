@@ -76,6 +76,21 @@ const SYNCHRONIZED: &[&str] = &[
 const EXTRA_STATES: &[(&str, &str, &str, &str)] =
     &[("SNOWY_GRASS_BLOCK", "grass_block", "snowy", "true")];
 
+const SOUNDS: &[&str] = &[
+    "block.barrel.close",
+    "block.barrel.open",
+    "block.chest.close",
+    "block.chest.open",
+    "block.copper_chest.close",
+    "block.copper_chest.open",
+    "block.copper_chest_oxidized.close",
+    "block.copper_chest_oxidized.open",
+    "block.copper_chest_weathered.close",
+    "block.copper_chest_weathered.open",
+    "block.ender_chest.close",
+    "block.ender_chest.open",
+];
+
 /// Entry names of each registry, without `minecraft:`. The position is the numeric ID.
 type Registries = BTreeMap<String, Vec<String>>;
 
@@ -253,10 +268,20 @@ fn ids(
         ("ENTITY_FALLING_BLOCK", "entity_type", "falling_block"),
         ("ENTITY_ITEM", "entity_type", "item"),
         ("ENTITY_PLAYER", "entity_type", "player"),
+        ("MENU_BLAST_FURNACE", "menu", "blast_furnace"),
+        ("MENU_CHEST", "menu", "generic_9x3"),
         ("MENU_CRAFTING", "menu", "crafting"),
+        ("MENU_DOUBLE_CHEST", "menu", "generic_9x6"),
+        ("MENU_FURNACE", "menu", "furnace"),
+        ("MENU_SMOKER", "menu", "smoker"),
     ] {
         let id = index(built_in, registry, entry)?;
         writeln!(code, "    pub const {name}: i32 = {id};")?;
+    }
+    for name in SOUNDS {
+        let id = index(built_in, "sound_event", name)?;
+        let name = constant(name.trim_start_matches("block."));
+        writeln!(code, "    pub const SOUND_{name}: i32 = {id};")?;
     }
     code += "}\n\n/// Numbers of the biomes.\npub mod biome {\n";
     for (id, name) in synchronized["worldgen/biome"].iter().enumerate() {

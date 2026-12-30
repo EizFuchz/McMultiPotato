@@ -16,6 +16,7 @@ pub mod body;
 pub mod bytes;
 pub mod cache;
 pub mod chunk;
+pub mod containers;
 pub mod crafting;
 pub mod deflate;
 pub mod edits;

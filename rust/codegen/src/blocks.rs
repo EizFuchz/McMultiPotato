@@ -21,6 +21,7 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Slab", "type", "top bottom double"),
     ("Chest", "type", "single left right"),
     ("Hinge", "hinge", "left right"),
+    ("Lit", "lit", "true false"),
     ("Open", "open", "true false"),
     ("Powered", "powered", "true false"),
     ("Part", "part", "head foot"),
@@ -91,7 +92,7 @@ const ITEMS: &[(&str, &str)] = &[
     ("powder_snow_bucket", "powder_snow"),
 ];
 
-/// Blocks that open a window, which the server doesn't have. A click on them places nothing.
+/// Blocks that open a window, even if the server doesn't have it. A click on them places nothing.
 const MENUS: &str = "chest trapped_chest ender_chest barrel crafting_table furnace blast_furnace \
     smoker brewing_stand anvil chipped_anvil damaged_anvil enchanting_table grindstone \
     stonecutter loom cartography_table smithing_table hopper dispenser dropper beacon crafter";
@@ -272,6 +273,7 @@ pub fn blocks(
             "LOW",
             height < 1.0 && (height > 0.0 || motion.contains(name)),
         );
+        flag("OPAQUE", survival.is_opaque(name));
         let (breaking, needs_tool) = survival.block(number, block)?;
         if needs_tool {
             flags.push("NEEDS_TOOL");

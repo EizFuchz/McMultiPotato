@@ -15,12 +15,13 @@ public class Facts {
         Bootstrap.bootStrap();
 
         StringJoiner hardness = new StringJoiner(",\n"), tools = new StringJoiner(",\n");
-        StringJoiner heights = new StringJoiner(",\n");
+        StringJoiner heights = new StringJoiner(",\n"), conductors = new StringJoiner(",\n");
         for (var block : BuiltInRegistries.BLOCK) {
             var name = BuiltInRegistries.BLOCK.getKey(block);
             hardness.add("\"" + name + "\": " + block.defaultDestroyTime());
             var shape = block.defaultBlockState().getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             heights.add("\"" + name + "\": " + (shape.isEmpty() ? 0 : shape.max(Direction.Axis.Y)));
+            if (block.defaultBlockState().isRedstoneConductor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) conductors.add("\"" + name + "\"");
             if (block.defaultBlockState().requiresCorrectToolForDrops()) tools.add("\"" + name + "\"");
         }
         StringJoiner leftovers = new StringJoiner(",\n");
@@ -31,7 +32,7 @@ public class Facts {
             leftovers.add("\"" + name + "\": \"" + left.item().getRegisteredName() + "\"");
         }
         out.println("{\"hardness\": {\n" + hardness + "},\n\"heights\": {\n" + heights + "},\n\"needs_tool\": [\n" + tools
-            + "],\n\"crafting_leftovers\": {\n" + leftovers + "}}");
+            + "],\n\"conductors\": [\n" + conductors + "],\n\"crafting_leftovers\": {\n" + leftovers + "}}");
         out.close();
     }
 }

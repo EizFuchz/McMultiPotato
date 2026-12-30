@@ -20,21 +20,23 @@ pub const NONE: u16 = u16::MAX;
 
 pub mod flags {
     /// Another block can take its place without breaking it first.
-    pub const REPLACEABLE: u8 = 1;
+    pub const REPLACEABLE: u16 = 1;
     /// Players can't walk through it.
-    pub const SOLID: u8 = 2;
+    pub const SOLID: u16 = 2;
     /// It breaks without a block below.
-    pub const STANDING: u8 = 4;
+    pub const STANDING: u16 = 4;
     /// Fences connect to all of its sides.
-    pub const FULL: u8 = 8;
+    pub const FULL: u16 = 8;
     /// A click opens or closes it, or flips it.
-    pub const SWITCH: u8 = 16;
+    pub const SWITCH: u16 = 16;
     /// A click opens a window in the original game.
-    pub const MENU: u8 = 32;
+    pub const MENU: u16 = 32;
     /// It only drops something for the right tool.
-    pub const NEEDS_TOOL: u8 = 64;
+    pub const NEEDS_TOOL: u16 = 64;
     /// It is lower than a whole block. Nothing that falls on it can stay there.
-    pub const LOW: u8 = 128;
+    pub const LOW: u16 = 128;
+    /// It is whole and lets nothing through. A chest below it stays closed.
+    pub const OPAQUE: u16 = 256;
 }
 
 /// How the direction of a new block is found.
@@ -76,6 +78,7 @@ pub enum Property {
     Half,
     Hanging,
     Hinge,
+    Lit,
     North,
     Open,
     Part,
@@ -103,7 +106,7 @@ pub struct Block {
     /// The block that takes its place at a wall, or [`NONE`].
     pub wall: u16,
     pub rule: Rule,
-    pub flags: u8,
+    pub flags: u16,
     pub properties: &'static [PropertyInfo],
     /// In hundredths. [`NONE`] means that players can't break it.
     pub hardness: u16,
@@ -113,7 +116,8 @@ pub struct Block {
 }
 
 impl Block {
-    fn index(state: u16) -> usize {
+    /// The number of the block itself.
+    pub fn index(state: u16) -> usize {
         BLOCKS.partition_point(|block| block.first <= state) - 1
     }
 
@@ -121,7 +125,7 @@ impl Block {
         &BLOCKS[Self::index(state)]
     }
 
-    pub fn has(&self, flag: u8) -> bool {
+    pub fn has(&self, flag: u16) -> bool {
         self.flags & flag != 0
     }
 
@@ -168,7 +172,7 @@ impl Block {
         }
     }
 
-    fn is(&self, other: &Self) -> bool {
+    pub fn is(&self, other: &Self) -> bool {
         self.first == other.first
     }
 }
@@ -224,7 +228,7 @@ impl Direction {
         }
     }
 
-    fn step(self) -> (i32, i32, i32) {
+    pub fn step(self) -> (i32, i32, i32) {
         match self {
             Down => (0, -1, 0),
             Up => (0, 1, 0),
@@ -481,14 +485,8 @@ impl<'a, W: Blocks> Draft<'a, W> {
 
     /// The other half of a double chest, and its state as a single one.
     fn other_half_of_chest(&mut self, at: Pos, state: u16) -> Option<(Pos, u16)> {
+        let other = at.next(direction_of_other_half(state)?);
         let block = Block::of(state);
-        let facing = block.facing(state)?;
-        let side = match block.get(state, Property::Chest)? {
-            1 => facing.clockwise(),
-            2 => facing.clockwise().opposite(),
-            _ => return None,
-        };
-        let other = at.next(side);
         let state = self.block(other);
         let same = Block::of(state).is(block);
         same.then(|| (other, block.with(state, Property::Chest, 0)))
@@ -831,6 +829,17 @@ fn connects(rule: Rule, other: u16, side: Direction) -> bool {
             .is_some_and(|facing| facing.axis() != side.axis()),
         (_, Rule::Stairs) => block.facing(other) == Some(side.opposite()),
         _ => block.has(flags::FULL) || block.get(other, Property::Slab) == Some(2),
+    }
+}
+
+/// Where the other half of a double chest is.
+pub fn direction_of_other_half(chest: u16) -> Option<Direction> {
+    let block = Block::of(chest);
+    let right = block.facing(chest)?.clockwise();
+    match block.get(chest, Property::Chest)? {
+        1 => Some(right),
+        2 => Some(right.opposite()),
+        _ => None,
     }
 }
 

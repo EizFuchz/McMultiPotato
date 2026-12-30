@@ -3276,7 +3276,24 @@ pub mod registry {
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
     pub const ENTITY_ITEM: i32 = 72;
     pub const ENTITY_PLAYER: i32 = 159;
+    pub const MENU_BLAST_FURNACE: i32 = 10;
+    pub const MENU_CHEST: i32 = 2;
     pub const MENU_CRAFTING: i32 = 12;
+    pub const MENU_DOUBLE_CHEST: i32 = 5;
+    pub const MENU_FURNACE: i32 = 14;
+    pub const MENU_SMOKER: i32 = 22;
+    pub const SOUND_BARREL_CLOSE: i32 = 140;
+    pub const SOUND_BARREL_OPEN: i32 = 141;
+    pub const SOUND_CHEST_CLOSE: i32 = 347;
+    pub const SOUND_CHEST_OPEN: i32 = 349;
+    pub const SOUND_COPPER_CHEST_CLOSE: i32 = 405;
+    pub const SOUND_COPPER_CHEST_OPEN: i32 = 406;
+    pub const SOUND_COPPER_CHEST_OXIDIZED_CLOSE: i32 = 409;
+    pub const SOUND_COPPER_CHEST_OXIDIZED_OPEN: i32 = 410;
+    pub const SOUND_COPPER_CHEST_WEATHERED_CLOSE: i32 = 407;
+    pub const SOUND_COPPER_CHEST_WEATHERED_OPEN: i32 = 408;
+    pub const SOUND_ENDER_CHEST_CLOSE: i32 = 587;
+    pub const SOUND_ENDER_CHEST_OPEN: i32 = 588;
 }
 
 /// Numbers of the biomes.

@@ -2,21 +2,20 @@
 
 use crate::{
     blocks::{
-        self, Block, Blocks, Changes, Click, Direction, Draft, Pos, flags, is_climbable,
+        self, Block, Blocks, Changes, Click, Direction, Draft, Pos, Property, flags, is_climbable,
         is_replaceable, is_wet,
     },
     body::{Body, Cause, MAX_AIR, Posture, pos},
     bytes::{Put, Writer},
+    containers::{Containers, Kind, MAX_FURNACES, Opened, ender_chest},
     edits::{Edits, Failed, Flash},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
     generated::ids::{
-        block::{
-            AIR, CRAFTING_TABLE, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, LAVA, SLIME_BLOCK, STONE, WATER,
-        },
+        block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, LAVA, SLIME_BLOCK, STONE, WATER},
         item::{BUCKET, HANGING_ROOTS, LAVA_BUCKET, WATER_BUCKET},
         packet::play::clientbound,
     },
-    inventory::{Inventory, OTHER_HAND, Stack, Thrown, Window},
+    inventory::{self, Inventory, OTHER_HAND, Stack, Thrown},
     items::{Item, Way},
     loose::{Loose, Pile},
     mining::{self, Random},
@@ -150,16 +149,6 @@ struct Eating {
     until: u32,
 }
 
-/// What a click on a block did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Clicked {
-    Nothing,
-    /// Something was placed, opened or closed.
-    Changed,
-    /// A window should open.
-    Opened,
-}
-
 pub struct Player {
     /// The number of the player's entity.
     pub id: i32,
@@ -178,12 +167,17 @@ pub struct Player {
     pub inventory: Inventory,
     /// What a dead player died of, and when.
     pub death: Option<(Cause, u32)>,
+    /// Something to say to this player only.
+    pub hint: Option<&'static str>,
     /// Whether the client has to be told that it finished eating.
     pub has_eaten: bool,
     /// Whether the player died a moment ago, so that others don't see them any more.
     pub gone: bool,
     /// Counts up when the player comes back.
     pub life: u8,
+    /// The block that is open, and whether the client doesn't know that yet.
+    pub opened: Option<Opened>,
+    pub has_new_window: bool,
     digging: Option<Digging>,
     eating: Option<Eating>,
 }
@@ -276,6 +270,7 @@ pub struct Game<'a, F> {
     pub news: News,
     pub pile: &'a mut Pile,
     pub falling: FallingBlocks,
+    pub containers: &'a mut Containers,
     /// Counts steps of 50 ms.
     pub ticks: u32,
     /// When the next one is due.
@@ -290,15 +285,25 @@ pub struct Game<'a, F> {
 const ROUNDS: usize = 16;
 
 impl<'a, F: Flash> Game<'a, F> {
-    pub fn new(seed: u32, edits: Edits<'a, F>, pile: &'a mut Pile) -> Self {
+    /// Both `pile` and `containers` must be new.
+    pub fn new(
+        seed: u32,
+        edits: Edits<'a, F>,
+        pile: &'a mut Pile,
+        containers: &'a mut Containers,
+    ) -> Self {
         let terrain = Terrain::new(seed);
+        let mut world = World::new(terrain, edits);
+        // If that fails, the furnaces go on once someone opens them.
+        let _ = containers.restore(&mut world);
         Self {
-            spawn: terrain.spawn(),
-            world: World::new(terrain, edits),
+            spawn: world.terrain.spawn(),
+            world,
             players: [const { None }; MAX_PLAYERS],
             news: News::new(),
             pile,
             falling: FallingBlocks::new(),
+            containers,
             ticks: 0,
             next_tick: None,
             random: Random::new(seed),
@@ -356,9 +361,12 @@ impl<'a, F: Flash> Game<'a, F> {
             body,
             inventory,
             death: None,
+            hint: None,
             has_eaten: false,
             gone: false,
             life: 0,
+            opened: None,
+            has_new_window: false,
             digging: None,
             eating: None,
         });
@@ -395,18 +403,35 @@ impl<'a, F: Flash> Game<'a, F> {
         self.world.edits.tidy_up()?;
         // Players leave without a word when the power goes out, so they are stored now and then.
         self.rounds += 1;
-        if self.rounds.is_multiple_of(ROUNDS)
-            && let Some(player) = &self.players[self.rounds / ROUNDS % MAX_PLAYERS]
-        {
-            player.save(&mut self.world.edits)?;
+        if self.rounds.is_multiple_of(ROUNDS) {
+            return self.save(self.rounds / ROUNDS % MAX_PLAYERS);
+        }
+        const EVERY: usize = 4;
+        let furnace = self.rounds / EVERY % MAX_FURNACES;
+        if self.rounds % EVERY == 1 && !self.is_furnace_open(furnace) {
+            self.containers
+                .save_furnace(&mut self.world.edits, furnace)?;
         }
         Ok(())
+    }
+
+    /// Stores how a player is doing, and what they have open. Both at the same time, because items
+    /// may have moved from one to the other.
+    fn save(&mut self, slot: usize) -> Result<(), Failed> {
+        let Some(player) = &self.players[slot] else {
+            return Ok(());
+        };
+        if let Some(opened) = &player.opened {
+            self.containers.save(&mut self.world.edits, opened)?;
+        }
+        player.save(&mut self.world.edits)
     }
 
     pub fn leave(&mut self, slot: usize) {
         self.respawn(slot); // only if the player is dead
         self.stop_digging(slot);
-        self.with_inventory(slot, |inventory, thrown| inventory.close(thrown));
+        // The next one who opens it reports it if something can't be stored.
+        let _ = self.close(slot);
         if let Some(player) = self.players[slot].take() {
             // If that fails, the player starts at the spawn point again.
             let _ = player.save(&mut self.world.edits);
@@ -427,7 +452,7 @@ impl<'a, F: Flash> Game<'a, F> {
             return;
         };
         let (at, speed) = player.throw();
-        let mut stacks = [Stack::default(); 8];
+        let mut stacks = [Stack::default(); 10]; // the crafting grid and the mouse
         let mut count = 0;
         act(&mut player.inventory, &mut |stack| {
             if count < stacks.len() {
@@ -463,7 +488,7 @@ impl<'a, F: Flash> Game<'a, F> {
     fn tick(&mut self) -> Result<(), Failed> {
         self.ticks = self.ticks.wrapping_add(1);
         self.pile.tick(&mut self.world);
-        let mut result = self.let_fall();
+        let mut result = self.let_fall().and(self.burn());
         for slot in 0..MAX_PLAYERS {
             let Some(player) = &mut self.players[slot] else {
                 continue;
@@ -473,6 +498,12 @@ impl<'a, F: Flash> Game<'a, F> {
                 player.gone = self.ticks.wrapping_sub(since) >= VISIBLE;
                 continue;
             }
+            if player.opened.is_some() {
+                result = result.and(self.look_into(slot));
+            }
+            let Some(player) = &mut self.players[slot] else {
+                continue;
+            };
             let news = &mut self.news;
             let Player { inventory, id, .. } = player;
             self.pile.collect(&player.at, |item| {
@@ -493,6 +524,214 @@ impl<'a, F: Flash> Game<'a, F> {
                 result = result.and(self.dig_on(slot));
                 self.eat(slot);
                 self.live(slot);
+            }
+        }
+        result
+    }
+
+    /// Opens a block that has a window.
+    fn open(&mut self, slot: usize, at: Pos, kind: Kind) -> Result<(), Failed> {
+        self.close(slot)?;
+        let state = self.world.block(at);
+        let other = blocks::direction_of_other_half(state).map(|side| at.next(side));
+        let other = other.filter(|&other| {
+            let same = Block::of(state).is(Block::of(self.world.block(other)));
+            kind == Kind::Chest && same
+        });
+        let is_covered = [Some(at), other].into_iter().flatten().any(|at| {
+            let above = self.world.block(at.next(Direction::Up));
+            kind.has_lid() && Block::of(above).has(flags::OPAQUE)
+        });
+        if is_covered {
+            return Ok(());
+        }
+        // The right half holds the upper rows.
+        let is_right = Block::of(state).get(state, Property::Chest) == Some(2);
+        let halves = match other {
+            Some(other) if !is_right => (other, Some(at)),
+            other => (at, other),
+        };
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
+        let own = ender_chest(places::hash(&player.name));
+        let edits = &mut self.world.edits;
+        let Some(opened) = self.containers.open(edits, kind, halves, own)? else {
+            player.hint = Some("Too many furnaces are burning already");
+            return Ok(());
+        };
+        player.opened = Some(opened);
+        player.has_new_window = true;
+        player.inventory.window = opened.window();
+        let inventory = &mut player.inventory;
+        (self.containers).show(&opened, |slot, stack| inventory.set_shelf(slot, stack));
+        self.move_lid(&opened, true);
+        Ok(())
+    }
+
+    /// Closes a player's window, and stores what was in it.
+    pub fn close(&mut self, slot: usize) -> Result<(), Failed> {
+        self.with_inventory(slot, |inventory, thrown| inventory.close(thrown));
+        let player = self.players[slot].as_mut();
+        let Some(opened) = player.and_then(|player| player.opened.take()) else {
+            return Ok(());
+        };
+        if opened.kind == Kind::CraftingTable {
+            return Ok(());
+        }
+        self.move_lid(&opened, false);
+        let edits = &mut self.world.edits;
+        let others = self.players.iter().flatten();
+        let others = others.filter_map(|player| player.opened.as_ref());
+        let result = self.containers.close(edits, &opened, others);
+        match &self.players[slot] {
+            Some(player) => result.and(player.save(edits)),
+            None => result,
+        }
+    }
+
+    fn is_furnace_open(&self, place: usize) -> bool {
+        let mut opened = self.players.iter().flatten().filter_map(|p| p.opened);
+        opened.any(|opened| opened.furnace() == Some(place))
+    }
+
+    /// Tells everyone that a chest was opened or closed by one more player.
+    fn move_lid(&mut self, opened: &Opened, opens: bool) {
+        for at in opened.blocks() {
+            let state = self.world.block(at);
+            let Some(sounds) = opened.kind.sounds(state) else {
+                return;
+            };
+            let players = self.players.iter().flatten();
+            let viewers = players
+                .filter_map(|player| player.opened.as_ref())
+                .filter(|other| other.kind == opened.kind && other.blocks().any(|b| b == at))
+                .count();
+            let is_first_or_last = viewers == usize::from(opens);
+            let block = Block::of(state);
+            if opened.kind.has_lid() {
+                self.news.publish(None, |p| {
+                    const VIEWERS: u8 = 1;
+                    p.varint(clientbound::BLOCK_EVENT);
+                    p.i64(pack(at));
+                    p.put(&[VIEWERS, viewers as u8]);
+                    p.varint(Block::index(state) as i32);
+                });
+            } else if is_first_or_last {
+                // Nobody has to remember this, so it is not stored.
+                self.show(at, block.with(state, Property::Open, u8::from(!opens)));
+            }
+            // Only one half of a double chest makes a sound, but it comes from the middle.
+            let is_left = block.get(state, Property::Chest) == Some(1);
+            if !is_first_or_last || is_left {
+                continue;
+            }
+            let half = blocks::direction_of_other_half(state).map_or((0, 0, 0), Direction::step);
+            let sound = sounds[usize::from(!opens)];
+            let pitch = 0.9 + self.random.below(100) as f32 / 1000.0;
+            self.news.publish(None, |p| {
+                const FROM_BLOCKS: i32 = 4;
+                const VOLUME: f32 = 0.5;
+                p.varint(clientbound::SOUND);
+                p.varint(sound + 1);
+                p.varint(FROM_BLOCKS);
+                for (c, half) in [(at.x, half.0), (at.y, half.1), (at.z, half.2)] {
+                    p.i32(c * 8 + 4 + half * 4);
+                }
+                p.f32(VOLUME);
+                p.f32(pitch);
+                p.i64(0); // picks one of several variants
+            });
+        }
+    }
+
+    /// Shows a player what others changed in the block that is open. Closes the window if the block
+    /// is gone or too far away.
+    fn look_into(&mut self, slot: usize) -> Result<(), Failed> {
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
+        let Some(opened) = player.opened else {
+            return Ok(());
+        };
+        let is_there = |at| Kind::of(self.world.block(at)) == Some(opened.kind);
+        if !player.reaches(opened.at) || !opened.blocks().all(is_there) {
+            return self.close(slot);
+        }
+        let inventory = &mut player.inventory;
+        (self.containers).show(&opened, |slot, stack| inventory.set_shelf(slot, stack));
+        Ok(())
+    }
+
+    /// Handles a click in the inventory or the window that is open.
+    pub fn click_slot(&mut self, slot: usize, target: Option<usize>, click: inventory::Click) {
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let (opened, creative) = (player.opened, player.mode == Mode::Creative);
+        if let Some(opened) = &opened {
+            let inventory = &mut player.inventory;
+            (self.containers).show(opened, |slot, stack| inventory.set_shelf(slot, stack));
+        }
+        self.with_inventory(slot, |inventory, thrown| {
+            inventory.click(target, click, creative, thrown);
+        });
+        if let (Some(opened), Some(player)) = (&opened, &self.players[slot]) {
+            (self.containers).update(opened, |slot| player.inventory.shelf(slot));
+        }
+    }
+
+    /// Lets one tick pass for all furnaces that are near enough to a player.
+    fn burn(&mut self) -> Result<(), Failed> {
+        /// In chunks, like in the original game.
+        const NEAR: i32 = 10;
+        let players = (self.players.iter().flatten()).map(|player| pos(player.at));
+        let mut chunks = [None; MAX_PLAYERS];
+        for (chunk, at) in chunks.iter_mut().zip(players) {
+            *chunk = Some((at.x >> 4, at.z >> 4));
+        }
+        let is_near = |at: Pos| {
+            chunks.iter().flatten().any(|(x, z)| {
+                let (x, z) = ((at.x >> 4) - x, (at.z >> 4) - z);
+                x.abs().max(z.abs()) <= NEAR
+            })
+        };
+        let mut result = Ok(());
+        for place in 0..MAX_FURNACES {
+            let Some(ticked) = self.containers.tick(place, is_near) else {
+                continue;
+            };
+            if !ticked.left.is_empty() {
+                self.drop_from(ticked.at, ticked.left);
+            }
+            if let Some(is_lit) = ticked.changed {
+                let state = self.world.block(ticked.at);
+                let state = Block::of(state).with(state, Property::Lit, u8::from(!is_lit));
+                result = result
+                    .and(self.set(ticked.at, state))
+                    .and((self.containers).note_fire(&mut self.world.edits, place));
+            }
+            if ticked.is_idle && !self.is_furnace_open(place) {
+                let edits = &mut self.world.edits;
+                result = result.and(self.containers.save_furnace(edits, place));
+                self.containers.drop_furnace(place);
+            }
+        }
+        result
+    }
+
+    /// Lets the contents of a block fall out that was removed.
+    fn spill(&mut self, at: Pos) -> Result<(), Failed> {
+        let mut result = Ok(());
+        for slot in 0..MAX_PLAYERS {
+            let opened = self.players[slot].as_ref().and_then(|p| p.opened);
+            if opened.is_some_and(|opened| opened.blocks().any(|block| block == at)) {
+                result = result.and(self.close(slot));
+            }
+        }
+        for stack in self.containers.clear(&mut self.world.edits, at)? {
+            if !stack.is_empty() {
+                self.drop_from(at, stack);
             }
         }
         result
@@ -654,6 +893,7 @@ impl<'a, F: Flash> Game<'a, F> {
 
     fn die(&mut self, slot: usize, cause: Cause) {
         self.stop_digging(slot);
+        let _ = self.close(slot); // the next one who opens it reports what goes wrong
         let Some(player) = &mut self.players[slot] else {
             return;
         };
@@ -970,10 +1210,10 @@ impl<'a, F: Flash> Game<'a, F> {
         at: Pos,
         face: Direction,
         cursor: [f32; 3],
-    ) -> Result<Clicked, Failed> {
+    ) -> Result<(), Failed> {
         let player = self.players[slot].as_mut();
         let Some(player) = player.filter(|p| p.reaches(at) && p.death.is_none()) else {
-            return Ok(Clicked::Nothing);
+            return Ok(());
         };
         let hand = player.inventory.hand(other_hand);
         let item = player.inventory.get(hand).item;
@@ -990,12 +1230,8 @@ impl<'a, F: Flash> Game<'a, F> {
         };
         // Sneaking players can place blocks against a door or chest.
         let interacts = !player.sneaking || item == 0;
-        if interacts && self.world.block(at) == CRAFTING_TABLE {
-            self.with_inventory(slot, |inventory, thrown| {
-                inventory.close(thrown);
-                inventory.window = Window::CraftingTable;
-            });
-            return Ok(Clicked::Opened);
+        if interacts && let Some(kind) = Kind::of(self.world.block(at)) {
+            return self.open(slot, at, kind);
         }
         let change = (Item::of(item).tool()).change_of(Block::of(self.world.block(at)));
         let mut draft = Draft::new(&mut self.world);
@@ -1009,7 +1245,7 @@ impl<'a, F: Flash> Game<'a, F> {
         }
         let changes = draft.finish();
         if changes.is_empty() {
-            return Ok(Clicked::Nothing);
+            return Ok(());
         }
         let in_the_way = changes.iter().any(|(at, state)| {
             Block::of(state).has(flags::SOLID)
@@ -1017,7 +1253,7 @@ impl<'a, F: Flash> Game<'a, F> {
                 && self.players.iter().flatten().any(|p| p.is_in(at))
         });
         if in_the_way {
-            return Ok(Clicked::Nothing);
+            return Ok(());
         }
         self.apply(&changes)?;
         if let Some(change) = change.filter(|_| used) {
@@ -1031,7 +1267,7 @@ impl<'a, F: Flash> Game<'a, F> {
             let leftover = Item::of(item).leftover;
             self.with_inventory(slot, |i, thrown| i.use_up(hand, leftover, thrown));
         }
-        Ok(Clicked::Changed)
+        Ok(())
     }
 
     /// Uses the item in a hand without a block: eats it, puts it on, or fills a bucket.
@@ -1137,6 +1373,10 @@ impl<'a, F: Flash> Game<'a, F> {
                 continue;
             }
             self.set(at, state)?;
+            let kind = Kind::of(old).filter(|kind| kind.spills());
+            if kind.is_some() && Kind::of(state) != kind {
+                self.spill(at)?;
+            }
             let hides = |state| Block::of(state).has(flags::FULL);
             if hides(old) && !hides(state) {
                 self.reveal_ores(at)?;
@@ -1163,12 +1403,17 @@ impl<'a, F: Flash> Game<'a, F> {
     fn set(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
         self.world.set(at, state)?;
         self.pile.wake(at);
+        self.show(at, state);
+        Ok(())
+    }
+
+    /// Shows everyone a block, without changing it in the world.
+    fn show(&mut self, at: Pos, state: u16) {
         self.news.publish(None, |p| {
             p.varint(clientbound::BLOCK_UPDATE);
             p.i64(pack(at));
             p.varint(state.into());
         });
-        Ok(())
     }
 }
 

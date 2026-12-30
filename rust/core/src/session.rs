@@ -13,7 +13,7 @@ use crate::{
     body::MAX_AIR,
     bytes::{Put, Reader, Text, Writer},
     edits::{Failed, Flash},
-    game::{Clicked, Game, MAX_PLAYERS, Mode, Name, Player, World, chat_message, unpack},
+    game::{Game, MAX_PLAYERS, Mode, Name, Player, World, chat_message, unpack},
     generated::{
         CONFIGURATION,
         ids::{
@@ -23,7 +23,7 @@ use crate::{
             packet, registry,
         },
     },
-    inventory::{CURSOR, Click, Inventory, Places, SLOTS, Stack, Window},
+    inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
     others::{Items, KnownFalling, Others, list_player},
     varint,
@@ -277,8 +277,6 @@ struct Play {
     new_selection: bool,
     /// Whether a change could not be stored.
     failed: Option<Failed>,
-    /// Something to say to this player only.
-    hint: Option<&'static str>,
     items: Items,
     falling: KnownFalling,
     shown: Shown,
@@ -286,8 +284,7 @@ struct Play {
     respawned: bool,
     /// Counts how often the server moved the player.
     teleports: i32,
-    /// A window should open.
-    opened: bool,
+    window: OpenWindow,
     /// The last update of the inventory and of the open window. Clients say which one they know.
     updates: [i32; 2],
     /// The action that emptied a bucket. The client then tries to use the bucket once more.
@@ -625,13 +622,12 @@ impl Play {
             done: None,
             new_selection: player.as_ref().is_some_and(|p| p.inventory.selected() != 0),
             failed: None,
-            hint: None,
             items: Items::new(),
             falling: KnownFalling::new(),
             shown: Shown::new(player.map_or(Mode::Creative, |player| player.mode)),
             respawned: false,
             teleports: 1,
-            opened: false,
+            window: OpenWindow::default(),
             updates: [0; 2],
             emptied: None,
         }
@@ -738,10 +734,9 @@ impl Play {
                 };
                 let was_full = matches!(item(player), WATER_BUCKET | LAVA_BUCKET);
                 let result = game.click(self.slot, other_hand, at, face, cursor);
-                self.opened |= result == Ok(Clicked::Opened);
                 let is_empty = game.players[self.slot].as_ref().map(item) == Some(BUCKET);
                 self.emptied = (was_full && is_empty).then_some(number);
-                self.finish(result.map(|_| ()), number);
+                self.finish(result, number);
             }
             USE_ITEM => {
                 let other_hand = packet.varint()? != 0;
@@ -755,7 +750,10 @@ impl Play {
             }
             CONTAINER_CLICK => self.click(packet, game)?,
             CONTAINER_CLOSE => {
-                game.with_inventory(self.slot, |inventory, thrown| inventory.close(thrown));
+                self.window.number = 0;
+                if let Err(failed) = game.close(self.slot) {
+                    self.failed = Some(failed);
+                }
             }
             CLIENT_COMMAND => {
                 const RESPAWN: i32 = 0;
@@ -771,7 +769,7 @@ impl Play {
                 "gamemode creative" => game.set_mode(self.slot, Mode::Creative),
                 "kill" => game.give_up(self.slot),
                 _ => {
-                    self.hint =
+                    player.hint =
                         Some("There is only /gamemode survival, /gamemode creative and /kill");
                 }
             },
@@ -827,22 +825,22 @@ impl Play {
         let mode = packet.varint()?;
         let click = Click::new(mode, button.into());
         let player = game.players[self.slot].as_ref()?;
-        let creative = player.mode == Mode::Creative;
         let window = player.inventory.window;
-        if container != container_number(window) || player.death.is_some() {
+        let is_open = match window {
+            Window::Own => container == 0,
+            _ => container != 0 && container == self.window.number && !player.has_new_window,
+        };
+        if !is_open || player.death.is_some() {
             return Some(());
         }
         if let Some(click) = click
             && (slot >= 0 || slot == BESIDE)
         {
-            let slot = usize::try_from(slot).ok();
-            game.with_inventory(self.slot, |inventory, thrown| {
-                inventory.click(slot, click, creative, thrown);
-            });
+            game.click_slot(self.slot, usize::try_from(slot).ok(), click);
         }
         // The client has guessed what changed. Only what it got wrong has to be sent.
         let inventory = &mut game.players[self.slot].as_mut()?.inventory;
-        let is_current = update == self.updates[window as usize];
+        let is_current = update == self.updates[usize::from(window != Window::Own)];
         for _ in 0..packet.varint()? {
             let slot = packet.i16()?;
             let guess = Guess::read(&mut packet)?;
@@ -906,15 +904,20 @@ impl Play {
             };
             out.packet(true, |p| chat_message(p, &[reason]));
         }
-        if let Some(hint) = self.hint.take() {
-            out.packet(true, |p| chat_message(p, &[hint]));
-        }
         if let Some(player) = &mut game.players[self.slot] {
+            if let Some(hint) = player.hint.take() {
+                out.packet(true, |p| chat_message(p, &[hint]));
+            }
             if core::mem::take(&mut self.respawned) {
                 self.respawn(player, out);
             }
             self.show_body(player, out);
+            self.show_window(player, out);
             self.show_inventory(&mut player.inventory, out);
+            let opened = player.opened.as_ref();
+            if let Some(progress) = opened.and_then(|opened| game.containers.progress(opened)) {
+                self.window.show_progress(progress, out);
+            }
             self.falling.send(&player.at, &game.falling, out);
         }
         if now >= self.next_look && out.space() >= 1024 {
@@ -944,7 +947,7 @@ impl Play {
         player.inventory.tell_new();
         self.new_selection = player.inventory.selected() != 0;
         self.updates = [0; 2];
-        self.opened = false;
+        self.window.number = 0;
     }
 
     /// Tells the client what changed about its player.
@@ -1001,26 +1004,44 @@ impl Play {
         }
     }
 
+    /// Opens or closes the client's window.
+    fn show_window(&mut self, player: &mut Player, out: &mut Writer) {
+        use packet::play::clientbound::*;
+        if core::mem::take(&mut player.has_new_window)
+            && let Some(opened) = &player.opened
+        {
+            let number = self.window.open();
+            self.updates[1] = 0;
+            let (menu, title) = opened.screen();
+            out.packet(true, |p| {
+                p.varint(OPEN_SCREEN);
+                p.varint(number);
+                p.varint(menu);
+                p.translated(title);
+            });
+        } else if player.opened.is_none() && self.window.number != 0 {
+            out.packet(true, |p| {
+                p.varint(CONTAINER_CLOSE);
+                p.varint(self.window.number);
+            });
+            self.window.number = 0;
+        }
+    }
+
     /// Tells the client what changed in its inventory.
     fn show_inventory(&mut self, inventory: &mut Inventory, out: &mut Writer) {
         use packet::play::clientbound::*;
         let window = inventory.window;
-        if core::mem::take(&mut self.opened) && window != Window::Own {
-            out.packet(true, |p| {
-                p.varint(OPEN_SCREEN);
-                p.varint(container_number(window));
-                p.varint(registry::MENU_CRAFTING);
-                p.text(&["Crafting"]);
-            });
-        }
         if core::mem::take(&mut self.new_selection) {
             out.packet(true, |p| {
                 p.varint(SET_HELD_SLOT);
                 p.varint(inventory.selected().into());
             });
         }
-        let new = core::mem::take(&mut inventory.news);
-        for place in (0..Places::BITS as usize).filter(|place| new >> place & 1 != 0) {
+        let mut new = core::mem::take(&mut inventory.news);
+        while new != 0 {
+            let place = new.trailing_zeros() as usize;
+            new &= new - 1;
             // What the open window doesn't show is still in the inventory.
             let (window, slot) = match window.slot(place) {
                 Some(slot) => (window, slot),
@@ -1034,11 +1055,14 @@ impl Play {
                 }
                 None => continue,
             };
-            let update = &mut self.updates[window as usize];
+            let (number, update) = match window {
+                Window::Own => (0, &mut self.updates[0]),
+                _ => (self.window.number, &mut self.updates[1]),
+            };
             *update = (*update + 1) & 0x7FFF;
             out.packet(true, |p| {
                 p.varint(CONTAINER_SET_SLOT);
-                p.varint(container_number(window));
+                p.varint(number);
                 p.varint(*update);
                 p.i16(slot as i16);
                 inventory.get(place).write(p);
@@ -1047,9 +1071,45 @@ impl Play {
     }
 }
 
-/// The number of a window in the protocol. The inventory always has 0.
-fn container_number(window: Window) -> i32 {
-    window as i32
+/// The window that the client shows, besides its inventory.
+#[derive(Default)]
+struct OpenWindow {
+    /// The number clients know it by, or 0 if there is none.
+    number: i32,
+    last_number: i32,
+    /// What the client knows about the furnace.
+    progress: [u16; 4],
+}
+
+impl OpenWindow {
+    /// Gives a new window a number.
+    fn open(&mut self) -> i32 {
+        self.last_number = self.last_number % 100 + 1;
+        self.number = self.last_number;
+        self.progress = [0; 4];
+        self.number
+    }
+
+    /// Tells the client how a furnace is doing, but not in every tick, because it is only shown
+    /// roughly.
+    fn show_progress(&mut self, new: [u16; 4], out: &mut Writer) {
+        const STEP: u16 = 4;
+        let old = self.progress;
+        let changed = |i: usize| new[i] != old[i];
+        let is_old = |i: usize| new[i].abs_diff(old[i]) >= STEP || changed(i) && new[i] == 0;
+        if !((0..4).any(is_old) || changed(1) || changed(3)) {
+            return;
+        }
+        for i in (0..4).filter(|&i| changed(i)) {
+            out.packet(true, |p| {
+                p.varint(packet::play::clientbound::CONTAINER_SET_DATA);
+                p.varint(self.number);
+                p.i16(i as i16);
+                p.i16(new[i] as i16);
+            });
+        }
+        self.progress = new;
+    }
 }
 
 /// Reads a stack that a player in creative mode has made up. Of all that can be special about it,

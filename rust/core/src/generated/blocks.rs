@@ -8,31 +8,31 @@ use crate::{
 #[rustfmt::skip]
 pub static BLOCKS: [Block; 1286] = [
     Block { first: 0, default: 0, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE, properties: P0, hardness: 0, groups: 0, drops: Nothing }, // air
-    Block { first: 1, default: 1, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(62) }, // stone
-    Block { first: 2, default: 2, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(2) }, // granite
-    Block { first: 3, default: 3, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(3) }, // polished_granite
-    Block { first: 4, default: 4, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(4) }, // diorite
-    Block { first: 5, default: 5, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(5) }, // polished_diorite
-    Block { first: 6, default: 6, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(6) }, // andesite
-    Block { first: 7, default: 7, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(7) }, // polished_andesite
-    Block { first: 8, default: 9, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 60, groups: 16, drops: One(55) }, // grass_block
-    Block { first: 10, default: 10, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(55) }, // dirt
-    Block { first: 11, default: 11, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(56) }, // coarse_dirt
-    Block { first: 12, default: 13, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(55) }, // podzol
-    Block { first: 14, default: 14, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(62) }, // cobblestone
-    Block { first: 15, default: 15, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(63) }, // oak_planks
-    Block { first: 16, default: 16, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(64) }, // spruce_planks
-    Block { first: 17, default: 17, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(65) }, // birch_planks
-    Block { first: 18, default: 18, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(66) }, // jungle_planks
-    Block { first: 19, default: 19, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(67) }, // acacia_planks
-    Block { first: 20, default: 20, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(68) }, // cherry_planks
-    Block { first: 21, default: 21, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(69) }, // dark_oak_planks
-    Block { first: 22, default: 23, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(209) }, // pale_oak_wood
-    Block { first: 25, default: 25, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(70) }, // pale_oak_planks
-    Block { first: 26, default: 26, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(71) }, // mangrove_planks
-    Block { first: 27, default: 27, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(72) }, // poplar_planks
-    Block { first: 28, default: 28, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(73) }, // bamboo_planks
-    Block { first: 29, default: 29, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(76) }, // bamboo_mosaic
+    Block { first: 1, default: 1, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(62) }, // stone
+    Block { first: 2, default: 2, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(2) }, // granite
+    Block { first: 3, default: 3, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(3) }, // polished_granite
+    Block { first: 4, default: 4, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(4) }, // diorite
+    Block { first: 5, default: 5, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(5) }, // polished_diorite
+    Block { first: 6, default: 6, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(6) }, // andesite
+    Block { first: 7, default: 7, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(7) }, // polished_andesite
+    Block { first: 8, default: 9, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 60, groups: 16, drops: One(55) }, // grass_block
+    Block { first: 10, default: 10, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(55) }, // dirt
+    Block { first: 11, default: 11, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(56) }, // coarse_dirt
+    Block { first: 12, default: 13, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(55) }, // podzol
+    Block { first: 14, default: 14, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(62) }, // cobblestone
+    Block { first: 15, default: 15, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(63) }, // oak_planks
+    Block { first: 16, default: 16, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(64) }, // spruce_planks
+    Block { first: 17, default: 17, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(65) }, // birch_planks
+    Block { first: 18, default: 18, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(66) }, // jungle_planks
+    Block { first: 19, default: 19, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(67) }, // acacia_planks
+    Block { first: 20, default: 20, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(68) }, // cherry_planks
+    Block { first: 21, default: 21, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(69) }, // dark_oak_planks
+    Block { first: 22, default: 23, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(209) }, // pale_oak_wood
+    Block { first: 25, default: 25, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(70) }, // pale_oak_planks
+    Block { first: 26, default: 26, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(71) }, // mangrove_planks
+    Block { first: 27, default: 27, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(72) }, // poplar_planks
+    Block { first: 28, default: 28, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(73) }, // bamboo_planks
+    Block { first: 29, default: 29, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(76) }, // bamboo_mosaic
     Block { first: 30, default: 30, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(77) }, // oak_sapling
     Block { first: 32, default: 32, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(78) }, // spruce_sapling
     Block { first: 34, default: 34, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(79) }, // birch_sapling
@@ -43,64 +43,64 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 44, default: 44, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(84) }, // pale_oak_sapling
     Block { first: 46, default: 51, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P2, hardness: 0, groups: 0, drops: Rows(&[D { item: 85, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 5, 4)], otherwise: false }]) }, // mangrove_propagule
     Block { first: 86, default: 86, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(86) }, // poplar_sapling
-    Block { first: 88, default: 88, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // bedrock
+    Block { first: 88, default: 88, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // bedrock
     Block { first: 89, default: 89, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE, properties: P0, hardness: 10000, groups: 0, drops: Nothing }, // water
     Block { first: 105, default: 105, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE, properties: P0, hardness: 10000, groups: 0, drops: Nothing }, // lava
-    Block { first: 121, default: 121, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(88) }, // sand
-    Block { first: 122, default: 122, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 25, groups: 16, drops: Nothing }, // suspicious_sand
-    Block { first: 126, default: 126, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(91) }, // red_sand
-    Block { first: 127, default: 127, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 60, groups: 16, drops: Rows(&[D { item: 1096, least: 1, more: 0, each: 0, chance: 6554, shears: None, when: &[], otherwise: false }, D { item: 92, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // gravel
-    Block { first: 128, default: 128, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 25, groups: 16, drops: Nothing }, // suspicious_gravel
-    Block { first: 132, default: 132, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 296, drops: One(1021) }, // gold_ore
-    Block { first: 133, default: 133, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 450, groups: 296, drops: One(1021) }, // deepslate_gold_ore
-    Block { first: 134, default: 134, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(1017) }, // iron_ore
-    Block { first: 135, default: 135, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 450, groups: 40, drops: One(1017) }, // deepslate_iron_ore
-    Block { first: 136, default: 136, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: One(1010) }, // coal_ore
-    Block { first: 137, default: 137, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 450, groups: 32, drops: One(1010) }, // deepslate_coal_ore
-    Block { first: 138, default: 138, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: Rows(&[D { item: 1268, least: 2, more: 4, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // nether_gold_ore
-    Block { first: 139, default: 140, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(163) }, // oak_log
-    Block { first: 142, default: 143, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(164) }, // spruce_log
-    Block { first: 145, default: 146, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(165) }, // birch_log
-    Block { first: 148, default: 149, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(166) }, // jungle_log
-    Block { first: 151, default: 152, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(167) }, // acacia_log
-    Block { first: 154, default: 155, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(168) }, // cherry_log
-    Block { first: 157, default: 158, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(170) }, // dark_oak_log
-    Block { first: 160, default: 161, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(169) }, // pale_oak_log
-    Block { first: 163, default: 164, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(171) }, // mangrove_log
-    Block { first: 166, default: 167, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(172) }, // poplar_log
-    Block { first: 169, default: 170, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P3, hardness: 70, groups: 64, drops: One(173) }, // mangrove_roots
-    Block { first: 171, default: 172, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 70, groups: 16, drops: One(174) }, // muddy_mangrove_roots
-    Block { first: 174, default: 175, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(177) }, // bamboo_block
-    Block { first: 177, default: 178, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(179) }, // stripped_spruce_log
-    Block { first: 180, default: 181, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(180) }, // stripped_birch_log
-    Block { first: 183, default: 184, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(181) }, // stripped_jungle_log
-    Block { first: 186, default: 187, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(182) }, // stripped_acacia_log
-    Block { first: 189, default: 190, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(183) }, // stripped_cherry_log
-    Block { first: 192, default: 193, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(184) }, // stripped_dark_oak_log
-    Block { first: 195, default: 196, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(185) }, // stripped_pale_oak_log
-    Block { first: 198, default: 199, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(178) }, // stripped_oak_log
-    Block { first: 201, default: 202, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(186) }, // stripped_mangrove_log
-    Block { first: 204, default: 205, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(187) }, // stripped_poplar_log
-    Block { first: 207, default: 208, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(202) }, // stripped_bamboo_block
-    Block { first: 210, default: 211, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(203) }, // oak_wood
-    Block { first: 213, default: 214, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(204) }, // spruce_wood
-    Block { first: 216, default: 217, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(205) }, // birch_wood
-    Block { first: 219, default: 220, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(206) }, // jungle_wood
-    Block { first: 222, default: 223, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(207) }, // acacia_wood
-    Block { first: 225, default: 226, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(208) }, // cherry_wood
-    Block { first: 228, default: 229, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(210) }, // dark_oak_wood
-    Block { first: 231, default: 232, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(211) }, // mangrove_wood
-    Block { first: 234, default: 235, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(212) }, // poplar_wood
-    Block { first: 237, default: 238, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(190) }, // stripped_oak_wood
-    Block { first: 240, default: 241, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(191) }, // stripped_spruce_wood
-    Block { first: 243, default: 244, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(192) }, // stripped_birch_wood
-    Block { first: 246, default: 247, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(193) }, // stripped_jungle_wood
-    Block { first: 249, default: 250, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(194) }, // stripped_acacia_wood
-    Block { first: 252, default: 253, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(195) }, // stripped_cherry_wood
-    Block { first: 255, default: 256, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(196) }, // stripped_dark_oak_wood
-    Block { first: 258, default: 259, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(197) }, // stripped_pale_oak_wood
-    Block { first: 261, default: 262, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(198) }, // stripped_mangrove_wood
-    Block { first: 264, default: 265, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(199) }, // stripped_poplar_wood
+    Block { first: 121, default: 121, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(88) }, // sand
+    Block { first: 122, default: 122, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 25, groups: 16, drops: Nothing }, // suspicious_sand
+    Block { first: 126, default: 126, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(91) }, // red_sand
+    Block { first: 127, default: 127, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 60, groups: 16, drops: Rows(&[D { item: 1096, least: 1, more: 0, each: 0, chance: 6554, shears: None, when: &[], otherwise: false }, D { item: 92, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // gravel
+    Block { first: 128, default: 128, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 25, groups: 16, drops: Nothing }, // suspicious_gravel
+    Block { first: 132, default: 132, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 296, drops: One(1021) }, // gold_ore
+    Block { first: 133, default: 133, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 450, groups: 296, drops: One(1021) }, // deepslate_gold_ore
+    Block { first: 134, default: 134, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(1017) }, // iron_ore
+    Block { first: 135, default: 135, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 450, groups: 40, drops: One(1017) }, // deepslate_iron_ore
+    Block { first: 136, default: 136, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: One(1010) }, // coal_ore
+    Block { first: 137, default: 137, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 450, groups: 32, drops: One(1010) }, // deepslate_coal_ore
+    Block { first: 138, default: 138, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: Rows(&[D { item: 1268, least: 2, more: 4, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // nether_gold_ore
+    Block { first: 139, default: 140, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(163) }, // oak_log
+    Block { first: 142, default: 143, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(164) }, // spruce_log
+    Block { first: 145, default: 146, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(165) }, // birch_log
+    Block { first: 148, default: 149, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(166) }, // jungle_log
+    Block { first: 151, default: 152, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(167) }, // acacia_log
+    Block { first: 154, default: 155, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(168) }, // cherry_log
+    Block { first: 157, default: 158, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(170) }, // dark_oak_log
+    Block { first: 160, default: 161, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(169) }, // pale_oak_log
+    Block { first: 163, default: 164, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(171) }, // mangrove_log
+    Block { first: 166, default: 167, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(172) }, // poplar_log
+    Block { first: 169, default: 170, wall: NONE, rule: Rule::Plain, flags: SOLID | OPAQUE, properties: P3, hardness: 70, groups: 64, drops: One(173) }, // mangrove_roots
+    Block { first: 171, default: 172, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 70, groups: 16, drops: One(174) }, // muddy_mangrove_roots
+    Block { first: 174, default: 175, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(177) }, // bamboo_block
+    Block { first: 177, default: 178, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(179) }, // stripped_spruce_log
+    Block { first: 180, default: 181, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(180) }, // stripped_birch_log
+    Block { first: 183, default: 184, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(181) }, // stripped_jungle_log
+    Block { first: 186, default: 187, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(182) }, // stripped_acacia_log
+    Block { first: 189, default: 190, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(183) }, // stripped_cherry_log
+    Block { first: 192, default: 193, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(184) }, // stripped_dark_oak_log
+    Block { first: 195, default: 196, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(185) }, // stripped_pale_oak_log
+    Block { first: 198, default: 199, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(178) }, // stripped_oak_log
+    Block { first: 201, default: 202, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(186) }, // stripped_mangrove_log
+    Block { first: 204, default: 205, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(187) }, // stripped_poplar_log
+    Block { first: 207, default: 208, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(202) }, // stripped_bamboo_block
+    Block { first: 210, default: 211, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(203) }, // oak_wood
+    Block { first: 213, default: 214, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(204) }, // spruce_wood
+    Block { first: 216, default: 217, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(205) }, // birch_wood
+    Block { first: 219, default: 220, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(206) }, // jungle_wood
+    Block { first: 222, default: 223, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(207) }, // acacia_wood
+    Block { first: 225, default: 226, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(208) }, // cherry_wood
+    Block { first: 228, default: 229, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(210) }, // dark_oak_wood
+    Block { first: 231, default: 232, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(211) }, // mangrove_wood
+    Block { first: 234, default: 235, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(212) }, // poplar_wood
+    Block { first: 237, default: 238, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(190) }, // stripped_oak_wood
+    Block { first: 240, default: 241, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(191) }, // stripped_spruce_wood
+    Block { first: 243, default: 244, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(192) }, // stripped_birch_wood
+    Block { first: 246, default: 247, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(193) }, // stripped_jungle_wood
+    Block { first: 249, default: 250, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(194) }, // stripped_acacia_wood
+    Block { first: 252, default: 253, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(195) }, // stripped_cherry_wood
+    Block { first: 255, default: 256, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(196) }, // stripped_dark_oak_wood
+    Block { first: 258, default: 259, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(197) }, // stripped_pale_oak_wood
+    Block { first: 261, default: 262, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(198) }, // stripped_mangrove_wood
+    Block { first: 264, default: 265, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(199) }, // stripped_poplar_wood
     Block { first: 267, default: 294, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P4, hardness: 20, groups: 2180, drops: Rows(&[D { item: 215, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 77, least: 1, more: 0, each: 0, chance: 3277, shears: None, when: &[], otherwise: true }, D { item: 1060, least: 1, more: 1, each: 0, chance: 1311, shears: Some(false), when: &[], otherwise: false }, D { item: 1007, least: 1, more: 0, each: 0, chance: 328, shears: Some(false), when: &[], otherwise: false }]) }, // oak_leaves
     Block { first: 295, default: 322, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P4, hardness: 20, groups: 2180, drops: Rows(&[D { item: 216, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 78, least: 1, more: 0, each: 0, chance: 3277, shears: None, when: &[], otherwise: true }, D { item: 1060, least: 1, more: 1, each: 0, chance: 1311, shears: Some(false), when: &[], otherwise: false }]) }, // spruce_leaves
     Block { first: 323, default: 350, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P4, hardness: 20, groups: 2180, drops: Rows(&[D { item: 217, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 79, least: 1, more: 0, each: 0, chance: 3277, shears: None, when: &[], otherwise: true }, D { item: 1060, least: 1, more: 1, each: 0, chance: 1311, shears: Some(false), when: &[], otherwise: false }]) }, // birch_leaves
@@ -115,17 +115,17 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 575, default: 602, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P4, hardness: 20, groups: 2180, drops: Rows(&[D { item: 226, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 86, least: 1, more: 0, each: 0, chance: 3277, shears: None, when: &[], otherwise: true }, D { item: 1060, least: 1, more: 1, each: 0, chance: 1311, shears: Some(false), when: &[], otherwise: false }]) }, // yellow_poplar_leaves
     Block { first: 603, default: 630, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P4, hardness: 20, groups: 2180, drops: Rows(&[D { item: 227, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 242, least: 1, more: 0, each: 0, chance: 3277, shears: None, when: &[], otherwise: true }, D { item: 1060, least: 1, more: 1, each: 0, chance: 1311, shears: Some(false), when: &[], otherwise: false }]) }, // azalea_leaves
     Block { first: 631, default: 658, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P4, hardness: 20, groups: 2180, drops: Rows(&[D { item: 228, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 243, least: 1, more: 0, each: 0, chance: 3277, shears: None, when: &[], otherwise: true }, D { item: 1060, least: 1, more: 1, each: 0, chance: 1311, shears: Some(false), when: &[], otherwise: false }]) }, // flowering_azalea_leaves
-    Block { first: 659, default: 659, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 60, groups: 128, drops: One(229) }, // sponge
-    Block { first: 660, default: 660, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 60, groups: 128, drops: One(230) }, // wet_sponge
+    Block { first: 659, default: 659, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 60, groups: 128, drops: One(229) }, // sponge
+    Block { first: 660, default: 660, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 60, groups: 128, drops: One(230) }, // wet_sponge
     Block { first: 661, default: 661, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: Nothing }, // glass
-    Block { first: 662, default: 662, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: Rows(&[D { item: 1014, least: 4, more: 5, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // lapis_ore
-    Block { first: 663, default: 663, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 450, groups: 40, drops: Rows(&[D { item: 1014, least: 4, more: 5, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // deepslate_lapis_ore
-    Block { first: 664, default: 664, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(233) }, // lapis_block
-    Block { first: 665, default: 666, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | NEEDS_TOOL, properties: P5, hardness: 350, groups: 32, drops: One(835) }, // dispenser
-    Block { first: 677, default: 677, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(234) }, // sandstone
-    Block { first: 678, default: 678, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(235) }, // chiseled_sandstone
-    Block { first: 679, default: 679, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(236) }, // cut_sandstone
-    Block { first: 680, default: 681, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P6, hardness: 80, groups: 64, drops: One(855) }, // note_block
+    Block { first: 662, default: 662, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: Rows(&[D { item: 1014, least: 4, more: 5, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // lapis_ore
+    Block { first: 663, default: 663, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 450, groups: 40, drops: Rows(&[D { item: 1014, least: 4, more: 5, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // deepslate_lapis_ore
+    Block { first: 664, default: 664, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(233) }, // lapis_block
+    Block { first: 665, default: 666, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | OPAQUE | NEEDS_TOOL, properties: P5, hardness: 350, groups: 32, drops: One(835) }, // dispenser
+    Block { first: 677, default: 677, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(234) }, // sandstone
+    Block { first: 678, default: 678, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(235) }, // chiseled_sandstone
+    Block { first: 679, default: 679, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(236) }, // cut_sandstone
+    Block { first: 680, default: 681, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P6, hardness: 80, groups: 64, drops: One(855) }, // note_block
     Block { first: 2030, default: 2033, wall: NONE, rule: Rule::Away, flags: SOLID | LOW, properties: P7, hardness: 20, groups: 0, drops: Rows(&[D { item: 1219, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 0)], otherwise: false }]) }, // white_bed
     Block { first: 2046, default: 2049, wall: NONE, rule: Rule::Away, flags: SOLID | LOW, properties: P7, hardness: 20, groups: 0, drops: Rows(&[D { item: 1220, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 0)], otherwise: false }]) }, // orange_bed
     Block { first: 2062, default: 2065, wall: NONE, rule: Rule::Away, flags: SOLID | LOW, properties: P7, hardness: 20, groups: 0, drops: Rows(&[D { item: 1221, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 0)], otherwise: false }]) }, // magenta_bed
@@ -158,22 +158,22 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 2371, default: 2372, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING, properties: P10, hardness: 0, groups: 0, drops: Rows(&[D { item: 248, least: 2, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }]) }, // tall_seagrass
     Block { first: 2373, default: 2379, wall: NONE, rule: Rule::Front, flags: SOLID | FULL, properties: P9, hardness: 150, groups: 32, drops: One(829) }, // piston
     Block { first: 2385, default: 2387, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P11, hardness: 150, groups: 32, drops: Nothing }, // piston_head
-    Block { first: 2409, default: 2409, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(250) }, // white_wool
-    Block { first: 2410, default: 2410, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(251) }, // orange_wool
-    Block { first: 2411, default: 2411, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(252) }, // magenta_wool
-    Block { first: 2412, default: 2412, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(253) }, // light_blue_wool
-    Block { first: 2413, default: 2413, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(254) }, // yellow_wool
-    Block { first: 2414, default: 2414, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(255) }, // lime_wool
-    Block { first: 2415, default: 2415, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(256) }, // pink_wool
-    Block { first: 2416, default: 2416, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(257) }, // gray_wool
-    Block { first: 2417, default: 2417, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(258) }, // light_gray_wool
-    Block { first: 2418, default: 2418, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(259) }, // cyan_wool
-    Block { first: 2419, default: 2419, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(260) }, // purple_wool
-    Block { first: 2420, default: 2420, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(261) }, // blue_wool
-    Block { first: 2421, default: 2421, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(262) }, // brown_wool
-    Block { first: 2422, default: 2422, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(263) }, // green_wool
-    Block { first: 2423, default: 2423, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(264) }, // red_wool
-    Block { first: 2424, default: 2424, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 80, groups: 4096, drops: One(265) }, // black_wool
+    Block { first: 2409, default: 2409, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(250) }, // white_wool
+    Block { first: 2410, default: 2410, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(251) }, // orange_wool
+    Block { first: 2411, default: 2411, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(252) }, // magenta_wool
+    Block { first: 2412, default: 2412, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(253) }, // light_blue_wool
+    Block { first: 2413, default: 2413, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(254) }, // yellow_wool
+    Block { first: 2414, default: 2414, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(255) }, // lime_wool
+    Block { first: 2415, default: 2415, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(256) }, // pink_wool
+    Block { first: 2416, default: 2416, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(257) }, // gray_wool
+    Block { first: 2417, default: 2417, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(258) }, // light_gray_wool
+    Block { first: 2418, default: 2418, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(259) }, // cyan_wool
+    Block { first: 2419, default: 2419, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(260) }, // purple_wool
+    Block { first: 2420, default: 2420, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(261) }, // blue_wool
+    Block { first: 2421, default: 2421, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(262) }, // brown_wool
+    Block { first: 2422, default: 2422, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(263) }, // green_wool
+    Block { first: 2423, default: 2423, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(264) }, // red_wool
+    Block { first: 2424, default: 2424, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 80, groups: 4096, drops: One(265) }, // black_wool
     Block { first: 2425, default: 2436, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 80, groups: 4096, drops: One(266) }, // white_wool_stairs
     Block { first: 2505, default: 2516, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 80, groups: 4096, drops: One(267) }, // orange_wool_stairs
     Block { first: 2585, default: 2596, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 80, groups: 4096, drops: One(268) }, // magenta_wool_stairs
@@ -224,12 +224,12 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 3827, default: 3827, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(312) }, // lily_of_the_valley
     Block { first: 3828, default: 3828, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(317) }, // brown_mushroom
     Block { first: 3829, default: 3829, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(318) }, // red_mushroom
-    Block { first: 3830, default: 3830, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 296, drops: One(128) }, // gold_block
-    Block { first: 3831, default: 3831, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 500, groups: 40, drops: One(119) }, // iron_block
-    Block { first: 3832, default: 3832, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(376) }, // bricks
+    Block { first: 3830, default: 3830, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 296, drops: One(128) }, // gold_block
+    Block { first: 3831, default: 3831, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 500, groups: 40, drops: One(119) }, // iron_block
+    Block { first: 3832, default: 3832, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(376) }, // bricks
     Block { first: 3833, default: 3834, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 853, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 1)], otherwise: false }]) }, // tnt
-    Block { first: 3835, default: 3835, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 150, groups: 64, drops: Rows(&[D { item: 1146, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // bookshelf
-    Block { first: 3836, default: 3899, wall: NONE, rule: Rule::Front, flags: SOLID | FULL, properties: P14, hardness: 150, groups: 64, drops: Nothing }, // chiseled_bookshelf
+    Block { first: 3835, default: 3835, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 150, groups: 64, drops: Rows(&[D { item: 1146, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // bookshelf
+    Block { first: 3836, default: 3899, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE, properties: P14, hardness: 150, groups: 64, drops: Nothing }, // chiseled_bookshelf
     Block { first: 4092, default: 4101, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P15, hardness: 200, groups: 64, drops: One(377) }, // acacia_shelf
     Block { first: 4156, default: 4165, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P15, hardness: 200, groups: 64, drops: One(378) }, // bamboo_shelf
     Block { first: 4220, default: 4229, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P15, hardness: 200, groups: 64, drops: One(379) }, // birch_shelf
@@ -243,24 +243,24 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 4732, default: 4741, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P15, hardness: 200, groups: 64, drops: One(385) }, // poplar_shelf
     Block { first: 4796, default: 4805, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P15, hardness: 200, groups: 64, drops: One(388) }, // spruce_shelf
     Block { first: 4860, default: 4869, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P15, hardness: 200, groups: 64, drops: One(389) }, // warped_shelf
-    Block { first: 4924, default: 4924, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(393) }, // mossy_cobblestone
-    Block { first: 4925, default: 4925, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 5000, groups: 808, drops: One(394) }, // obsidian
+    Block { first: 4924, default: 4924, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(393) }, // mossy_cobblestone
+    Block { first: 4925, default: 4925, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 5000, groups: 808, drops: One(394) }, // obsidian
     Block { first: 4926, default: 4926, wall: 239, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(395) }, // torch
     Block { first: 4927, default: 4927, wall: NONE, rule: Rule::Side, flags: 0, properties: P16, hardness: 0, groups: 0, drops: Nothing }, // wall_torch
     Block { first: 4931, default: 4962, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING, properties: P17, hardness: 0, groups: 0, drops: Nothing }, // fire
     Block { first: 5443, default: 5443, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING, properties: P0, hardness: 0, groups: 0, drops: Nothing }, // soul_fire
-    Block { first: 5444, default: 5444, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 500, groups: 32, drops: Nothing }, // spawner
-    Block { first: 5445, default: 5452, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P18, hardness: 1000, groups: 64, drops: Rows(&[D { item: 486, least: 1, more: 2, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // creaking_heart
+    Block { first: 5444, default: 5444, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 500, groups: 32, drops: Nothing }, // spawner
+    Block { first: 5445, default: 5452, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P18, hardness: 1000, groups: 64, drops: Rows(&[D { item: 486, least: 1, more: 2, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // creaking_heart
     Block { first: 5463, default: 5474, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(515) }, // oak_stairs
     Block { first: 5543, default: 5544, wall: NONE, rule: Rule::Front, flags: SOLID | MENU | LOW, properties: P19, hardness: 250, groups: 64, drops: One(404) }, // chest
     Block { first: 5567, default: 6727, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(824) }, // redstone_wire
-    Block { first: 6863, default: 6863, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 296, drops: One(1012) }, // diamond_ore
-    Block { first: 6864, default: 6864, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 450, groups: 296, drops: One(1012) }, // deepslate_diamond_ore
-    Block { first: 6865, default: 6865, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 500, groups: 296, drops: One(129) }, // diamond_block
-    Block { first: 6866, default: 6866, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | MENU, properties: P0, hardness: 250, groups: 64, drops: One(405) }, // crafting_table
+    Block { first: 6863, default: 6863, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 296, drops: One(1012) }, // diamond_ore
+    Block { first: 6864, default: 6864, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 450, groups: 296, drops: One(1012) }, // deepslate_diamond_ore
+    Block { first: 6865, default: 6865, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 500, groups: 296, drops: One(129) }, // diamond_block
+    Block { first: 6866, default: 6866, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | MENU | OPAQUE, properties: P0, hardness: 250, groups: 64, drops: One(405) }, // crafting_table
     Block { first: 6867, default: 6867, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1066, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 7)], otherwise: false }, D { item: 1065, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }, D { item: 1065, least: 1, more: 3, each: 37449, chance: 65535, shears: None, when: &[W(1, 8, 7)], otherwise: false }]) }, // wheat
     Block { first: 6875, default: 6875, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 60, groups: 16, drops: One(55) }, // farmland
-    Block { first: 6883, default: 6884, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | NEEDS_TOOL, properties: P20, hardness: 350, groups: 32, drops: One(407) }, // furnace
+    Block { first: 6883, default: 6884, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | OPAQUE | NEEDS_TOOL, properties: P20, hardness: 350, groups: 32, drops: One(407) }, // furnace
     Block { first: 6891, default: 6908, wall: 269, rule: Rule::Sign, flags: STANDING, properties: P21, hardness: 100, groups: 64, drops: One(1102) }, // oak_sign
     Block { first: 6923, default: 6940, wall: 270, rule: Rule::Sign, flags: STANDING, properties: P21, hardness: 100, groups: 64, drops: One(1103) }, // spruce_sign
     Block { first: 6955, default: 6972, wall: 271, rule: Rule::Sign, flags: STANDING, properties: P21, hardness: 100, groups: 64, drops: One(1104) }, // birch_sign
@@ -327,35 +327,35 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 8545, default: 8546, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING | LOW, properties: P6, hardness: 50, groups: 64, drops: One(883) }, // mangrove_pressure_plate
     Block { first: 8547, default: 8548, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING | LOW, properties: P6, hardness: 50, groups: 64, drops: One(884) }, // poplar_pressure_plate
     Block { first: 8549, default: 8550, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING | LOW, properties: P6, hardness: 50, groups: 64, drops: One(885) }, // bamboo_pressure_plate
-    Block { first: 8551, default: 8552, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 296, drops: Rows(&[D { item: 824, least: 4, more: 1, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // redstone_ore
-    Block { first: 8553, default: 8554, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 450, groups: 296, drops: Rows(&[D { item: 824, least: 4, more: 1, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // deepslate_redstone_ore
-    Block { first: 8555, default: 8555, wall: 323, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(825) }, // redstone_torch
+    Block { first: 8551, default: 8552, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P26, hardness: 300, groups: 296, drops: Rows(&[D { item: 824, least: 4, more: 1, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // redstone_ore
+    Block { first: 8553, default: 8554, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P26, hardness: 450, groups: 296, drops: Rows(&[D { item: 824, least: 4, more: 1, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // deepslate_redstone_ore
+    Block { first: 8555, default: 8555, wall: 323, rule: Rule::Plain, flags: STANDING, properties: P26, hardness: 0, groups: 0, drops: One(825) }, // redstone_torch
     Block { first: 8557, default: 8557, wall: NONE, rule: Rule::Side, flags: 0, properties: P20, hardness: 0, groups: 0, drops: Nothing }, // redstone_wall_torch
     Block { first: 8565, default: 8574, wall: NONE, rule: Rule::Front, flags: 0, properties: P25, hardness: 50, groups: 32, drops: One(856) }, // stone_button
-    Block { first: 8589, default: 8589, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING | NEEDS_TOOL, properties: P26, hardness: 10, groups: 16, drops: Rows(&[D { item: 1132, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 0)], otherwise: false }, D { item: 1132, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 1)], otherwise: true }, D { item: 1132, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 2)], otherwise: true }, D { item: 1132, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 3)], otherwise: true }, D { item: 1132, least: 5, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 4)], otherwise: true }, D { item: 1132, least: 6, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 5)], otherwise: true }, D { item: 1132, least: 7, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 6)], otherwise: true }, D { item: 1132, least: 8, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 7)], otherwise: true }, D { item: 410, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 0)], otherwise: true }, D { item: 410, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 1)], otherwise: true }, D { item: 410, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 2)], otherwise: true }, D { item: 410, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 3)], otherwise: true }, D { item: 410, least: 5, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 4)], otherwise: true }, D { item: 410, least: 6, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 5)], otherwise: true }, D { item: 410, least: 7, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 6)], otherwise: true }, D { item: 412, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // snow
+    Block { first: 8589, default: 8589, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING | NEEDS_TOOL, properties: P27, hardness: 10, groups: 16, drops: Rows(&[D { item: 1132, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 0)], otherwise: false }, D { item: 1132, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 1)], otherwise: true }, D { item: 1132, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 2)], otherwise: true }, D { item: 1132, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 3)], otherwise: true }, D { item: 1132, least: 5, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 4)], otherwise: true }, D { item: 1132, least: 6, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 5)], otherwise: true }, D { item: 1132, least: 7, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 6)], otherwise: true }, D { item: 1132, least: 8, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 7)], otherwise: true }, D { item: 410, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 0)], otherwise: true }, D { item: 410, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 1)], otherwise: true }, D { item: 410, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 2)], otherwise: true }, D { item: 410, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 3)], otherwise: true }, D { item: 410, least: 5, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 4)], otherwise: true }, D { item: 410, least: 6, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 5)], otherwise: true }, D { item: 410, least: 7, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 8, 6)], otherwise: true }, D { item: 412, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // snow
     Block { first: 8597, default: 8597, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 32, drops: Nothing }, // ice
-    Block { first: 8598, default: 8598, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 20, groups: 16, drops: Rows(&[D { item: 1132, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // snow_block
+    Block { first: 8598, default: 8598, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 20, groups: 16, drops: Rows(&[D { item: 1132, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // snow_block
     Block { first: 8599, default: 8599, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING | LOW, properties: P0, hardness: 40, groups: 0, drops: One(413) }, // cactus
     Block { first: 8615, default: 8615, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(414) }, // cactus_flower
-    Block { first: 8616, default: 8616, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 60, groups: 16, drops: Rows(&[D { item: 1143, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // clay
+    Block { first: 8616, default: 8616, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 60, groups: 16, drops: Rows(&[D { item: 1143, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // clay
     Block { first: 8617, default: 8617, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(327) }, // sugar_cane
-    Block { first: 8633, default: 8634, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(416) }, // jukebox
-    Block { first: 8635, default: 8666, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(417) }, // oak_fence
-    Block { first: 8667, default: 8667, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 40, groups: 32, drops: One(433) }, // netherrack
-    Block { first: 8668, default: 8668, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | LOW, properties: P0, hardness: 50, groups: 16, drops: One(434) }, // soul_sand
-    Block { first: 8669, default: 8669, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(435) }, // soul_soil
-    Block { first: 8670, default: 8671, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P1, hardness: 125, groups: 32, drops: One(436) }, // basalt
-    Block { first: 8673, default: 8674, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P1, hardness: 125, groups: 32, drops: One(437) }, // polished_basalt
+    Block { first: 8633, default: 8634, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(416) }, // jukebox
+    Block { first: 8635, default: 8666, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(417) }, // oak_fence
+    Block { first: 8667, default: 8667, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 40, groups: 32, drops: One(433) }, // netherrack
+    Block { first: 8668, default: 8668, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | LOW | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(434) }, // soul_sand
+    Block { first: 8669, default: 8669, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(435) }, // soul_soil
+    Block { first: 8670, default: 8671, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P1, hardness: 125, groups: 32, drops: One(436) }, // basalt
+    Block { first: 8673, default: 8674, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P1, hardness: 125, groups: 32, drops: One(437) }, // polished_basalt
     Block { first: 8676, default: 8676, wall: 340, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(439) }, // soul_torch
     Block { first: 8677, default: 8677, wall: NONE, rule: Rule::Side, flags: 0, properties: P16, hardness: 0, groups: 0, drops: Nothing }, // soul_wall_torch
     Block { first: 8681, default: 8681, wall: 342, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(440) }, // copper_torch
     Block { first: 8682, default: 8682, wall: NONE, rule: Rule::Side, flags: 0, properties: P16, hardness: 0, groups: 0, drops: Nothing }, // copper_wall_torch
     Block { first: 8686, default: 8686, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: Rows(&[D { item: 1189, least: 2, more: 2, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // glowstone
     Block { first: 8687, default: 8687, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // nether_portal
-    Block { first: 8689, default: 8689, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P16, hardness: 100, groups: 68, drops: One(431) }, // carved_pumpkin
-    Block { first: 8693, default: 8693, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P16, hardness: 100, groups: 68, drops: One(432) }, // jack_o_lantern
+    Block { first: 8689, default: 8689, wall: NONE, rule: Rule::Front, flags: SOLID | OPAQUE, properties: P16, hardness: 100, groups: 68, drops: One(431) }, // carved_pumpkin
+    Block { first: 8693, default: 8693, wall: NONE, rule: Rule::Front, flags: SOLID | OPAQUE, properties: P16, hardness: 100, groups: 68, drops: One(432) }, // jack_o_lantern
     Block { first: 8697, default: 8697, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: Nothing }, // cake
-    Block { first: 8704, default: 8707, wall: NONE, rule: Rule::Front, flags: STANDING | LOW, properties: P28, hardness: 0, groups: 0, drops: One(827) }, // repeater
+    Block { first: 8704, default: 8707, wall: NONE, rule: Rule::Front, flags: STANDING | LOW, properties: P29, hardness: 0, groups: 0, drops: One(827) }, // repeater
     Block { first: 8768, default: 8768, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: Nothing }, // white_stained_glass
     Block { first: 8769, default: 8769, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: Nothing }, // orange_stained_glass
     Block { first: 8770, default: 8770, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: Nothing }, // magenta_stained_glass
@@ -372,74 +372,74 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 8781, default: 8781, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: Nothing }, // green_stained_glass
     Block { first: 8782, default: 8782, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: Nothing }, // red_stained_glass
     Block { first: 8783, default: 8783, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: Nothing }, // black_stained_glass
-    Block { first: 8784, default: 8799, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(911) }, // oak_trapdoor
-    Block { first: 8848, default: 8863, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(912) }, // spruce_trapdoor
-    Block { first: 8912, default: 8927, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(913) }, // birch_trapdoor
-    Block { first: 8976, default: 8991, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(914) }, // jungle_trapdoor
-    Block { first: 9040, default: 9055, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(915) }, // acacia_trapdoor
-    Block { first: 9104, default: 9119, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(916) }, // cherry_trapdoor
-    Block { first: 9168, default: 9183, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(917) }, // dark_oak_trapdoor
-    Block { first: 9232, default: 9247, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(918) }, // pale_oak_trapdoor
-    Block { first: 9296, default: 9311, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(919) }, // mangrove_trapdoor
-    Block { first: 9360, default: 9375, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(920) }, // poplar_trapdoor
-    Block { first: 9424, default: 9439, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(921) }, // bamboo_trapdoor
-    Block { first: 9488, default: 9488, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(449) }, // stone_bricks
-    Block { first: 9489, default: 9489, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(450) }, // mossy_stone_bricks
-    Block { first: 9490, default: 9490, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(451) }, // cracked_stone_bricks
-    Block { first: 9491, default: 9491, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(452) }, // chiseled_stone_bricks
-    Block { first: 9492, default: 9492, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 100, groups: 32, drops: One(453) }, // packed_mud
-    Block { first: 9493, default: 9493, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(454) }, // mud_bricks
-    Block { first: 9494, default: 9494, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_stone
-    Block { first: 9495, default: 9495, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 100, groups: 32, drops: Nothing }, // infested_cobblestone
-    Block { first: 9496, default: 9496, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_stone_bricks
-    Block { first: 9497, default: 9497, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_mossy_stone_bricks
-    Block { first: 9498, default: 9498, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_cracked_stone_bricks
-    Block { first: 9499, default: 9499, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_chiseled_stone_bricks
-    Block { first: 9500, default: 9500, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P30, hardness: 20, groups: 64, drops: Rows(&[D { item: 317, least: -6, more: 8, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // brown_mushroom_block
-    Block { first: 9564, default: 9564, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P30, hardness: 20, groups: 64, drops: Rows(&[D { item: 318, least: -6, more: 8, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // red_mushroom_block
-    Block { first: 9628, default: 9628, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P30, hardness: 20, groups: 64, drops: Nothing }, // mushroom_stem
-    Block { first: 9692, default: 9723, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 500, groups: 32, drops: One(464) }, // iron_bars
-    Block { first: 9724, default: 9755, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 500, groups: 32, drops: One(465) }, // copper_bars
-    Block { first: 9756, default: 9787, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 500, groups: 32, drops: One(466) }, // exposed_copper_bars
-    Block { first: 9788, default: 9819, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 500, groups: 32, drops: One(467) }, // weathered_copper_bars
-    Block { first: 9820, default: 9851, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 500, groups: 32, drops: One(468) }, // oxidized_copper_bars
-    Block { first: 9852, default: 9883, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 500, groups: 32, drops: One(469) }, // waxed_copper_bars
-    Block { first: 9884, default: 9915, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 500, groups: 32, drops: One(470) }, // waxed_exposed_copper_bars
-    Block { first: 9916, default: 9947, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 500, groups: 32, drops: One(471) }, // waxed_weathered_copper_bars
-    Block { first: 9948, default: 9979, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 500, groups: 32, drops: One(472) }, // waxed_oxidized_copper_bars
-    Block { first: 9980, default: 9983, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P31, hardness: 500, groups: 32, drops: One(473) }, // iron_chain
-    Block { first: 9986, default: 9989, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P31, hardness: 500, groups: 32, drops: One(474) }, // copper_chain
-    Block { first: 9992, default: 9995, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P31, hardness: 500, groups: 32, drops: One(475) }, // exposed_copper_chain
-    Block { first: 9998, default: 10001, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P31, hardness: 500, groups: 32, drops: One(476) }, // weathered_copper_chain
-    Block { first: 10004, default: 10007, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P31, hardness: 500, groups: 32, drops: One(477) }, // oxidized_copper_chain
-    Block { first: 10010, default: 10013, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P31, hardness: 500, groups: 32, drops: One(478) }, // waxed_copper_chain
-    Block { first: 10016, default: 10019, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P31, hardness: 500, groups: 32, drops: One(479) }, // waxed_exposed_copper_chain
-    Block { first: 10022, default: 10025, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P31, hardness: 500, groups: 32, drops: One(480) }, // waxed_weathered_copper_chain
-    Block { first: 10028, default: 10031, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P31, hardness: 500, groups: 32, drops: One(481) }, // waxed_oxidized_copper_chain
-    Block { first: 10034, default: 10065, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // glass_pane
-    Block { first: 10066, default: 10066, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P0, hardness: 100, groups: 68, drops: One(430) }, // pumpkin
-    Block { first: 10067, default: 10067, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P0, hardness: 100, groups: 68, drops: Rows(&[D { item: 1256, least: 3, more: 4, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // melon
+    Block { first: 8784, default: 8799, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(911) }, // oak_trapdoor
+    Block { first: 8848, default: 8863, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(912) }, // spruce_trapdoor
+    Block { first: 8912, default: 8927, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(913) }, // birch_trapdoor
+    Block { first: 8976, default: 8991, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(914) }, // jungle_trapdoor
+    Block { first: 9040, default: 9055, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(915) }, // acacia_trapdoor
+    Block { first: 9104, default: 9119, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(916) }, // cherry_trapdoor
+    Block { first: 9168, default: 9183, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(917) }, // dark_oak_trapdoor
+    Block { first: 9232, default: 9247, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(918) }, // pale_oak_trapdoor
+    Block { first: 9296, default: 9311, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(919) }, // mangrove_trapdoor
+    Block { first: 9360, default: 9375, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(920) }, // poplar_trapdoor
+    Block { first: 9424, default: 9439, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(921) }, // bamboo_trapdoor
+    Block { first: 9488, default: 9488, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(449) }, // stone_bricks
+    Block { first: 9489, default: 9489, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(450) }, // mossy_stone_bricks
+    Block { first: 9490, default: 9490, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(451) }, // cracked_stone_bricks
+    Block { first: 9491, default: 9491, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(452) }, // chiseled_stone_bricks
+    Block { first: 9492, default: 9492, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 100, groups: 32, drops: One(453) }, // packed_mud
+    Block { first: 9493, default: 9493, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(454) }, // mud_bricks
+    Block { first: 9494, default: 9494, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_stone
+    Block { first: 9495, default: 9495, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 100, groups: 32, drops: Nothing }, // infested_cobblestone
+    Block { first: 9496, default: 9496, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_stone_bricks
+    Block { first: 9497, default: 9497, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_mossy_stone_bricks
+    Block { first: 9498, default: 9498, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_cracked_stone_bricks
+    Block { first: 9499, default: 9499, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 75, groups: 32, drops: Nothing }, // infested_chiseled_stone_bricks
+    Block { first: 9500, default: 9500, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P31, hardness: 20, groups: 64, drops: Rows(&[D { item: 317, least: -6, more: 8, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // brown_mushroom_block
+    Block { first: 9564, default: 9564, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P31, hardness: 20, groups: 64, drops: Rows(&[D { item: 318, least: -6, more: 8, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // red_mushroom_block
+    Block { first: 9628, default: 9628, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P31, hardness: 20, groups: 64, drops: Nothing }, // mushroom_stem
+    Block { first: 9692, default: 9723, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 500, groups: 32, drops: One(464) }, // iron_bars
+    Block { first: 9724, default: 9755, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 500, groups: 32, drops: One(465) }, // copper_bars
+    Block { first: 9756, default: 9787, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 500, groups: 32, drops: One(466) }, // exposed_copper_bars
+    Block { first: 9788, default: 9819, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 500, groups: 32, drops: One(467) }, // weathered_copper_bars
+    Block { first: 9820, default: 9851, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 500, groups: 32, drops: One(468) }, // oxidized_copper_bars
+    Block { first: 9852, default: 9883, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 500, groups: 32, drops: One(469) }, // waxed_copper_bars
+    Block { first: 9884, default: 9915, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 500, groups: 32, drops: One(470) }, // waxed_exposed_copper_bars
+    Block { first: 9916, default: 9947, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 500, groups: 32, drops: One(471) }, // waxed_weathered_copper_bars
+    Block { first: 9948, default: 9979, wall: NONE, rule: Rule::Pane, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 500, groups: 32, drops: One(472) }, // waxed_oxidized_copper_bars
+    Block { first: 9980, default: 9983, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P32, hardness: 500, groups: 32, drops: One(473) }, // iron_chain
+    Block { first: 9986, default: 9989, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P32, hardness: 500, groups: 32, drops: One(474) }, // copper_chain
+    Block { first: 9992, default: 9995, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P32, hardness: 500, groups: 32, drops: One(475) }, // exposed_copper_chain
+    Block { first: 9998, default: 10001, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P32, hardness: 500, groups: 32, drops: One(476) }, // weathered_copper_chain
+    Block { first: 10004, default: 10007, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P32, hardness: 500, groups: 32, drops: One(477) }, // oxidized_copper_chain
+    Block { first: 10010, default: 10013, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P32, hardness: 500, groups: 32, drops: One(478) }, // waxed_copper_chain
+    Block { first: 10016, default: 10019, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P32, hardness: 500, groups: 32, drops: One(479) }, // waxed_exposed_copper_chain
+    Block { first: 10022, default: 10025, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P32, hardness: 500, groups: 32, drops: One(480) }, // waxed_weathered_copper_chain
+    Block { first: 10028, default: 10031, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P32, hardness: 500, groups: 32, drops: One(481) }, // waxed_oxidized_copper_chain
+    Block { first: 10034, default: 10065, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // glass_pane
+    Block { first: 10066, default: 10066, wall: NONE, rule: Rule::Plain, flags: SOLID | OPAQUE, properties: P0, hardness: 100, groups: 68, drops: One(430) }, // pumpkin
+    Block { first: 10067, default: 10067, wall: NONE, rule: Rule::Plain, flags: SOLID | OPAQUE, properties: P0, hardness: 100, groups: 68, drops: Rows(&[D { item: 1256, least: 3, more: 4, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // melon
     Block { first: 10068, default: 10068, wall: NONE, rule: Rule::Front, flags: STANDING, properties: P16, hardness: 0, groups: 0, drops: Rows(&[D { item: 1258, least: 0, more: 3, each: 34952, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // attached_pumpkin_stem
     Block { first: 10072, default: 10072, wall: NONE, rule: Rule::Front, flags: STANDING, properties: P16, hardness: 0, groups: 0, drops: Rows(&[D { item: 1259, least: 0, more: 3, each: 34952, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // attached_melon_stem
     Block { first: 10076, default: 10076, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1258, least: 0, more: 3, each: 4369, chance: 65535, shears: None, when: &[W(1, 8, 0)], otherwise: false }, D { item: 1258, least: 0, more: 3, each: 8738, chance: 65535, shears: None, when: &[W(1, 8, 1)], otherwise: true }, D { item: 1258, least: 0, more: 3, each: 13107, chance: 65535, shears: None, when: &[W(1, 8, 2)], otherwise: true }, D { item: 1258, least: 0, more: 3, each: 17476, chance: 65535, shears: None, when: &[W(1, 8, 3)], otherwise: true }, D { item: 1258, least: 0, more: 3, each: 21845, chance: 65535, shears: None, when: &[W(1, 8, 4)], otherwise: true }, D { item: 1258, least: 0, more: 3, each: 26214, chance: 65535, shears: None, when: &[W(1, 8, 5)], otherwise: true }, D { item: 1258, least: 0, more: 3, each: 30583, chance: 65535, shears: None, when: &[W(1, 8, 6)], otherwise: true }, D { item: 1258, least: 0, more: 3, each: 34952, chance: 65535, shears: None, when: &[W(1, 8, 7)], otherwise: true }, D { item: 1258, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // pumpkin_stem
     Block { first: 10084, default: 10084, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1259, least: 0, more: 3, each: 4369, chance: 65535, shears: None, when: &[W(1, 8, 0)], otherwise: false }, D { item: 1259, least: 0, more: 3, each: 8738, chance: 65535, shears: None, when: &[W(1, 8, 1)], otherwise: true }, D { item: 1259, least: 0, more: 3, each: 13107, chance: 65535, shears: None, when: &[W(1, 8, 2)], otherwise: true }, D { item: 1259, least: 0, more: 3, each: 17476, chance: 65535, shears: None, when: &[W(1, 8, 3)], otherwise: true }, D { item: 1259, least: 0, more: 3, each: 21845, chance: 65535, shears: None, when: &[W(1, 8, 4)], otherwise: true }, D { item: 1259, least: 0, more: 3, each: 26214, chance: 65535, shears: None, when: &[W(1, 8, 5)], otherwise: true }, D { item: 1259, least: 0, more: 3, each: 30583, chance: 65535, shears: None, when: &[W(1, 8, 6)], otherwise: true }, D { item: 1259, least: 0, more: 3, each: 34952, chance: 65535, shears: None, when: &[W(1, 8, 7)], otherwise: true }, D { item: 1259, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // melon_stem
     Block { first: 10092, default: 10123, wall: NONE, rule: Rule::Vine, flags: REPLACEABLE, properties: P17, hardness: 20, groups: 8260, drops: Rows(&[D { item: 484, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }]) }, // vine
-    Block { first: 10124, default: 10251, wall: NONE, rule: Rule::Vine, flags: REPLACEABLE, properties: P32, hardness: 20, groups: 8260, drops: Rows(&[D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(64, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(4, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(16, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(8, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(1, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(32, 2, 0)], otherwise: false }]) }, // glow_lichen
-    Block { first: 10252, default: 10379, wall: NONE, rule: Rule::Vine, flags: REPLACEABLE, properties: P32, hardness: 0, groups: 0, drops: Rows(&[D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(64, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(16, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(32, 2, 0)], otherwise: false }]) }, // resin_clump
-    Block { first: 10380, default: 10387, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(932) }, // oak_fence_gate
+    Block { first: 10124, default: 10251, wall: NONE, rule: Rule::Vine, flags: REPLACEABLE, properties: P33, hardness: 20, groups: 8260, drops: Rows(&[D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(64, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(4, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(16, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(8, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(1, 2, 0)], otherwise: false }, D { item: 485, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(32, 2, 0)], otherwise: false }]) }, // glow_lichen
+    Block { first: 10252, default: 10379, wall: NONE, rule: Rule::Vine, flags: REPLACEABLE, properties: P33, hardness: 0, groups: 0, drops: Rows(&[D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(64, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(16, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 0)], otherwise: false }, D { item: 486, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(32, 2, 0)], otherwise: false }]) }, // resin_clump
+    Block { first: 10380, default: 10387, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(932) }, // oak_fence_gate
     Block { first: 10412, default: 10423, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 200, groups: 32, drops: One(493) }, // brick_stairs
     Block { first: 10492, default: 10503, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(494) }, // stone_brick_stairs
     Block { first: 10572, default: 10583, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(495) }, // mud_brick_stairs
-    Block { first: 10652, default: 10653, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 60, groups: 16, drops: One(55) }, // mycelium
+    Block { first: 10652, default: 10653, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 60, groups: 16, drops: One(55) }, // mycelium
     Block { first: 10654, default: 10654, wall: NONE, rule: Rule::Plain, flags: LOW, properties: P0, hardness: 0, groups: 0, drops: One(497) }, // lily_pad
-    Block { first: 10655, default: 10655, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 0, groups: 0, drops: One(487) }, // resin_block
-    Block { first: 10656, default: 10656, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(488) }, // resin_bricks
+    Block { first: 10655, default: 10655, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 0, groups: 0, drops: One(487) }, // resin_block
+    Block { first: 10656, default: 10656, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(488) }, // resin_bricks
     Block { first: 10657, default: 10668, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(489) }, // resin_brick_stairs
     Block { first: 10737, default: 10740, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 490, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 490, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // resin_brick_slab
-    Block { first: 10743, default: 10746, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(491) }, // resin_brick_wall
-    Block { first: 11067, default: 11067, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(492) }, // chiseled_resin_bricks
-    Block { first: 11068, default: 11068, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(498) }, // nether_bricks
-    Block { first: 11069, default: 11100, wall: NONE, rule: Rule::Fence, flags: SOLID | NEEDS_TOOL, properties: P27, hardness: 200, groups: 32, drops: One(501) }, // nether_brick_fence
+    Block { first: 10743, default: 10746, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(491) }, // resin_brick_wall
+    Block { first: 11067, default: 11067, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(492) }, // chiseled_resin_bricks
+    Block { first: 11068, default: 11068, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(498) }, // nether_bricks
+    Block { first: 11069, default: 11100, wall: NONE, rule: Rule::Fence, flags: SOLID | NEEDS_TOOL, properties: P28, hardness: 200, groups: 32, drops: One(501) }, // nether_brick_fence
     Block { first: 11101, default: 11112, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 200, groups: 32, drops: One(502) }, // nether_brick_stairs
     Block { first: 11181, default: 11181, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1269, least: 2, more: 2, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: false }, D { item: 1269, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: true }, D { item: 1269, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // nether_wart
     Block { first: 11185, default: 11185, wall: NONE, rule: Rule::Plain, flags: SOLID | MENU | LOW | NEEDS_TOOL, properties: P0, hardness: 500, groups: 32, drops: One(507) }, // enchanting_table
@@ -450,25 +450,25 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 11199, default: 11199, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(1277) }, // powder_snow_cauldron
     Block { first: 11202, default: 11202, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // end_portal
     Block { first: 11203, default: 11207, wall: NONE, rule: Rule::Front, flags: SOLID | LOW, properties: P16, hardness: NONE, groups: 0, drops: Nothing }, // end_portal_frame
-    Block { first: 11211, default: 11211, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: One(509) }, // end_stone
+    Block { first: 11211, default: 11211, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: One(509) }, // end_stone
     Block { first: 11212, default: 11212, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P0, hardness: 300, groups: 0, drops: One(511) }, // dragon_egg
-    Block { first: 11213, default: 11214, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: One(854) }, // redstone_lamp
+    Block { first: 11213, default: 11214, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P26, hardness: 30, groups: 0, drops: One(854) }, // redstone_lamp
     Block { first: 11215, default: 11215, wall: NONE, rule: Rule::Front, flags: LOW, properties: P16, hardness: 20, groups: 68, drops: Rows(&[D { item: 1198, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 3, 2)], otherwise: false }, D { item: 1198, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // cocoa
     Block { first: 11227, default: 11227, wall: NONE, rule: Rule::Front, flags: LOW, properties: P16, hardness: 0, groups: 0, drops: Rows(&[D { item: 319, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 2, 1)], otherwise: false }, D { item: 319, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // shelf_mushroom
     Block { first: 11235, default: 11246, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 80, groups: 32, drops: One(512) }, // sandstone_stairs
-    Block { first: 11315, default: 11315, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 296, drops: One(1013) }, // emerald_ore
-    Block { first: 11316, default: 11316, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 450, groups: 296, drops: One(1013) }, // deepslate_emerald_ore
+    Block { first: 11315, default: 11315, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 296, drops: One(1013) }, // emerald_ore
+    Block { first: 11316, default: 11316, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 450, groups: 296, drops: One(1013) }, // deepslate_emerald_ore
     Block { first: 11317, default: 11318, wall: NONE, rule: Rule::Front, flags: SOLID | MENU | LOW, properties: P23, hardness: 2250, groups: 32, drops: Rows(&[D { item: 394, least: 8, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // ender_chest
-    Block { first: 11325, default: 11334, wall: NONE, rule: Rule::Side, flags: 0, properties: P35, hardness: 0, groups: 0, drops: One(851) }, // tripwire_hook
-    Block { first: 11341, default: 11468, wall: NONE, rule: Rule::Plain, flags: 0, properties: P36, hardness: 0, groups: 0, drops: One(1062) }, // tripwire
-    Block { first: 11469, default: 11469, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 500, groups: 296, drops: One(514) }, // emerald_block
+    Block { first: 11325, default: 11334, wall: NONE, rule: Rule::Side, flags: 0, properties: P36, hardness: 0, groups: 0, drops: One(851) }, // tripwire_hook
+    Block { first: 11341, default: 11468, wall: NONE, rule: Rule::Plain, flags: 0, properties: P37, hardness: 0, groups: 0, drops: One(1062) }, // tripwire
+    Block { first: 11469, default: 11469, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 500, groups: 296, drops: One(514) }, // emerald_block
     Block { first: 11470, default: 11481, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(516) }, // spruce_stairs
     Block { first: 11550, default: 11561, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(517) }, // birch_stairs
     Block { first: 11630, default: 11641, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(518) }, // jungle_stairs
-    Block { first: 11710, default: 11716, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P9, hardness: NONE, groups: 0, drops: Nothing }, // command_block
+    Block { first: 11710, default: 11716, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P9, hardness: NONE, groups: 0, drops: Nothing }, // command_block
     Block { first: 11722, default: 11722, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | MENU, properties: P0, hardness: 300, groups: 0, drops: One(530) }, // beacon
-    Block { first: 11723, default: 11726, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 200, groups: 32, drops: One(531) }, // cobblestone_wall
-    Block { first: 12047, default: 12050, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 200, groups: 32, drops: One(532) }, // mossy_cobblestone_wall
+    Block { first: 11723, default: 11726, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 200, groups: 32, drops: One(531) }, // cobblestone_wall
+    Block { first: 12047, default: 12050, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 200, groups: 32, drops: One(532) }, // mossy_cobblestone_wall
     Block { first: 12371, default: 12371, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 0, groups: 0, drops: One(1377) }, // flower_pot
     Block { first: 12372, default: 12372, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1377, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }, D { item: 314, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // potted_torchflower
     Block { first: 12373, default: 12373, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1377, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }, D { item: 77, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // potted_oak_sapling
@@ -513,69 +513,69 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 12610, default: 12619, wall: NONE, rule: Rule::Front, flags: 0, properties: P25, hardness: 50, groups: 64, drops: One(866) }, // mangrove_button
     Block { first: 12634, default: 12643, wall: NONE, rule: Rule::Front, flags: 0, properties: P25, hardness: 50, groups: 64, drops: One(867) }, // poplar_button
     Block { first: 12658, default: 12667, wall: NONE, rule: Rule::Front, flags: 0, properties: P25, hardness: 50, groups: 64, drops: One(868) }, // bamboo_button
-    Block { first: 12682, default: 12698, wall: 507, rule: Rule::Plain, flags: LOW, properties: P37, hardness: 100, groups: 0, drops: One(1384) }, // skeleton_skull
-    Block { first: 12714, default: 12715, wall: NONE, rule: Rule::Side, flags: LOW, properties: P35, hardness: 100, groups: 0, drops: Nothing }, // skeleton_wall_skull
-    Block { first: 12722, default: 12738, wall: 509, rule: Rule::Plain, flags: LOW, properties: P37, hardness: 100, groups: 0, drops: One(1385) }, // wither_skeleton_skull
-    Block { first: 12754, default: 12755, wall: NONE, rule: Rule::Side, flags: LOW, properties: P35, hardness: 100, groups: 0, drops: Nothing }, // wither_skeleton_wall_skull
-    Block { first: 12762, default: 12778, wall: 511, rule: Rule::Plain, flags: LOW, properties: P37, hardness: 100, groups: 0, drops: One(1387) }, // zombie_head
-    Block { first: 12794, default: 12795, wall: NONE, rule: Rule::Side, flags: LOW, properties: P35, hardness: 100, groups: 0, drops: Nothing }, // zombie_wall_head
-    Block { first: 12802, default: 12818, wall: 513, rule: Rule::Plain, flags: LOW, properties: P37, hardness: 100, groups: 0, drops: One(1386) }, // player_head
-    Block { first: 12834, default: 12835, wall: NONE, rule: Rule::Side, flags: LOW, properties: P35, hardness: 100, groups: 0, drops: Nothing }, // player_wall_head
-    Block { first: 12842, default: 12858, wall: 515, rule: Rule::Plain, flags: LOW, properties: P37, hardness: 100, groups: 0, drops: One(1388) }, // creeper_head
-    Block { first: 12874, default: 12875, wall: NONE, rule: Rule::Side, flags: LOW, properties: P35, hardness: 100, groups: 0, drops: Nothing }, // creeper_wall_head
-    Block { first: 12882, default: 12898, wall: 517, rule: Rule::Plain, flags: LOW, properties: P37, hardness: 100, groups: 0, drops: One(1389) }, // dragon_head
-    Block { first: 12914, default: 12915, wall: NONE, rule: Rule::Side, flags: LOW, properties: P35, hardness: 100, groups: 0, drops: Nothing }, // dragon_wall_head
-    Block { first: 12922, default: 12938, wall: 519, rule: Rule::Plain, flags: LOW, properties: P37, hardness: 100, groups: 0, drops: One(1390) }, // piglin_head
-    Block { first: 12954, default: 12955, wall: NONE, rule: Rule::Side, flags: LOW, properties: P35, hardness: 100, groups: 0, drops: Nothing }, // piglin_wall_head
+    Block { first: 12682, default: 12698, wall: 507, rule: Rule::Plain, flags: LOW, properties: P38, hardness: 100, groups: 0, drops: One(1384) }, // skeleton_skull
+    Block { first: 12714, default: 12715, wall: NONE, rule: Rule::Side, flags: LOW, properties: P36, hardness: 100, groups: 0, drops: Nothing }, // skeleton_wall_skull
+    Block { first: 12722, default: 12738, wall: 509, rule: Rule::Plain, flags: LOW, properties: P38, hardness: 100, groups: 0, drops: One(1385) }, // wither_skeleton_skull
+    Block { first: 12754, default: 12755, wall: NONE, rule: Rule::Side, flags: LOW, properties: P36, hardness: 100, groups: 0, drops: Nothing }, // wither_skeleton_wall_skull
+    Block { first: 12762, default: 12778, wall: 511, rule: Rule::Plain, flags: LOW, properties: P38, hardness: 100, groups: 0, drops: One(1387) }, // zombie_head
+    Block { first: 12794, default: 12795, wall: NONE, rule: Rule::Side, flags: LOW, properties: P36, hardness: 100, groups: 0, drops: Nothing }, // zombie_wall_head
+    Block { first: 12802, default: 12818, wall: 513, rule: Rule::Plain, flags: LOW, properties: P38, hardness: 100, groups: 0, drops: One(1386) }, // player_head
+    Block { first: 12834, default: 12835, wall: NONE, rule: Rule::Side, flags: LOW, properties: P36, hardness: 100, groups: 0, drops: Nothing }, // player_wall_head
+    Block { first: 12842, default: 12858, wall: 515, rule: Rule::Plain, flags: LOW, properties: P38, hardness: 100, groups: 0, drops: One(1388) }, // creeper_head
+    Block { first: 12874, default: 12875, wall: NONE, rule: Rule::Side, flags: LOW, properties: P36, hardness: 100, groups: 0, drops: Nothing }, // creeper_wall_head
+    Block { first: 12882, default: 12898, wall: 517, rule: Rule::Plain, flags: LOW, properties: P38, hardness: 100, groups: 0, drops: One(1389) }, // dragon_head
+    Block { first: 12914, default: 12915, wall: NONE, rule: Rule::Side, flags: LOW, properties: P36, hardness: 100, groups: 0, drops: Nothing }, // dragon_wall_head
+    Block { first: 12922, default: 12938, wall: 519, rule: Rule::Plain, flags: LOW, properties: P38, hardness: 100, groups: 0, drops: One(1390) }, // piglin_head
+    Block { first: 12954, default: 12955, wall: NONE, rule: Rule::Side, flags: LOW, properties: P36, hardness: 100, groups: 0, drops: Nothing }, // piglin_wall_head
     Block { first: 12962, default: 12962, wall: NONE, rule: Rule::Anvil, flags: SOLID | MENU | NEEDS_TOOL, properties: P16, hardness: 500, groups: 32, drops: One(553) }, // anvil
     Block { first: 12966, default: 12966, wall: NONE, rule: Rule::Anvil, flags: SOLID | MENU | NEEDS_TOOL, properties: P16, hardness: 500, groups: 32, drops: One(554) }, // chipped_anvil
     Block { first: 12970, default: 12970, wall: NONE, rule: Rule::Anvil, flags: SOLID | MENU | NEEDS_TOOL, properties: P16, hardness: 500, groups: 32, drops: One(555) }, // damaged_anvil
     Block { first: 12974, default: 12975, wall: NONE, rule: Rule::Front, flags: SOLID | MENU | LOW, properties: P19, hardness: 250, groups: 64, drops: One(852) }, // trapped_chest
     Block { first: 12998, default: 12998, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING | LOW, properties: P0, hardness: 50, groups: 32, drops: One(873) }, // light_weighted_pressure_plate
     Block { first: 13014, default: 13014, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING | LOW, properties: P0, hardness: 50, groups: 32, drops: One(874) }, // heavy_weighted_pressure_plate
-    Block { first: 13030, default: 13031, wall: NONE, rule: Rule::Front, flags: STANDING | LOW, properties: P28, hardness: 0, groups: 0, drops: One(828) }, // comparator
+    Block { first: 13030, default: 13031, wall: NONE, rule: Rule::Front, flags: STANDING | LOW, properties: P29, hardness: 0, groups: 0, drops: One(828) }, // comparator
     Block { first: 13046, default: 13062, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 20, groups: 64, drops: One(848) }, // daylight_detector
     Block { first: 13078, default: 13078, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 500, groups: 32, drops: One(826) }, // redstone_block
-    Block { first: 13079, default: 13079, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: One(1015) }, // nether_quartz_ore
-    Block { first: 13080, default: 13080, wall: NONE, rule: Rule::Hopper, flags: SOLID | MENU | NEEDS_TOOL, properties: P38, hardness: 300, groups: 32, drops: One(834) }, // hopper
-    Block { first: 13090, default: 13090, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(557) }, // quartz_block
-    Block { first: 13091, default: 13091, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(556) }, // chiseled_quartz_block
-    Block { first: 13092, default: 13093, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P1, hardness: 80, groups: 32, drops: One(559) }, // quartz_pillar
+    Block { first: 13079, default: 13079, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: One(1015) }, // nether_quartz_ore
+    Block { first: 13080, default: 13080, wall: NONE, rule: Rule::Hopper, flags: SOLID | MENU | NEEDS_TOOL, properties: P39, hardness: 300, groups: 32, drops: One(834) }, // hopper
+    Block { first: 13090, default: 13090, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(557) }, // quartz_block
+    Block { first: 13091, default: 13091, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(556) }, // chiseled_quartz_block
+    Block { first: 13092, default: 13093, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P1, hardness: 80, groups: 32, drops: One(559) }, // quartz_pillar
     Block { first: 13095, default: 13106, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 80, groups: 32, drops: One(560) }, // quartz_stairs
     Block { first: 13175, default: 13188, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P8, hardness: 70, groups: 32, drops: One(948) }, // activator_rail
-    Block { first: 13199, default: 13200, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | NEEDS_TOOL, properties: P5, hardness: 350, groups: 32, drops: One(836) }, // dropper
-    Block { first: 13211, default: 13211, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(561) }, // white_terracotta
-    Block { first: 13212, default: 13212, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(562) }, // orange_terracotta
-    Block { first: 13213, default: 13213, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(563) }, // magenta_terracotta
-    Block { first: 13214, default: 13214, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(564) }, // light_blue_terracotta
-    Block { first: 13215, default: 13215, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(565) }, // yellow_terracotta
-    Block { first: 13216, default: 13216, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(566) }, // lime_terracotta
-    Block { first: 13217, default: 13217, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(567) }, // pink_terracotta
-    Block { first: 13218, default: 13218, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(568) }, // gray_terracotta
-    Block { first: 13219, default: 13219, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(569) }, // light_gray_terracotta
-    Block { first: 13220, default: 13220, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(570) }, // cyan_terracotta
-    Block { first: 13221, default: 13221, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(571) }, // purple_terracotta
-    Block { first: 13222, default: 13222, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(572) }, // blue_terracotta
-    Block { first: 13223, default: 13223, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(573) }, // brown_terracotta
-    Block { first: 13224, default: 13224, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(574) }, // green_terracotta
-    Block { first: 13225, default: 13225, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(575) }, // red_terracotta
-    Block { first: 13226, default: 13226, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(576) }, // black_terracotta
-    Block { first: 13227, default: 13258, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // white_stained_glass_pane
-    Block { first: 13259, default: 13290, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // orange_stained_glass_pane
-    Block { first: 13291, default: 13322, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // magenta_stained_glass_pane
-    Block { first: 13323, default: 13354, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // light_blue_stained_glass_pane
-    Block { first: 13355, default: 13386, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // yellow_stained_glass_pane
-    Block { first: 13387, default: 13418, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // lime_stained_glass_pane
-    Block { first: 13419, default: 13450, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // pink_stained_glass_pane
-    Block { first: 13451, default: 13482, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // gray_stained_glass_pane
-    Block { first: 13483, default: 13514, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // light_gray_stained_glass_pane
-    Block { first: 13515, default: 13546, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // cyan_stained_glass_pane
-    Block { first: 13547, default: 13578, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // purple_stained_glass_pane
-    Block { first: 13579, default: 13610, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // blue_stained_glass_pane
-    Block { first: 13611, default: 13642, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // brown_stained_glass_pane
-    Block { first: 13643, default: 13674, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // green_stained_glass_pane
-    Block { first: 13675, default: 13706, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // red_stained_glass_pane
-    Block { first: 13707, default: 13738, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P27, hardness: 30, groups: 0, drops: Nothing }, // black_stained_glass_pane
+    Block { first: 13199, default: 13200, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | OPAQUE | NEEDS_TOOL, properties: P5, hardness: 350, groups: 32, drops: One(836) }, // dropper
+    Block { first: 13211, default: 13211, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(561) }, // white_terracotta
+    Block { first: 13212, default: 13212, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(562) }, // orange_terracotta
+    Block { first: 13213, default: 13213, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(563) }, // magenta_terracotta
+    Block { first: 13214, default: 13214, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(564) }, // light_blue_terracotta
+    Block { first: 13215, default: 13215, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(565) }, // yellow_terracotta
+    Block { first: 13216, default: 13216, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(566) }, // lime_terracotta
+    Block { first: 13217, default: 13217, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(567) }, // pink_terracotta
+    Block { first: 13218, default: 13218, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(568) }, // gray_terracotta
+    Block { first: 13219, default: 13219, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(569) }, // light_gray_terracotta
+    Block { first: 13220, default: 13220, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(570) }, // cyan_terracotta
+    Block { first: 13221, default: 13221, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(571) }, // purple_terracotta
+    Block { first: 13222, default: 13222, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(572) }, // blue_terracotta
+    Block { first: 13223, default: 13223, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(573) }, // brown_terracotta
+    Block { first: 13224, default: 13224, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(574) }, // green_terracotta
+    Block { first: 13225, default: 13225, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(575) }, // red_terracotta
+    Block { first: 13226, default: 13226, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(576) }, // black_terracotta
+    Block { first: 13227, default: 13258, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // white_stained_glass_pane
+    Block { first: 13259, default: 13290, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // orange_stained_glass_pane
+    Block { first: 13291, default: 13322, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // magenta_stained_glass_pane
+    Block { first: 13323, default: 13354, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // light_blue_stained_glass_pane
+    Block { first: 13355, default: 13386, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // yellow_stained_glass_pane
+    Block { first: 13387, default: 13418, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // lime_stained_glass_pane
+    Block { first: 13419, default: 13450, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // pink_stained_glass_pane
+    Block { first: 13451, default: 13482, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // gray_stained_glass_pane
+    Block { first: 13483, default: 13514, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // light_gray_stained_glass_pane
+    Block { first: 13515, default: 13546, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // cyan_stained_glass_pane
+    Block { first: 13547, default: 13578, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // purple_stained_glass_pane
+    Block { first: 13579, default: 13610, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // blue_stained_glass_pane
+    Block { first: 13611, default: 13642, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // brown_stained_glass_pane
+    Block { first: 13643, default: 13674, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // green_stained_glass_pane
+    Block { first: 13675, default: 13706, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // red_stained_glass_pane
+    Block { first: 13707, default: 13738, wall: NONE, rule: Rule::Pane, flags: SOLID, properties: P28, hardness: 30, groups: 0, drops: Nothing }, // black_stained_glass_pane
     Block { first: 13739, default: 13750, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(519) }, // acacia_stairs
     Block { first: 13819, default: 13830, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(520) }, // cherry_stairs
     Block { first: 13899, default: 13910, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(521) }, // dark_oak_stairs
@@ -584,13 +584,13 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 14139, default: 14150, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(524) }, // poplar_stairs
     Block { first: 14219, default: 14230, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(525) }, // bamboo_stairs
     Block { first: 14299, default: 14310, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(526) }, // bamboo_mosaic_stairs
-    Block { first: 14379, default: 14379, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 0, groups: 0, drops: One(831) }, // slime_block
-    Block { first: 14380, default: 14381, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P3, hardness: NONE, groups: 0, drops: Nothing }, // barrier
+    Block { first: 14379, default: 14379, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 0, groups: 0, drops: One(831) }, // slime_block
+    Block { first: 14380, default: 14381, wall: NONE, rule: Rule::Plain, flags: SOLID | OPAQUE, properties: P3, hardness: NONE, groups: 0, drops: Nothing }, // barrier
     Block { first: 14382, default: 14413, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE, properties: P3, hardness: NONE, groups: 0, drops: Nothing }, // light
-    Block { first: 14414, default: 14429, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | LOW | NEEDS_TOOL, properties: P29, hardness: 500, groups: 32, drops: One(910) }, // iron_trapdoor
-    Block { first: 14478, default: 14478, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(637) }, // prismarine
-    Block { first: 14479, default: 14479, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(638) }, // prismarine_bricks
-    Block { first: 14480, default: 14480, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(639) }, // dark_prismarine
+    Block { first: 14414, default: 14429, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | LOW | NEEDS_TOOL, properties: P30, hardness: 500, groups: 32, drops: One(910) }, // iron_trapdoor
+    Block { first: 14478, default: 14478, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(637) }, // prismarine
+    Block { first: 14479, default: 14479, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(638) }, // prismarine_bricks
+    Block { first: 14480, default: 14480, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(639) }, // dark_prismarine
     Block { first: 14481, default: 14492, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(640) }, // prismarine_stairs
     Block { first: 14561, default: 14572, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(641) }, // prismarine_brick_stairs
     Block { first: 14641, default: 14652, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(642) }, // dark_prismarine_stairs
@@ -598,7 +598,7 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 14727, default: 14730, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 370, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 370, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // prismarine_brick_slab
     Block { first: 14733, default: 14736, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 371, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 371, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // dark_prismarine_slab
     Block { first: 14739, default: 14739, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: Rows(&[D { item: 1399, least: 2, more: 1, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // sea_lantern
-    Block { first: 14740, default: 14741, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 50, groups: 128, drops: One(579) }, // hay_block
+    Block { first: 14740, default: 14741, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 50, groups: 128, drops: One(579) }, // hay_block
     Block { first: 14743, default: 14743, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 10, groups: 0, drops: One(580) }, // white_carpet
     Block { first: 14744, default: 14744, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 10, groups: 0, drops: One(581) }, // orange_carpet
     Block { first: 14745, default: 14745, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 10, groups: 0, drops: One(582) }, // magenta_carpet
@@ -615,31 +615,31 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 14756, default: 14756, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 10, groups: 0, drops: One(593) }, // green_carpet
     Block { first: 14757, default: 14757, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 10, groups: 0, drops: One(594) }, // red_carpet
     Block { first: 14758, default: 14758, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 10, groups: 0, drops: One(595) }, // black_carpet
-    Block { first: 14759, default: 14759, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(596) }, // terracotta
-    Block { first: 14760, default: 14760, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 500, groups: 32, drops: One(112) }, // coal_block
-    Block { first: 14761, default: 14761, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 32, drops: Nothing }, // packed_ice
+    Block { first: 14759, default: 14759, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(596) }, // terracotta
+    Block { first: 14760, default: 14760, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 500, groups: 32, drops: One(112) }, // coal_block
+    Block { first: 14761, default: 14761, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 32, drops: Nothing }, // packed_ice
     Block { first: 14762, default: 14763, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P10, hardness: 0, groups: 0, drops: Rows(&[D { item: 599, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 1)], otherwise: false }]) }, // sunflower
     Block { first: 14764, default: 14765, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P10, hardness: 0, groups: 0, drops: Rows(&[D { item: 600, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 1)], otherwise: false }]) }, // lilac
     Block { first: 14766, default: 14767, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P10, hardness: 0, groups: 0, drops: Rows(&[D { item: 601, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 1)], otherwise: false }]) }, // rose_bush
     Block { first: 14768, default: 14769, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P10, hardness: 0, groups: 0, drops: Rows(&[D { item: 602, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 1)], otherwise: false }]) }, // peony
     Block { first: 14770, default: 14771, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING, properties: P10, hardness: 0, groups: 0, drops: Rows(&[D { item: 238, least: 2, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(1, 2, 1)], otherwise: false }, D { item: 1065, least: 1, more: 0, each: 0, chance: 8192, shears: None, when: &[W(1, 2, 1)], otherwise: true }]) }, // tall_grass
     Block { first: 14772, default: 14773, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING, properties: P10, hardness: 0, groups: 0, drops: Rows(&[D { item: 239, least: 2, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[W(1, 2, 1)], otherwise: false }, D { item: 1065, least: 1, more: 0, each: 0, chance: 8192, shears: None, when: &[W(1, 2, 1)], otherwise: true }]) }, // large_fern
-    Block { first: 14774, default: 14782, wall: 633, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1417) }, // white_banner
-    Block { first: 14790, default: 14798, wall: 634, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1418) }, // orange_banner
-    Block { first: 14806, default: 14814, wall: 635, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1419) }, // magenta_banner
-    Block { first: 14822, default: 14830, wall: 636, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1420) }, // light_blue_banner
-    Block { first: 14838, default: 14846, wall: 637, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1421) }, // yellow_banner
-    Block { first: 14854, default: 14862, wall: 638, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1422) }, // lime_banner
-    Block { first: 14870, default: 14878, wall: 639, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1423) }, // pink_banner
-    Block { first: 14886, default: 14894, wall: 640, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1424) }, // gray_banner
-    Block { first: 14902, default: 14910, wall: 641, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1425) }, // light_gray_banner
-    Block { first: 14918, default: 14926, wall: 642, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1426) }, // cyan_banner
-    Block { first: 14934, default: 14942, wall: 643, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1427) }, // purple_banner
-    Block { first: 14950, default: 14958, wall: 644, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1428) }, // blue_banner
-    Block { first: 14966, default: 14974, wall: 645, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1429) }, // brown_banner
-    Block { first: 14982, default: 14990, wall: 646, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1430) }, // green_banner
-    Block { first: 14998, default: 15006, wall: 647, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1431) }, // red_banner
-    Block { first: 15014, default: 15022, wall: 648, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P39, hardness: 100, groups: 64, drops: One(1432) }, // black_banner
+    Block { first: 14774, default: 14782, wall: 633, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1417) }, // white_banner
+    Block { first: 14790, default: 14798, wall: 634, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1418) }, // orange_banner
+    Block { first: 14806, default: 14814, wall: 635, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1419) }, // magenta_banner
+    Block { first: 14822, default: 14830, wall: 636, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1420) }, // light_blue_banner
+    Block { first: 14838, default: 14846, wall: 637, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1421) }, // yellow_banner
+    Block { first: 14854, default: 14862, wall: 638, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1422) }, // lime_banner
+    Block { first: 14870, default: 14878, wall: 639, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1423) }, // pink_banner
+    Block { first: 14886, default: 14894, wall: 640, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1424) }, // gray_banner
+    Block { first: 14902, default: 14910, wall: 641, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1425) }, // light_gray_banner
+    Block { first: 14918, default: 14926, wall: 642, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1426) }, // cyan_banner
+    Block { first: 14934, default: 14942, wall: 643, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1427) }, // purple_banner
+    Block { first: 14950, default: 14958, wall: 644, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1428) }, // blue_banner
+    Block { first: 14966, default: 14974, wall: 645, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1429) }, // brown_banner
+    Block { first: 14982, default: 14990, wall: 646, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1430) }, // green_banner
+    Block { first: 14998, default: 15006, wall: 647, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1431) }, // red_banner
+    Block { first: 15014, default: 15022, wall: 648, rule: Rule::Sign, flags: SOLID | STANDING | LOW, properties: P40, hardness: 100, groups: 64, drops: One(1432) }, // black_banner
     Block { first: 15030, default: 15030, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P16, hardness: 100, groups: 64, drops: Nothing }, // white_wall_banner
     Block { first: 15034, default: 15034, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P16, hardness: 100, groups: 64, drops: Nothing }, // orange_wall_banner
     Block { first: 15038, default: 15038, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P16, hardness: 100, groups: 64, drops: Nothing }, // magenta_wall_banner
@@ -656,9 +656,9 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 15082, default: 15082, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P16, hardness: 100, groups: 64, drops: Nothing }, // green_wall_banner
     Block { first: 15086, default: 15086, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P16, hardness: 100, groups: 64, drops: Nothing }, // red_wall_banner
     Block { first: 15090, default: 15090, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P16, hardness: 100, groups: 64, drops: Nothing }, // black_wall_banner
-    Block { first: 15094, default: 15094, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(644) }, // red_sandstone
-    Block { first: 15095, default: 15095, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(645) }, // chiseled_red_sandstone
-    Block { first: 15096, default: 15096, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(646) }, // cut_red_sandstone
+    Block { first: 15094, default: 15094, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(644) }, // red_sandstone
+    Block { first: 15095, default: 15095, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(645) }, // chiseled_red_sandstone
+    Block { first: 15096, default: 15096, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(646) }, // cut_red_sandstone
     Block { first: 15097, default: 15108, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 80, groups: 32, drops: One(647) }, // red_sandstone_stairs
     Block { first: 15177, default: 15180, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P13, hardness: 200, groups: 64, drops: Rows(&[D { item: 341, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 341, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // oak_slab
     Block { first: 15183, default: 15186, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P13, hardness: 200, groups: 64, drops: Rows(&[D { item: 342, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 342, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // spruce_slab
@@ -684,31 +684,31 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 15303, default: 15306, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 200, groups: 32, drops: Rows(&[D { item: 365, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 365, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // quartz_slab
     Block { first: 15309, default: 15312, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 200, groups: 32, drops: Rows(&[D { item: 366, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 366, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // red_sandstone_slab
     Block { first: 15315, default: 15318, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 200, groups: 32, drops: Rows(&[D { item: 367, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 367, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // cut_red_sandstone_slab
-    Block { first: 15321, default: 15321, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(375) }, // smooth_stone
+    Block { first: 15321, default: 15321, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(375) }, // smooth_stone
     Block { first: 15322, default: 15325, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 200, groups: 32, drops: Rows(&[D { item: 356, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 356, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // smooth_stone_slab
-    Block { first: 15328, default: 15328, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(374) }, // smooth_sandstone
-    Block { first: 15329, default: 15329, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(372) }, // smooth_quartz
-    Block { first: 15330, default: 15330, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(373) }, // smooth_red_sandstone
-    Block { first: 15331, default: 15338, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(933) }, // spruce_fence_gate
-    Block { first: 15363, default: 15370, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(934) }, // birch_fence_gate
-    Block { first: 15395, default: 15402, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(935) }, // jungle_fence_gate
-    Block { first: 15427, default: 15434, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(936) }, // acacia_fence_gate
-    Block { first: 15459, default: 15466, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(937) }, // cherry_fence_gate
-    Block { first: 15491, default: 15498, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(938) }, // dark_oak_fence_gate
-    Block { first: 15523, default: 15530, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(939) }, // pale_oak_fence_gate
-    Block { first: 15555, default: 15562, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(940) }, // mangrove_fence_gate
-    Block { first: 15587, default: 15594, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(941) }, // poplar_fence_gate
-    Block { first: 15619, default: 15626, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(942) }, // bamboo_fence_gate
-    Block { first: 15651, default: 15682, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(418) }, // spruce_fence
-    Block { first: 15683, default: 15714, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(419) }, // birch_fence
-    Block { first: 15715, default: 15746, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(420) }, // jungle_fence
-    Block { first: 15747, default: 15778, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(421) }, // acacia_fence
-    Block { first: 15779, default: 15810, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(422) }, // cherry_fence
-    Block { first: 15811, default: 15842, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(423) }, // dark_oak_fence
-    Block { first: 15843, default: 15874, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(424) }, // pale_oak_fence
-    Block { first: 15875, default: 15906, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(425) }, // mangrove_fence
-    Block { first: 15907, default: 15938, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(426) }, // poplar_fence
-    Block { first: 15939, default: 15970, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(427) }, // bamboo_fence
+    Block { first: 15328, default: 15328, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(374) }, // smooth_sandstone
+    Block { first: 15329, default: 15329, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(372) }, // smooth_quartz
+    Block { first: 15330, default: 15330, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(373) }, // smooth_red_sandstone
+    Block { first: 15331, default: 15338, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(933) }, // spruce_fence_gate
+    Block { first: 15363, default: 15370, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(934) }, // birch_fence_gate
+    Block { first: 15395, default: 15402, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(935) }, // jungle_fence_gate
+    Block { first: 15427, default: 15434, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(936) }, // acacia_fence_gate
+    Block { first: 15459, default: 15466, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(937) }, // cherry_fence_gate
+    Block { first: 15491, default: 15498, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(938) }, // dark_oak_fence_gate
+    Block { first: 15523, default: 15530, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(939) }, // pale_oak_fence_gate
+    Block { first: 15555, default: 15562, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(940) }, // mangrove_fence_gate
+    Block { first: 15587, default: 15594, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(941) }, // poplar_fence_gate
+    Block { first: 15619, default: 15626, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(942) }, // bamboo_fence_gate
+    Block { first: 15651, default: 15682, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(418) }, // spruce_fence
+    Block { first: 15683, default: 15714, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(419) }, // birch_fence
+    Block { first: 15715, default: 15746, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(420) }, // jungle_fence
+    Block { first: 15747, default: 15778, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(421) }, // acacia_fence
+    Block { first: 15779, default: 15810, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(422) }, // cherry_fence
+    Block { first: 15811, default: 15842, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(423) }, // dark_oak_fence
+    Block { first: 15843, default: 15874, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(424) }, // pale_oak_fence
+    Block { first: 15875, default: 15906, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(425) }, // mangrove_fence
+    Block { first: 15907, default: 15938, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(426) }, // poplar_fence
+    Block { first: 15939, default: 15970, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(427) }, // bamboo_fence
     Block { first: 15971, default: 15982, wall: NONE, rule: Rule::Away, flags: SOLID | STANDING | SWITCH, properties: P22, hardness: 300, groups: 64, drops: Rows(&[D { item: 890, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 1)], otherwise: false }]) }, // spruce_door
     Block { first: 16035, default: 16046, wall: NONE, rule: Rule::Away, flags: SOLID | STANDING | SWITCH, properties: P22, hardness: 300, groups: 64, drops: Rows(&[D { item: 891, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 1)], otherwise: false }]) }, // birch_door
     Block { first: 16099, default: 16110, wall: NONE, rule: Rule::Away, flags: SOLID | STANDING | SWITCH, properties: P22, hardness: 300, groups: 64, drops: Rows(&[D { item: 892, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 1)], otherwise: false }]) }, // jungle_door
@@ -720,77 +720,77 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 16483, default: 16494, wall: NONE, rule: Rule::Away, flags: SOLID | STANDING | SWITCH, properties: P22, hardness: 300, groups: 64, drops: Rows(&[D { item: 898, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 1)], otherwise: false }]) }, // poplar_door
     Block { first: 16547, default: 16558, wall: NONE, rule: Rule::Away, flags: SOLID | STANDING | SWITCH, properties: P22, hardness: 300, groups: 64, drops: Rows(&[D { item: 899, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 1)], otherwise: false }]) }, // bamboo_door
     Block { first: 16611, default: 16615, wall: NONE, rule: Rule::Side, flags: 0, properties: P9, hardness: 0, groups: 0, drops: One(396) }, // end_rod
-    Block { first: 16617, default: 16680, wall: NONE, rule: Rule::Plain, flags: LOW, properties: P30, hardness: 40, groups: 68, drops: Rows(&[D { item: 1434, least: 0, more: 1, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // chorus_plant
+    Block { first: 16617, default: 16680, wall: NONE, rule: Rule::Plain, flags: LOW, properties: P31, hardness: 40, groups: 68, drops: Rows(&[D { item: 1434, least: 0, more: 1, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // chorus_plant
     Block { first: 16681, default: 16681, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 40, groups: 68, drops: One(398) }, // chorus_flower
-    Block { first: 16687, default: 16687, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(399) }, // purpur_block
+    Block { first: 16687, default: 16687, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(399) }, // purpur_block
     Block { first: 16688, default: 16691, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 200, groups: 32, drops: Rows(&[D { item: 368, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 368, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // purpur_slab
-    Block { first: 16694, default: 16695, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P1, hardness: 150, groups: 32, drops: One(400) }, // purpur_pillar
+    Block { first: 16694, default: 16695, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P1, hardness: 150, groups: 32, drops: One(400) }, // purpur_pillar
     Block { first: 16697, default: 16708, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(401) }, // purpur_stairs
-    Block { first: 16777, default: 16777, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: One(510) }, // end_stone_bricks
+    Block { first: 16777, default: 16777, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 32, drops: One(510) }, // end_stone_bricks
     Block { first: 16778, default: 16778, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(1436) }, // torchflower_crop
     Block { first: 16780, default: 16781, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P10, hardness: 0, groups: 0, drops: Rows(&[D { item: 1437, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 5, 0), W(1, 2, 1)], otherwise: false }, D { item: 1437, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 5, 1), W(1, 2, 1)], otherwise: true }, D { item: 1437, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 5, 2), W(1, 2, 1)], otherwise: true }, D { item: 1437, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 5, 3), W(1, 2, 1)], otherwise: true }, D { item: 315, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 5, 4), W(1, 2, 1)], otherwise: true }]) }, // pitcher_crop
     Block { first: 16790, default: 16791, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P10, hardness: 0, groups: 0, drops: Rows(&[D { item: 315, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 1)], otherwise: false }]) }, // pitcher_plant
     Block { first: 16792, default: 16792, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1438, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: false }, D { item: 1439, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }, D { item: 1439, least: 1, more: 3, each: 37449, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: false }]) }, // beetroots
     Block { first: 16796, default: 16796, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 65, groups: 16, drops: One(55) }, // dirt_path
     Block { first: 16797, default: 16797, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // end_gateway
-    Block { first: 16798, default: 16804, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P9, hardness: NONE, groups: 0, drops: Nothing }, // repeating_command_block
-    Block { first: 16810, default: 16816, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P9, hardness: NONE, groups: 0, drops: Nothing }, // chain_command_block
+    Block { first: 16798, default: 16804, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P9, hardness: NONE, groups: 0, drops: Nothing }, // repeating_command_block
+    Block { first: 16810, default: 16816, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P9, hardness: NONE, groups: 0, drops: Nothing }, // chain_command_block
     Block { first: 16822, default: 16822, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 0, drops: Nothing }, // frosted_ice
-    Block { first: 16826, default: 16826, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 50, groups: 32, drops: One(650) }, // magma_block
-    Block { first: 16827, default: 16827, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 100, groups: 128, drops: One(651) }, // nether_wart_block
-    Block { first: 16828, default: 16828, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(653) }, // red_nether_bricks
-    Block { first: 16829, default: 16830, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P1, hardness: 200, groups: 32, drops: One(654) }, // bone_block
+    Block { first: 16826, default: 16826, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 50, groups: 32, drops: One(650) }, // magma_block
+    Block { first: 16827, default: 16827, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 100, groups: 128, drops: One(651) }, // nether_wart_block
+    Block { first: 16828, default: 16828, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(653) }, // red_nether_bricks
+    Block { first: 16829, default: 16830, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P1, hardness: 200, groups: 32, drops: One(654) }, // bone_block
     Block { first: 16832, default: 16832, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE, properties: P0, hardness: 0, groups: 0, drops: Nothing }, // structure_void
-    Block { first: 16833, default: 16838, wall: NONE, rule: Rule::Look, flags: SOLID | FULL | NEEDS_TOOL, properties: P40, hardness: 300, groups: 32, drops: One(833) }, // observer
-    Block { first: 16845, default: 16849, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(656) }, // shulker_box
-    Block { first: 16851, default: 16855, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(657) }, // white_shulker_box
-    Block { first: 16857, default: 16861, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(658) }, // orange_shulker_box
-    Block { first: 16863, default: 16867, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(659) }, // magenta_shulker_box
-    Block { first: 16869, default: 16873, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(660) }, // light_blue_shulker_box
-    Block { first: 16875, default: 16879, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(661) }, // yellow_shulker_box
-    Block { first: 16881, default: 16885, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(662) }, // lime_shulker_box
-    Block { first: 16887, default: 16891, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(663) }, // pink_shulker_box
-    Block { first: 16893, default: 16897, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(664) }, // gray_shulker_box
-    Block { first: 16899, default: 16903, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(665) }, // light_gray_shulker_box
-    Block { first: 16905, default: 16909, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(666) }, // cyan_shulker_box
-    Block { first: 16911, default: 16915, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(667) }, // purple_shulker_box
-    Block { first: 16917, default: 16921, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(668) }, // blue_shulker_box
-    Block { first: 16923, default: 16927, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(669) }, // brown_shulker_box
-    Block { first: 16929, default: 16933, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(670) }, // green_shulker_box
-    Block { first: 16935, default: 16939, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(671) }, // red_shulker_box
-    Block { first: 16941, default: 16945, wall: NONE, rule: Rule::Side, flags: SOLID | MENU, properties: P9, hardness: 200, groups: 32, drops: One(672) }, // black_shulker_box
-    Block { first: 16947, default: 16947, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(673) }, // white_glazed_terracotta
-    Block { first: 16951, default: 16951, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(674) }, // orange_glazed_terracotta
-    Block { first: 16955, default: 16955, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(675) }, // magenta_glazed_terracotta
-    Block { first: 16959, default: 16959, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(676) }, // light_blue_glazed_terracotta
-    Block { first: 16963, default: 16963, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(677) }, // yellow_glazed_terracotta
-    Block { first: 16967, default: 16967, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(678) }, // lime_glazed_terracotta
-    Block { first: 16971, default: 16971, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(679) }, // pink_glazed_terracotta
-    Block { first: 16975, default: 16975, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(680) }, // gray_glazed_terracotta
-    Block { first: 16979, default: 16979, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(681) }, // light_gray_glazed_terracotta
-    Block { first: 16983, default: 16983, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(682) }, // cyan_glazed_terracotta
-    Block { first: 16987, default: 16987, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(683) }, // purple_glazed_terracotta
-    Block { first: 16991, default: 16991, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(684) }, // blue_glazed_terracotta
-    Block { first: 16995, default: 16995, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(685) }, // brown_glazed_terracotta
-    Block { first: 16999, default: 16999, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(686) }, // green_glazed_terracotta
-    Block { first: 17003, default: 17003, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(687) }, // red_glazed_terracotta
-    Block { first: 17007, default: 17007, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(688) }, // black_glazed_terracotta
-    Block { first: 17011, default: 17011, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(689) }, // white_concrete
-    Block { first: 17012, default: 17012, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(690) }, // orange_concrete
-    Block { first: 17013, default: 17013, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(691) }, // magenta_concrete
-    Block { first: 17014, default: 17014, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(692) }, // light_blue_concrete
-    Block { first: 17015, default: 17015, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(693) }, // yellow_concrete
-    Block { first: 17016, default: 17016, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(694) }, // lime_concrete
-    Block { first: 17017, default: 17017, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(695) }, // pink_concrete
-    Block { first: 17018, default: 17018, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(696) }, // gray_concrete
-    Block { first: 17019, default: 17019, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(697) }, // light_gray_concrete
-    Block { first: 17020, default: 17020, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(698) }, // cyan_concrete
-    Block { first: 17021, default: 17021, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(699) }, // purple_concrete
-    Block { first: 17022, default: 17022, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(700) }, // blue_concrete
-    Block { first: 17023, default: 17023, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(701) }, // brown_concrete
-    Block { first: 17024, default: 17024, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(702) }, // green_concrete
-    Block { first: 17025, default: 17025, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(703) }, // red_concrete
-    Block { first: 17026, default: 17026, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(704) }, // black_concrete
+    Block { first: 16833, default: 16838, wall: NONE, rule: Rule::Look, flags: SOLID | FULL | NEEDS_TOOL, properties: P41, hardness: 300, groups: 32, drops: One(833) }, // observer
+    Block { first: 16845, default: 16849, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(656) }, // shulker_box
+    Block { first: 16851, default: 16855, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(657) }, // white_shulker_box
+    Block { first: 16857, default: 16861, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(658) }, // orange_shulker_box
+    Block { first: 16863, default: 16867, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(659) }, // magenta_shulker_box
+    Block { first: 16869, default: 16873, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(660) }, // light_blue_shulker_box
+    Block { first: 16875, default: 16879, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(661) }, // yellow_shulker_box
+    Block { first: 16881, default: 16885, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(662) }, // lime_shulker_box
+    Block { first: 16887, default: 16891, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(663) }, // pink_shulker_box
+    Block { first: 16893, default: 16897, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(664) }, // gray_shulker_box
+    Block { first: 16899, default: 16903, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(665) }, // light_gray_shulker_box
+    Block { first: 16905, default: 16909, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(666) }, // cyan_shulker_box
+    Block { first: 16911, default: 16915, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(667) }, // purple_shulker_box
+    Block { first: 16917, default: 16921, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(668) }, // blue_shulker_box
+    Block { first: 16923, default: 16927, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(669) }, // brown_shulker_box
+    Block { first: 16929, default: 16933, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(670) }, // green_shulker_box
+    Block { first: 16935, default: 16939, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(671) }, // red_shulker_box
+    Block { first: 16941, default: 16945, wall: NONE, rule: Rule::Side, flags: SOLID | MENU | OPAQUE, properties: P9, hardness: 200, groups: 32, drops: One(672) }, // black_shulker_box
+    Block { first: 16947, default: 16947, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(673) }, // white_glazed_terracotta
+    Block { first: 16951, default: 16951, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(674) }, // orange_glazed_terracotta
+    Block { first: 16955, default: 16955, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(675) }, // magenta_glazed_terracotta
+    Block { first: 16959, default: 16959, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(676) }, // light_blue_glazed_terracotta
+    Block { first: 16963, default: 16963, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(677) }, // yellow_glazed_terracotta
+    Block { first: 16967, default: 16967, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(678) }, // lime_glazed_terracotta
+    Block { first: 16971, default: 16971, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(679) }, // pink_glazed_terracotta
+    Block { first: 16975, default: 16975, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(680) }, // gray_glazed_terracotta
+    Block { first: 16979, default: 16979, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(681) }, // light_gray_glazed_terracotta
+    Block { first: 16983, default: 16983, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(682) }, // cyan_glazed_terracotta
+    Block { first: 16987, default: 16987, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(683) }, // purple_glazed_terracotta
+    Block { first: 16991, default: 16991, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(684) }, // blue_glazed_terracotta
+    Block { first: 16995, default: 16995, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(685) }, // brown_glazed_terracotta
+    Block { first: 16999, default: 16999, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(686) }, // green_glazed_terracotta
+    Block { first: 17003, default: 17003, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(687) }, // red_glazed_terracotta
+    Block { first: 17007, default: 17007, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P16, hardness: 140, groups: 32, drops: One(688) }, // black_glazed_terracotta
+    Block { first: 17011, default: 17011, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(689) }, // white_concrete
+    Block { first: 17012, default: 17012, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(690) }, // orange_concrete
+    Block { first: 17013, default: 17013, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(691) }, // magenta_concrete
+    Block { first: 17014, default: 17014, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(692) }, // light_blue_concrete
+    Block { first: 17015, default: 17015, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(693) }, // yellow_concrete
+    Block { first: 17016, default: 17016, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(694) }, // lime_concrete
+    Block { first: 17017, default: 17017, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(695) }, // pink_concrete
+    Block { first: 17018, default: 17018, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(696) }, // gray_concrete
+    Block { first: 17019, default: 17019, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(697) }, // light_gray_concrete
+    Block { first: 17020, default: 17020, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(698) }, // cyan_concrete
+    Block { first: 17021, default: 17021, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(699) }, // purple_concrete
+    Block { first: 17022, default: 17022, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(700) }, // blue_concrete
+    Block { first: 17023, default: 17023, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(701) }, // brown_concrete
+    Block { first: 17024, default: 17024, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(702) }, // green_concrete
+    Block { first: 17025, default: 17025, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(703) }, // red_concrete
+    Block { first: 17026, default: 17026, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 180, groups: 32, drops: One(704) }, // black_concrete
     Block { first: 17027, default: 17038, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 180, groups: 32, drops: One(705) }, // white_concrete_stairs
     Block { first: 17107, default: 17118, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 180, groups: 32, drops: One(706) }, // orange_concrete_stairs
     Block { first: 17187, default: 17198, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 180, groups: 32, drops: One(707) }, // magenta_concrete_stairs
@@ -823,38 +823,38 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 18385, default: 18388, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 180, groups: 32, drops: Rows(&[D { item: 734, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 734, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // green_concrete_slab
     Block { first: 18391, default: 18394, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 180, groups: 32, drops: Rows(&[D { item: 735, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 735, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // red_concrete_slab
     Block { first: 18397, default: 18400, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 180, groups: 32, drops: Rows(&[D { item: 736, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 736, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // black_concrete_slab
-    Block { first: 18403, default: 18403, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(737) }, // white_concrete_powder
-    Block { first: 18404, default: 18404, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(738) }, // orange_concrete_powder
-    Block { first: 18405, default: 18405, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(739) }, // magenta_concrete_powder
-    Block { first: 18406, default: 18406, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(740) }, // light_blue_concrete_powder
-    Block { first: 18407, default: 18407, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(741) }, // yellow_concrete_powder
-    Block { first: 18408, default: 18408, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(742) }, // lime_concrete_powder
-    Block { first: 18409, default: 18409, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(743) }, // pink_concrete_powder
-    Block { first: 18410, default: 18410, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(744) }, // gray_concrete_powder
-    Block { first: 18411, default: 18411, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(745) }, // light_gray_concrete_powder
-    Block { first: 18412, default: 18412, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(746) }, // cyan_concrete_powder
-    Block { first: 18413, default: 18413, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(747) }, // purple_concrete_powder
-    Block { first: 18414, default: 18414, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(748) }, // blue_concrete_powder
-    Block { first: 18415, default: 18415, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(749) }, // brown_concrete_powder
-    Block { first: 18416, default: 18416, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(750) }, // green_concrete_powder
-    Block { first: 18417, default: 18417, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(751) }, // red_concrete_powder
-    Block { first: 18418, default: 18418, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(752) }, // black_concrete_powder
+    Block { first: 18403, default: 18403, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(737) }, // white_concrete_powder
+    Block { first: 18404, default: 18404, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(738) }, // orange_concrete_powder
+    Block { first: 18405, default: 18405, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(739) }, // magenta_concrete_powder
+    Block { first: 18406, default: 18406, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(740) }, // light_blue_concrete_powder
+    Block { first: 18407, default: 18407, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(741) }, // yellow_concrete_powder
+    Block { first: 18408, default: 18408, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(742) }, // lime_concrete_powder
+    Block { first: 18409, default: 18409, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(743) }, // pink_concrete_powder
+    Block { first: 18410, default: 18410, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(744) }, // gray_concrete_powder
+    Block { first: 18411, default: 18411, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(745) }, // light_gray_concrete_powder
+    Block { first: 18412, default: 18412, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(746) }, // cyan_concrete_powder
+    Block { first: 18413, default: 18413, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(747) }, // purple_concrete_powder
+    Block { first: 18414, default: 18414, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(748) }, // blue_concrete_powder
+    Block { first: 18415, default: 18415, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(749) }, // brown_concrete_powder
+    Block { first: 18416, default: 18416, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(750) }, // green_concrete_powder
+    Block { first: 18417, default: 18417, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(751) }, // red_concrete_powder
+    Block { first: 18418, default: 18418, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(752) }, // black_concrete_powder
     Block { first: 18419, default: 18419, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(328) }, // kelp
     Block { first: 18445, default: 18445, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(328) }, // kelp_plant
-    Block { first: 18446, default: 18446, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 128, drops: One(1144) }, // dried_kelp_block
-    Block { first: 18447, default: 18447, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P41, hardness: 50, groups: 0, drops: Nothing }, // turtle_egg
+    Block { first: 18446, default: 18446, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 128, drops: One(1144) }, // dried_kelp_block
+    Block { first: 18447, default: 18447, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P42, hardness: 50, groups: 0, drops: Nothing }, // turtle_egg
     Block { first: 18459, default: 18459, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P0, hardness: 50, groups: 0, drops: One(754) }, // sniffer_egg
-    Block { first: 18462, default: 18463, wall: NONE, rule: Rule::Front, flags: SOLID | LOW, properties: P42, hardness: 0, groups: 0, drops: One(755) }, // dried_ghast
-    Block { first: 18494, default: 18494, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(756) }, // dead_tube_coral_block
-    Block { first: 18495, default: 18495, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(757) }, // dead_brain_coral_block
-    Block { first: 18496, default: 18496, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(758) }, // dead_bubble_coral_block
-    Block { first: 18497, default: 18497, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(759) }, // dead_fire_coral_block
-    Block { first: 18498, default: 18498, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(760) }, // dead_horn_coral_block
-    Block { first: 18499, default: 18499, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(756) }, // tube_coral_block
-    Block { first: 18500, default: 18500, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(757) }, // brain_coral_block
-    Block { first: 18501, default: 18501, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(758) }, // bubble_coral_block
-    Block { first: 18502, default: 18502, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(759) }, // fire_coral_block
-    Block { first: 18503, default: 18503, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(760) }, // horn_coral_block
+    Block { first: 18462, default: 18463, wall: NONE, rule: Rule::Front, flags: SOLID | LOW, properties: P43, hardness: 0, groups: 0, drops: One(755) }, // dried_ghast
+    Block { first: 18494, default: 18494, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(756) }, // dead_tube_coral_block
+    Block { first: 18495, default: 18495, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(757) }, // dead_brain_coral_block
+    Block { first: 18496, default: 18496, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(758) }, // dead_bubble_coral_block
+    Block { first: 18497, default: 18497, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(759) }, // dead_fire_coral_block
+    Block { first: 18498, default: 18498, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(760) }, // dead_horn_coral_block
+    Block { first: 18499, default: 18499, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(756) }, // tube_coral_block
+    Block { first: 18500, default: 18500, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(757) }, // brain_coral_block
+    Block { first: 18501, default: 18501, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(758) }, // bubble_coral_block
+    Block { first: 18502, default: 18502, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(759) }, // fire_coral_block
+    Block { first: 18503, default: 18503, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(760) }, // horn_coral_block
     Block { first: 18504, default: 18504, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P3, hardness: 0, groups: 32, drops: Nothing }, // dead_tube_coral
     Block { first: 18506, default: 18506, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P3, hardness: 0, groups: 32, drops: Nothing }, // dead_brain_coral
     Block { first: 18508, default: 18508, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P3, hardness: 0, groups: 32, drops: Nothing }, // dead_bubble_coral
@@ -885,8 +885,8 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 18600, default: 18600, wall: NONE, rule: Rule::Side, flags: 0, properties: P23, hardness: 0, groups: 0, drops: Nothing }, // bubble_coral_wall_fan
     Block { first: 18608, default: 18608, wall: NONE, rule: Rule::Side, flags: 0, properties: P23, hardness: 0, groups: 0, drops: Nothing }, // fire_coral_wall_fan
     Block { first: 18616, default: 18616, wall: NONE, rule: Rule::Side, flags: 0, properties: P23, hardness: 0, groups: 0, drops: Nothing }, // horn_coral_wall_fan
-    Block { first: 18624, default: 18624, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P43, hardness: 0, groups: 0, drops: Rows(&[D { item: 249, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 4, 1)], otherwise: false }, D { item: 249, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 4, 2)], otherwise: true }, D { item: 249, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 4, 3)], otherwise: true }, D { item: 249, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // sea_pickle
-    Block { first: 18632, default: 18632, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 280, groups: 32, drops: Nothing }, // blue_ice
+    Block { first: 18624, default: 18624, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P44, hardness: 0, groups: 0, drops: Rows(&[D { item: 249, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 4, 1)], otherwise: false }, D { item: 249, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 4, 2)], otherwise: true }, D { item: 249, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 4, 3)], otherwise: true }, D { item: 249, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // sea_pickle
+    Block { first: 18632, default: 18632, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 280, groups: 32, drops: Nothing }, // blue_ice
     Block { first: 18633, default: 18633, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P3, hardness: 300, groups: 32, drops: One(787) }, // conduit
     Block { first: 18635, default: 18635, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 100, groups: 2, drops: One(340) }, // bamboo_sapling
     Block { first: 18636, default: 18636, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING, properties: P0, hardness: 100, groups: 66, drops: One(340) }, // bamboo
@@ -921,77 +921,77 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 19833, default: 19836, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 200, groups: 32, drops: Rows(&[D { item: 816, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 816, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // red_nether_brick_slab
     Block { first: 19839, default: 19842, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 817, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 817, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // polished_andesite_slab
     Block { first: 19845, default: 19848, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 818, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 818, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // diorite_slab
-    Block { first: 19851, default: 19854, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 200, groups: 32, drops: One(533) }, // brick_wall
-    Block { first: 20175, default: 20178, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(534) }, // prismarine_wall
-    Block { first: 20499, default: 20502, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 80, groups: 32, drops: One(535) }, // red_sandstone_wall
-    Block { first: 20823, default: 20826, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(536) }, // mossy_stone_brick_wall
-    Block { first: 21147, default: 21150, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(537) }, // granite_wall
-    Block { first: 21471, default: 21474, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(538) }, // stone_brick_wall
-    Block { first: 21795, default: 21798, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(539) }, // mud_brick_wall
-    Block { first: 22119, default: 22122, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 200, groups: 32, drops: One(540) }, // nether_brick_wall
-    Block { first: 22443, default: 22446, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(541) }, // andesite_wall
-    Block { first: 22767, default: 22770, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 200, groups: 32, drops: One(542) }, // red_nether_brick_wall
-    Block { first: 23091, default: 23094, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 80, groups: 32, drops: One(543) }, // sandstone_wall
-    Block { first: 23415, default: 23418, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 300, groups: 32, drops: One(544) }, // end_stone_brick_wall
-    Block { first: 23739, default: 23742, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(545) }, // diorite_wall
+    Block { first: 19851, default: 19854, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 200, groups: 32, drops: One(533) }, // brick_wall
+    Block { first: 20175, default: 20178, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(534) }, // prismarine_wall
+    Block { first: 20499, default: 20502, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 80, groups: 32, drops: One(535) }, // red_sandstone_wall
+    Block { first: 20823, default: 20826, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(536) }, // mossy_stone_brick_wall
+    Block { first: 21147, default: 21150, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(537) }, // granite_wall
+    Block { first: 21471, default: 21474, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(538) }, // stone_brick_wall
+    Block { first: 21795, default: 21798, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(539) }, // mud_brick_wall
+    Block { first: 22119, default: 22122, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 200, groups: 32, drops: One(540) }, // nether_brick_wall
+    Block { first: 22443, default: 22446, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(541) }, // andesite_wall
+    Block { first: 22767, default: 22770, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 200, groups: 32, drops: One(542) }, // red_nether_brick_wall
+    Block { first: 23091, default: 23094, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 80, groups: 32, drops: One(543) }, // sandstone_wall
+    Block { first: 23415, default: 23418, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 300, groups: 32, drops: One(544) }, // end_stone_brick_wall
+    Block { first: 23739, default: 23742, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(545) }, // diorite_wall
     Block { first: 24063, default: 24094, wall: NONE, rule: Rule::Plain, flags: 0, properties: P3, hardness: 0, groups: 0, drops: One(823) }, // scaffolding
-    Block { first: 24095, default: 24095, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU, properties: P16, hardness: 250, groups: 64, drops: One(1493) }, // loom
-    Block { first: 24099, default: 24100, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU, properties: P44, hardness: 250, groups: 64, drops: One(1506) }, // barrel
-    Block { first: 24111, default: 24112, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | NEEDS_TOOL, properties: P20, hardness: 350, groups: 32, drops: One(1507) }, // smoker
-    Block { first: 24119, default: 24120, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | NEEDS_TOOL, properties: P20, hardness: 350, groups: 32, drops: One(1508) }, // blast_furnace
-    Block { first: 24127, default: 24127, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | MENU, properties: P0, hardness: 250, groups: 64, drops: One(1509) }, // cartography_table
-    Block { first: 24128, default: 24128, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 250, groups: 64, drops: One(1510) }, // fletching_table
-    Block { first: 24129, default: 24133, wall: NONE, rule: Rule::Front, flags: SOLID | MENU | LOW | NEEDS_TOOL, properties: P45, hardness: 200, groups: 32, drops: One(1511) }, // grindstone
-    Block { first: 24141, default: 24144, wall: NONE, rule: Rule::Front, flags: SOLID | LOW, properties: P28, hardness: 250, groups: 64, drops: One(837) }, // lectern
-    Block { first: 24157, default: 24157, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | MENU, properties: P0, hardness: 250, groups: 64, drops: One(1512) }, // smithing_table
+    Block { first: 24095, default: 24095, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | OPAQUE, properties: P16, hardness: 250, groups: 64, drops: One(1493) }, // loom
+    Block { first: 24099, default: 24100, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | OPAQUE, properties: P45, hardness: 250, groups: 64, drops: One(1506) }, // barrel
+    Block { first: 24111, default: 24112, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | OPAQUE | NEEDS_TOOL, properties: P20, hardness: 350, groups: 32, drops: One(1507) }, // smoker
+    Block { first: 24119, default: 24120, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | MENU | OPAQUE | NEEDS_TOOL, properties: P20, hardness: 350, groups: 32, drops: One(1508) }, // blast_furnace
+    Block { first: 24127, default: 24127, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | MENU | OPAQUE, properties: P0, hardness: 250, groups: 64, drops: One(1509) }, // cartography_table
+    Block { first: 24128, default: 24128, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 250, groups: 64, drops: One(1510) }, // fletching_table
+    Block { first: 24129, default: 24133, wall: NONE, rule: Rule::Front, flags: SOLID | MENU | LOW | NEEDS_TOOL, properties: P46, hardness: 200, groups: 32, drops: One(1511) }, // grindstone
+    Block { first: 24141, default: 24144, wall: NONE, rule: Rule::Front, flags: SOLID | LOW, properties: P29, hardness: 250, groups: 64, drops: One(837) }, // lectern
+    Block { first: 24157, default: 24157, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | MENU | OPAQUE, properties: P0, hardness: 250, groups: 64, drops: One(1512) }, // smithing_table
     Block { first: 24158, default: 24158, wall: NONE, rule: Rule::Front, flags: SOLID | MENU | LOW | NEEDS_TOOL, properties: P16, hardness: 350, groups: 32, drops: One(1513) }, // stonecutter
-    Block { first: 24162, default: 24163, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P46, hardness: 500, groups: 32, drops: One(1514) }, // bell
-    Block { first: 24194, default: 24197, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1515) }, // lantern
-    Block { first: 24198, default: 24201, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1516) }, // soul_lantern
-    Block { first: 24202, default: 24205, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1517) }, // copper_lantern
-    Block { first: 24206, default: 24209, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1518) }, // exposed_copper_lantern
-    Block { first: 24210, default: 24213, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1519) }, // weathered_copper_lantern
-    Block { first: 24214, default: 24217, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1520) }, // oxidized_copper_lantern
-    Block { first: 24218, default: 24221, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1521) }, // waxed_copper_lantern
-    Block { first: 24222, default: 24225, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1522) }, // waxed_exposed_copper_lantern
-    Block { first: 24226, default: 24229, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1523) }, // waxed_weathered_copper_lantern
-    Block { first: 24230, default: 24233, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P47, hardness: 350, groups: 32, drops: One(1524) }, // waxed_oxidized_copper_lantern
-    Block { first: 24234, default: 24237, wall: NONE, rule: Rule::Away, flags: SOLID | LOW, properties: P42, hardness: 200, groups: 64, drops: Rows(&[D { item: 1011, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // campfire
-    Block { first: 24266, default: 24269, wall: NONE, rule: Rule::Away, flags: SOLID | LOW, properties: P42, hardness: 200, groups: 64, drops: One(435) }, // soul_campfire
+    Block { first: 24162, default: 24163, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P47, hardness: 500, groups: 32, drops: One(1514) }, // bell
+    Block { first: 24194, default: 24197, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1515) }, // lantern
+    Block { first: 24198, default: 24201, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1516) }, // soul_lantern
+    Block { first: 24202, default: 24205, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1517) }, // copper_lantern
+    Block { first: 24206, default: 24209, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1518) }, // exposed_copper_lantern
+    Block { first: 24210, default: 24213, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1519) }, // weathered_copper_lantern
+    Block { first: 24214, default: 24217, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1520) }, // oxidized_copper_lantern
+    Block { first: 24218, default: 24221, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1521) }, // waxed_copper_lantern
+    Block { first: 24222, default: 24225, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1522) }, // waxed_exposed_copper_lantern
+    Block { first: 24226, default: 24229, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1523) }, // waxed_weathered_copper_lantern
+    Block { first: 24230, default: 24233, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P48, hardness: 350, groups: 32, drops: One(1524) }, // waxed_oxidized_copper_lantern
+    Block { first: 24234, default: 24237, wall: NONE, rule: Rule::Away, flags: SOLID | LOW, properties: P49, hardness: 200, groups: 64, drops: Rows(&[D { item: 1011, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // campfire
+    Block { first: 24266, default: 24269, wall: NONE, rule: Rule::Away, flags: SOLID | LOW, properties: P49, hardness: 200, groups: 64, drops: One(435) }, // soul_campfire
     Block { first: 24298, default: 24298, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1525, least: 2, more: 1, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: false }, D { item: 1525, least: 1, more: 1, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 2)], otherwise: false }]) }, // sweet_berry_bush
-    Block { first: 24302, default: 24303, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(176) }, // warped_stem
-    Block { first: 24305, default: 24306, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(189) }, // stripped_warped_stem
-    Block { first: 24308, default: 24309, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(214) }, // warped_hyphae
-    Block { first: 24311, default: 24312, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(201) }, // stripped_warped_hyphae
-    Block { first: 24314, default: 24314, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 40, groups: 32, drops: One(433) }, // warped_nylium
+    Block { first: 24302, default: 24303, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(176) }, // warped_stem
+    Block { first: 24305, default: 24306, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(189) }, // stripped_warped_stem
+    Block { first: 24308, default: 24309, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(214) }, // warped_hyphae
+    Block { first: 24311, default: 24312, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(201) }, // stripped_warped_hyphae
+    Block { first: 24314, default: 24314, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 40, groups: 32, drops: One(433) }, // warped_nylium
     Block { first: 24315, default: 24315, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(321) }, // warped_fungus
-    Block { first: 24316, default: 24316, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 100, groups: 128, drops: One(652) }, // warped_wart_block
+    Block { first: 24316, default: 24316, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 100, groups: 128, drops: One(652) }, // warped_wart_block
     Block { first: 24317, default: 24317, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING, properties: P0, hardness: 0, groups: 0, drops: One(323) }, // warped_roots
     Block { first: 24318, default: 24318, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 324, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }]) }, // nether_sprouts
-    Block { first: 24319, default: 24320, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(175) }, // crimson_stem
-    Block { first: 24322, default: 24323, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(188) }, // stripped_crimson_stem
-    Block { first: 24325, default: 24326, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(213) }, // crimson_hyphae
-    Block { first: 24328, default: 24329, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 200, groups: 64, drops: One(200) }, // stripped_crimson_hyphae
-    Block { first: 24331, default: 24331, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 40, groups: 32, drops: One(433) }, // crimson_nylium
+    Block { first: 24319, default: 24320, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(175) }, // crimson_stem
+    Block { first: 24322, default: 24323, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(188) }, // stripped_crimson_stem
+    Block { first: 24325, default: 24326, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(213) }, // crimson_hyphae
+    Block { first: 24328, default: 24329, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 200, groups: 64, drops: One(200) }, // stripped_crimson_hyphae
+    Block { first: 24331, default: 24331, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 40, groups: 32, drops: One(433) }, // crimson_nylium
     Block { first: 24332, default: 24332, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(320) }, // crimson_fungus
-    Block { first: 24333, default: 24333, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 100, groups: 128, drops: One(1529) }, // shroomlight
+    Block { first: 24333, default: 24333, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 100, groups: 128, drops: One(1529) }, // shroomlight
     Block { first: 24334, default: 24334, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 325, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 325, least: 1, more: 0, each: 0, chance: 21627, shears: None, when: &[], otherwise: true }]) }, // weeping_vines
     Block { first: 24360, default: 24360, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 325, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 325, least: 1, more: 0, each: 0, chance: 21627, shears: None, when: &[], otherwise: true }]) }, // weeping_vines_plant
     Block { first: 24361, default: 24361, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 326, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 326, least: 1, more: 0, each: 0, chance: 21627, shears: None, when: &[], otherwise: true }]) }, // twisting_vines
     Block { first: 24387, default: 24387, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 326, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }, D { item: 326, least: 1, more: 0, each: 0, chance: 21627, shears: None, when: &[], otherwise: true }]) }, // twisting_vines_plant
     Block { first: 24388, default: 24388, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE | STANDING, properties: P0, hardness: 0, groups: 0, drops: One(322) }, // crimson_roots
-    Block { first: 24389, default: 24389, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(74) }, // crimson_planks
-    Block { first: 24390, default: 24390, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 200, groups: 64, drops: One(75) }, // warped_planks
+    Block { first: 24389, default: 24389, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(74) }, // crimson_planks
+    Block { first: 24390, default: 24390, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 200, groups: 64, drops: One(75) }, // warped_planks
     Block { first: 24391, default: 24394, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P13, hardness: 200, groups: 64, drops: Rows(&[D { item: 353, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 353, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // crimson_slab
     Block { first: 24397, default: 24400, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P13, hardness: 200, groups: 64, drops: Rows(&[D { item: 354, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 354, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // warped_slab
     Block { first: 24403, default: 24404, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING | LOW, properties: P6, hardness: 50, groups: 64, drops: One(886) }, // crimson_pressure_plate
     Block { first: 24405, default: 24406, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING | LOW, properties: P6, hardness: 50, groups: 64, drops: One(887) }, // warped_pressure_plate
-    Block { first: 24407, default: 24438, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(428) }, // crimson_fence
-    Block { first: 24439, default: 24470, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P27, hardness: 200, groups: 64, drops: One(429) }, // warped_fence
-    Block { first: 24471, default: 24486, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(922) }, // crimson_trapdoor
-    Block { first: 24535, default: 24550, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P29, hardness: 300, groups: 64, drops: One(923) }, // warped_trapdoor
-    Block { first: 24599, default: 24606, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(943) }, // crimson_fence_gate
-    Block { first: 24631, default: 24638, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P33, hardness: 200, groups: 64, drops: One(944) }, // warped_fence_gate
+    Block { first: 24407, default: 24438, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(428) }, // crimson_fence
+    Block { first: 24439, default: 24470, wall: NONE, rule: Rule::WoodenFence, flags: SOLID, properties: P28, hardness: 200, groups: 64, drops: One(429) }, // warped_fence
+    Block { first: 24471, default: 24486, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(922) }, // crimson_trapdoor
+    Block { first: 24535, default: 24550, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW, properties: P30, hardness: 300, groups: 64, drops: One(923) }, // warped_trapdoor
+    Block { first: 24599, default: 24606, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(943) }, // crimson_fence_gate
+    Block { first: 24631, default: 24638, wall: NONE, rule: Rule::Gate, flags: SOLID | SWITCH, properties: P34, hardness: 200, groups: 64, drops: One(944) }, // warped_fence_gate
     Block { first: 24663, default: 24674, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(527) }, // crimson_stairs
     Block { first: 24743, default: 24754, wall: NONE, rule: Rule::Stairs, flags: SOLID, properties: P12, hardness: 200, groups: 64, drops: One(528) }, // warped_stairs
     Block { first: 24823, default: 24832, wall: NONE, rule: Rule::Front, flags: 0, properties: P25, hardness: 50, groups: 64, drops: One(869) }, // crimson_button
@@ -1002,161 +1002,161 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 25031, default: 25048, wall: 994, rule: Rule::Sign, flags: STANDING, properties: P21, hardness: 100, groups: 64, drops: One(1114) }, // warped_sign
     Block { first: 25063, default: 25064, wall: NONE, rule: Rule::Side, flags: 0, properties: P23, hardness: 100, groups: 64, drops: Nothing }, // crimson_wall_sign
     Block { first: 25071, default: 25072, wall: NONE, rule: Rule::Side, flags: 0, properties: P23, hardness: 100, groups: 64, drops: Nothing }, // warped_wall_sign
-    Block { first: 25079, default: 25080, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // structure_block
-    Block { first: 25083, default: 25093, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // jigsaw
-    Block { first: 25095, default: 25095, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // test_block
-    Block { first: 25099, default: 25099, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // test_instance_block
+    Block { first: 25079, default: 25080, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // structure_block
+    Block { first: 25083, default: 25093, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // jigsaw
+    Block { first: 25095, default: 25095, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // test_block
+    Block { first: 25099, default: 25099, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: NONE, groups: 0, drops: Nothing }, // test_instance_block
     Block { first: 25100, default: 25100, wall: NONE, rule: Rule::Plain, flags: SOLID, properties: P0, hardness: 60, groups: 64, drops: Rows(&[D { item: 1505, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }, D { item: 1215, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 9, 8)], otherwise: false }]) }, // composter
-    Block { first: 25109, default: 25109, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 128, drops: One(838) }, // target
-    Block { first: 25125, default: 25125, wall: NONE, rule: Rule::Front, flags: SOLID | FULL, properties: P48, hardness: 30, groups: 64, drops: Nothing }, // bee_nest
-    Block { first: 25149, default: 25149, wall: NONE, rule: Rule::Front, flags: SOLID | FULL, properties: P48, hardness: 60, groups: 64, drops: One(1532) }, // beehive
+    Block { first: 25109, default: 25109, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 128, drops: One(838) }, // target
+    Block { first: 25125, default: 25125, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE, properties: P50, hardness: 30, groups: 64, drops: Nothing }, // bee_nest
+    Block { first: 25149, default: 25149, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE, properties: P50, hardness: 60, groups: 64, drops: One(1532) }, // beehive
     Block { first: 25173, default: 25173, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 0, groups: 0, drops: One(832) }, // honey_block
-    Block { first: 25174, default: 25174, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 60, groups: 0, drops: One(1534) }, // honeycomb_block
-    Block { first: 25175, default: 25175, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 5000, groups: 808, drops: One(130) }, // netherite_block
-    Block { first: 25176, default: 25176, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 3000, groups: 808, drops: One(111) }, // ancient_debris
-    Block { first: 25177, default: 25177, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 5000, groups: 808, drops: One(1536) }, // crying_obsidian
-    Block { first: 25178, default: 25178, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 5000, groups: 808, drops: One(1549) }, // respawn_anchor
+    Block { first: 25174, default: 25174, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 60, groups: 0, drops: One(1534) }, // honeycomb_block
+    Block { first: 25175, default: 25175, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 5000, groups: 808, drops: One(130) }, // netherite_block
+    Block { first: 25176, default: 25176, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 3000, groups: 808, drops: One(111) }, // ancient_debris
+    Block { first: 25177, default: 25177, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 5000, groups: 808, drops: One(1536) }, // crying_obsidian
+    Block { first: 25178, default: 25178, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 5000, groups: 808, drops: One(1549) }, // respawn_anchor
     Block { first: 25183, default: 25183, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1377, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }, D { item: 320, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // potted_crimson_fungus
     Block { first: 25184, default: 25184, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1377, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }, D { item: 321, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // potted_warped_fungus
     Block { first: 25185, default: 25185, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1377, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }, D { item: 322, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // potted_crimson_roots
     Block { first: 25186, default: 25186, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1377, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }, D { item: 323, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // potted_warped_roots
-    Block { first: 25187, default: 25187, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(1535) }, // lodestone
-    Block { first: 25188, default: 25188, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(1537) }, // blackstone
+    Block { first: 25187, default: 25187, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(1535) }, // lodestone
+    Block { first: 25188, default: 25188, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(1537) }, // blackstone
     Block { first: 25189, default: 25200, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(1539) }, // blackstone_stairs
-    Block { first: 25269, default: 25272, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(546) }, // blackstone_wall
+    Block { first: 25269, default: 25272, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(546) }, // blackstone_wall
     Block { first: 25593, default: 25596, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 200, groups: 32, drops: Rows(&[D { item: 1538, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 1538, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // blackstone_slab
-    Block { first: 25599, default: 25599, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(1541) }, // polished_blackstone
-    Block { first: 25600, default: 25600, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(1545) }, // polished_blackstone_bricks
-    Block { first: 25601, default: 25601, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(1548) }, // cracked_polished_blackstone_bricks
-    Block { first: 25602, default: 25602, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(1544) }, // chiseled_polished_blackstone
+    Block { first: 25599, default: 25599, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(1541) }, // polished_blackstone
+    Block { first: 25600, default: 25600, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(1545) }, // polished_blackstone_bricks
+    Block { first: 25601, default: 25601, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(1548) }, // cracked_polished_blackstone_bricks
+    Block { first: 25602, default: 25602, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(1544) }, // chiseled_polished_blackstone
     Block { first: 25603, default: 25606, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 200, groups: 32, drops: Rows(&[D { item: 1546, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 1546, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // polished_blackstone_brick_slab
     Block { first: 25609, default: 25620, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(1547) }, // polished_blackstone_brick_stairs
-    Block { first: 25689, default: 25692, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(548) }, // polished_blackstone_brick_wall
-    Block { first: 26013, default: 26013, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: Rows(&[D { item: 1268, least: 2, more: 3, each: 0, chance: 6554, shears: None, when: &[], otherwise: false }, D { item: 1540, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // gilded_blackstone
+    Block { first: 25689, default: 25692, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(548) }, // polished_blackstone_brick_wall
+    Block { first: 26013, default: 26013, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: Rows(&[D { item: 1268, least: 2, more: 3, each: 0, chance: 6554, shears: None, when: &[], otherwise: false }, D { item: 1540, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // gilded_blackstone
     Block { first: 26014, default: 26025, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 200, groups: 32, drops: One(1543) }, // polished_blackstone_stairs
     Block { first: 26094, default: 26097, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 200, groups: 32, drops: Rows(&[D { item: 1542, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 1542, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // polished_blackstone_slab
     Block { first: 26100, default: 26101, wall: NONE, rule: Rule::Plain, flags: SOLID | STANDING | LOW, properties: P6, hardness: 50, groups: 32, drops: One(872) }, // polished_blackstone_pressure_plate
     Block { first: 26102, default: 26111, wall: NONE, rule: Rule::Front, flags: 0, properties: P25, hardness: 50, groups: 32, drops: One(857) }, // polished_blackstone_button
-    Block { first: 26126, default: 26129, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 200, groups: 32, drops: One(547) }, // polished_blackstone_wall
-    Block { first: 26450, default: 26450, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(500) }, // chiseled_nether_bricks
-    Block { first: 26451, default: 26451, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(499) }, // cracked_nether_bricks
-    Block { first: 26452, default: 26452, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(558) }, // quartz_bricks
-    Block { first: 26453, default: 26456, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1550, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1550, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1550, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1550, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // candle
-    Block { first: 26469, default: 26472, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1551, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1551, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1551, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1551, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // white_candle
-    Block { first: 26485, default: 26488, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1552, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1552, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1552, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1552, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // orange_candle
-    Block { first: 26501, default: 26504, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1553, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1553, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1553, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1553, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // magenta_candle
-    Block { first: 26517, default: 26520, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1554, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1554, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1554, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1554, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // light_blue_candle
-    Block { first: 26533, default: 26536, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1555, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1555, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1555, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1555, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // yellow_candle
-    Block { first: 26549, default: 26552, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1556, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1556, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1556, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1556, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // lime_candle
-    Block { first: 26565, default: 26568, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1557, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1557, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1557, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1557, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // pink_candle
-    Block { first: 26581, default: 26584, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1558, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1558, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1558, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1558, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // gray_candle
-    Block { first: 26597, default: 26600, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1559, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1559, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1559, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1559, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // light_gray_candle
-    Block { first: 26613, default: 26616, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1560, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1560, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1560, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1560, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // cyan_candle
-    Block { first: 26629, default: 26632, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1561, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1561, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1561, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1561, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // purple_candle
-    Block { first: 26645, default: 26648, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1562, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1562, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1562, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1562, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // blue_candle
-    Block { first: 26661, default: 26664, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1563, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1563, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1563, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1563, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // brown_candle
-    Block { first: 26677, default: 26680, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1564, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1564, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1564, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1564, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // green_candle
-    Block { first: 26693, default: 26696, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1565, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1565, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1565, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1565, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // red_candle
-    Block { first: 26709, default: 26712, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P49, hardness: 10, groups: 0, drops: Rows(&[D { item: 1566, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1566, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1566, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1566, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // black_candle
-    Block { first: 26725, default: 26726, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1550) }, // candle_cake
-    Block { first: 26727, default: 26728, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1551) }, // white_candle_cake
-    Block { first: 26729, default: 26730, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1552) }, // orange_candle_cake
-    Block { first: 26731, default: 26732, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1553) }, // magenta_candle_cake
-    Block { first: 26733, default: 26734, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1554) }, // light_blue_candle_cake
-    Block { first: 26735, default: 26736, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1555) }, // yellow_candle_cake
-    Block { first: 26737, default: 26738, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1556) }, // lime_candle_cake
-    Block { first: 26739, default: 26740, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1557) }, // pink_candle_cake
-    Block { first: 26741, default: 26742, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1558) }, // gray_candle_cake
-    Block { first: 26743, default: 26744, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1559) }, // light_gray_candle_cake
-    Block { first: 26745, default: 26746, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1560) }, // cyan_candle_cake
-    Block { first: 26747, default: 26748, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1561) }, // purple_candle_cake
-    Block { first: 26749, default: 26750, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1562) }, // blue_candle_cake
-    Block { first: 26751, default: 26752, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1563) }, // brown_candle_cake
-    Block { first: 26753, default: 26754, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1564) }, // green_candle_cake
-    Block { first: 26755, default: 26756, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1565) }, // red_candle_cake
-    Block { first: 26757, default: 26758, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P0, hardness: 50, groups: 0, drops: One(1566) }, // black_candle_cake
-    Block { first: 26759, default: 26759, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(117) }, // amethyst_block
-    Block { first: 26760, default: 26760, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: Nothing }, // budding_amethyst
-    Block { first: 26761, default: 26770, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P50, hardness: 150, groups: 32, drops: Rows(&[D { item: 1016, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // amethyst_cluster
-    Block { first: 26773, default: 26782, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P50, hardness: 150, groups: 32, drops: Nothing }, // large_amethyst_bud
-    Block { first: 26785, default: 26794, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P50, hardness: 150, groups: 32, drops: Nothing }, // medium_amethyst_bud
-    Block { first: 26797, default: 26806, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P50, hardness: 150, groups: 32, drops: Nothing }, // small_amethyst_bud
-    Block { first: 26809, default: 26809, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(12) }, // tuff
+    Block { first: 26126, default: 26129, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 200, groups: 32, drops: One(547) }, // polished_blackstone_wall
+    Block { first: 26450, default: 26450, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(500) }, // chiseled_nether_bricks
+    Block { first: 26451, default: 26451, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 200, groups: 32, drops: One(499) }, // cracked_nether_bricks
+    Block { first: 26452, default: 26452, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 80, groups: 32, drops: One(558) }, // quartz_bricks
+    Block { first: 26453, default: 26456, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1550, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1550, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1550, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1550, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // candle
+    Block { first: 26469, default: 26472, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1551, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1551, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1551, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1551, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // white_candle
+    Block { first: 26485, default: 26488, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1552, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1552, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1552, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1552, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // orange_candle
+    Block { first: 26501, default: 26504, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1553, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1553, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1553, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1553, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // magenta_candle
+    Block { first: 26517, default: 26520, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1554, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1554, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1554, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1554, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // light_blue_candle
+    Block { first: 26533, default: 26536, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1555, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1555, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1555, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1555, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // yellow_candle
+    Block { first: 26549, default: 26552, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1556, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1556, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1556, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1556, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // lime_candle
+    Block { first: 26565, default: 26568, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1557, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1557, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1557, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1557, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // pink_candle
+    Block { first: 26581, default: 26584, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1558, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1558, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1558, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1558, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // gray_candle
+    Block { first: 26597, default: 26600, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1559, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1559, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1559, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1559, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // light_gray_candle
+    Block { first: 26613, default: 26616, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1560, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1560, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1560, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1560, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // cyan_candle
+    Block { first: 26629, default: 26632, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1561, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1561, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1561, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1561, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // purple_candle
+    Block { first: 26645, default: 26648, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1562, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1562, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1562, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1562, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // blue_candle
+    Block { first: 26661, default: 26664, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1563, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1563, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1563, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1563, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // brown_candle
+    Block { first: 26677, default: 26680, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1564, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1564, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1564, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1564, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // green_candle
+    Block { first: 26693, default: 26696, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1565, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1565, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1565, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1565, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // red_candle
+    Block { first: 26709, default: 26712, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P51, hardness: 10, groups: 0, drops: Rows(&[D { item: 1566, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 1)], otherwise: false }, D { item: 1566, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 2)], otherwise: true }, D { item: 1566, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(4, 4, 3)], otherwise: true }, D { item: 1566, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // black_candle
+    Block { first: 26725, default: 26726, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1550) }, // candle_cake
+    Block { first: 26727, default: 26728, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1551) }, // white_candle_cake
+    Block { first: 26729, default: 26730, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1552) }, // orange_candle_cake
+    Block { first: 26731, default: 26732, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1553) }, // magenta_candle_cake
+    Block { first: 26733, default: 26734, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1554) }, // light_blue_candle_cake
+    Block { first: 26735, default: 26736, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1555) }, // yellow_candle_cake
+    Block { first: 26737, default: 26738, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1556) }, // lime_candle_cake
+    Block { first: 26739, default: 26740, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1557) }, // pink_candle_cake
+    Block { first: 26741, default: 26742, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1558) }, // gray_candle_cake
+    Block { first: 26743, default: 26744, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1559) }, // light_gray_candle_cake
+    Block { first: 26745, default: 26746, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1560) }, // cyan_candle_cake
+    Block { first: 26747, default: 26748, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1561) }, // purple_candle_cake
+    Block { first: 26749, default: 26750, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1562) }, // blue_candle_cake
+    Block { first: 26751, default: 26752, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1563) }, // brown_candle_cake
+    Block { first: 26753, default: 26754, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1564) }, // green_candle_cake
+    Block { first: 26755, default: 26756, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1565) }, // red_candle_cake
+    Block { first: 26757, default: 26758, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P26, hardness: 50, groups: 0, drops: One(1566) }, // black_candle_cake
+    Block { first: 26759, default: 26759, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(117) }, // amethyst_block
+    Block { first: 26760, default: 26760, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: Nothing }, // budding_amethyst
+    Block { first: 26761, default: 26770, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P52, hardness: 150, groups: 32, drops: Rows(&[D { item: 1016, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // amethyst_cluster
+    Block { first: 26773, default: 26782, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P52, hardness: 150, groups: 32, drops: Nothing }, // large_amethyst_bud
+    Block { first: 26785, default: 26794, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P52, hardness: 150, groups: 32, drops: Nothing }, // medium_amethyst_bud
+    Block { first: 26797, default: 26806, wall: NONE, rule: Rule::Side, flags: SOLID | LOW, properties: P52, hardness: 150, groups: 32, drops: Nothing }, // small_amethyst_bud
+    Block { first: 26809, default: 26809, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(12) }, // tuff
     Block { first: 26810, default: 26813, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 13, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 13, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // tuff_slab
     Block { first: 26816, default: 26827, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(14) }, // tuff_stairs
-    Block { first: 26896, default: 26899, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(15) }, // tuff_wall
-    Block { first: 27220, default: 27220, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(17) }, // polished_tuff
+    Block { first: 26896, default: 26899, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(15) }, // tuff_wall
+    Block { first: 27220, default: 27220, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(17) }, // polished_tuff
     Block { first: 27221, default: 27224, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 18, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 18, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // polished_tuff_slab
     Block { first: 27227, default: 27238, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(19) }, // polished_tuff_stairs
-    Block { first: 27307, default: 27310, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(20) }, // polished_tuff_wall
-    Block { first: 27631, default: 27631, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(16) }, // chiseled_tuff
-    Block { first: 27632, default: 27632, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(21) }, // tuff_bricks
+    Block { first: 27307, default: 27310, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(20) }, // polished_tuff_wall
+    Block { first: 27631, default: 27631, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(16) }, // chiseled_tuff
+    Block { first: 27632, default: 27632, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(21) }, // tuff_bricks
     Block { first: 27633, default: 27636, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 22, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 22, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // tuff_brick_slab
     Block { first: 27639, default: 27650, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(23) }, // tuff_brick_stairs
-    Block { first: 27719, default: 27722, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(24) }, // tuff_brick_wall
-    Block { first: 28043, default: 28043, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(25) }, // chiseled_tuff_bricks
-    Block { first: 28044, default: 28044, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(26) }, // sulfur
-    Block { first: 28045, default: 28045, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(27) }, // potent_sulfur
+    Block { first: 27719, default: 27722, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(24) }, // tuff_brick_wall
+    Block { first: 28043, default: 28043, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(25) }, // chiseled_tuff_bricks
+    Block { first: 28044, default: 28044, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(26) }, // sulfur
+    Block { first: 28045, default: 28045, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(27) }, // potent_sulfur
     Block { first: 28050, default: 28053, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 28, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 28, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // sulfur_slab
     Block { first: 28056, default: 28067, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(29) }, // sulfur_stairs
-    Block { first: 28136, default: 28139, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(30) }, // sulfur_wall
-    Block { first: 28460, default: 28460, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(31) }, // polished_sulfur
+    Block { first: 28136, default: 28139, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(30) }, // sulfur_wall
+    Block { first: 28460, default: 28460, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(31) }, // polished_sulfur
     Block { first: 28461, default: 28464, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 32, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 32, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // polished_sulfur_slab
     Block { first: 28467, default: 28478, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(33) }, // polished_sulfur_stairs
-    Block { first: 28547, default: 28550, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(34) }, // polished_sulfur_wall
-    Block { first: 28871, default: 28871, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(35) }, // sulfur_bricks
+    Block { first: 28547, default: 28550, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(34) }, // polished_sulfur_wall
+    Block { first: 28871, default: 28871, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(35) }, // sulfur_bricks
     Block { first: 28872, default: 28875, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 36, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 36, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // sulfur_brick_slab
     Block { first: 28878, default: 28889, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(37) }, // sulfur_brick_stairs
-    Block { first: 28958, default: 28961, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(38) }, // sulfur_brick_wall
-    Block { first: 29282, default: 29282, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(39) }, // chiseled_sulfur
-    Block { first: 29283, default: 29283, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(40) }, // cinnabar
+    Block { first: 28958, default: 28961, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(38) }, // sulfur_brick_wall
+    Block { first: 29282, default: 29282, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(39) }, // chiseled_sulfur
+    Block { first: 29283, default: 29283, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(40) }, // cinnabar
     Block { first: 29284, default: 29287, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 41, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 41, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // cinnabar_slab
     Block { first: 29290, default: 29301, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(42) }, // cinnabar_stairs
-    Block { first: 29370, default: 29373, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(43) }, // cinnabar_wall
-    Block { first: 29694, default: 29694, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(44) }, // polished_cinnabar
+    Block { first: 29370, default: 29373, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(43) }, // cinnabar_wall
+    Block { first: 29694, default: 29694, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(44) }, // polished_cinnabar
     Block { first: 29695, default: 29698, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 45, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 45, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // polished_cinnabar_slab
     Block { first: 29701, default: 29712, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(46) }, // polished_cinnabar_stairs
-    Block { first: 29781, default: 29784, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(47) }, // polished_cinnabar_wall
-    Block { first: 30105, default: 30105, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(48) }, // cinnabar_bricks
+    Block { first: 29781, default: 29784, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(47) }, // polished_cinnabar_wall
+    Block { first: 30105, default: 30105, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(48) }, // cinnabar_bricks
     Block { first: 30106, default: 30109, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 150, groups: 32, drops: Rows(&[D { item: 49, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 49, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // cinnabar_brick_slab
     Block { first: 30112, default: 30123, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 150, groups: 32, drops: One(50) }, // cinnabar_brick_stairs
-    Block { first: 30192, default: 30195, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 150, groups: 32, drops: One(51) }, // cinnabar_brick_wall
-    Block { first: 30516, default: 30516, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(52) }, // chiseled_cinnabar
-    Block { first: 30517, default: 30517, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 75, groups: 32, drops: One(11) }, // calcite
+    Block { first: 30192, default: 30195, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 150, groups: 32, drops: One(51) }, // cinnabar_brick_wall
+    Block { first: 30516, default: 30516, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(52) }, // chiseled_cinnabar
+    Block { first: 30517, default: 30517, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 75, groups: 32, drops: One(11) }, // calcite
     Block { first: 30518, default: 30518, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 30, groups: 0, drops: One(232) }, // tinted_glass
     Block { first: 30519, default: 30519, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 25, groups: 0, drops: Nothing }, // powder_snow
     Block { first: 30520, default: 30521, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P3, hardness: 150, groups: 128, drops: Nothing }, // sculk_sensor
-    Block { first: 30616, default: 30617, wall: NONE, rule: Rule::Front, flags: SOLID | LOW, properties: P51, hardness: 150, groups: 128, drops: Nothing }, // calibrated_sculk_sensor
-    Block { first: 31000, default: 31000, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 20, groups: 128, drops: Nothing }, // sculk
-    Block { first: 31001, default: 31128, wall: NONE, rule: Rule::Vine, flags: SOLID | LOW, properties: P32, hardness: 20, groups: 128, drops: Nothing }, // sculk_vein
-    Block { first: 31129, default: 31130, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 300, groups: 128, drops: Nothing }, // sculk_catalyst
+    Block { first: 30616, default: 30617, wall: NONE, rule: Rule::Front, flags: SOLID | LOW, properties: P53, hardness: 150, groups: 128, drops: Nothing }, // calibrated_sculk_sensor
+    Block { first: 31000, default: 31000, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 20, groups: 128, drops: Nothing }, // sculk
+    Block { first: 31001, default: 31128, wall: NONE, rule: Rule::Vine, flags: SOLID | LOW, properties: P33, hardness: 20, groups: 128, drops: Nothing }, // sculk_vein
+    Block { first: 31129, default: 31130, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 300, groups: 128, drops: Nothing }, // sculk_catalyst
     Block { first: 31131, default: 31138, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P3, hardness: 300, groups: 128, drops: Nothing }, // sculk_shrieker
-    Block { first: 31139, default: 31139, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(120) }, // copper_block
-    Block { first: 31140, default: 31140, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(121) }, // exposed_copper
-    Block { first: 31141, default: 31141, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(122) }, // weathered_copper
-    Block { first: 31142, default: 31142, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(123) }, // oxidized_copper
-    Block { first: 31143, default: 31143, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(124) }, // waxed_copper_block
-    Block { first: 31144, default: 31144, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(125) }, // waxed_exposed_copper
-    Block { first: 31145, default: 31145, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(126) }, // waxed_weathered_copper
-    Block { first: 31146, default: 31146, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(127) }, // waxed_oxidized_copper
-    Block { first: 31147, default: 31147, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: Rows(&[D { item: 1019, least: 2, more: 3, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // copper_ore
-    Block { first: 31148, default: 31148, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 450, groups: 40, drops: Rows(&[D { item: 1019, least: 2, more: 3, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // deepslate_copper_ore
-    Block { first: 31149, default: 31149, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(139) }, // cut_copper
-    Block { first: 31150, default: 31150, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(140) }, // exposed_cut_copper
-    Block { first: 31151, default: 31151, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(141) }, // weathered_cut_copper
-    Block { first: 31152, default: 31152, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(142) }, // oxidized_cut_copper
-    Block { first: 31153, default: 31153, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(143) }, // waxed_cut_copper
-    Block { first: 31154, default: 31154, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(144) }, // waxed_exposed_cut_copper
-    Block { first: 31155, default: 31155, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(145) }, // waxed_weathered_cut_copper
-    Block { first: 31156, default: 31156, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(146) }, // waxed_oxidized_cut_copper
-    Block { first: 31157, default: 31157, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(131) }, // chiseled_copper
-    Block { first: 31158, default: 31158, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(132) }, // exposed_chiseled_copper
-    Block { first: 31159, default: 31159, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(133) }, // weathered_chiseled_copper
-    Block { first: 31160, default: 31160, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(134) }, // oxidized_chiseled_copper
-    Block { first: 31161, default: 31161, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(135) }, // waxed_chiseled_copper
-    Block { first: 31162, default: 31162, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(136) }, // waxed_exposed_chiseled_copper
-    Block { first: 31163, default: 31163, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(137) }, // waxed_weathered_chiseled_copper
-    Block { first: 31164, default: 31164, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(138) }, // waxed_oxidized_chiseled_copper
+    Block { first: 31139, default: 31139, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(120) }, // copper_block
+    Block { first: 31140, default: 31140, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(121) }, // exposed_copper
+    Block { first: 31141, default: 31141, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(122) }, // weathered_copper
+    Block { first: 31142, default: 31142, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(123) }, // oxidized_copper
+    Block { first: 31143, default: 31143, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(124) }, // waxed_copper_block
+    Block { first: 31144, default: 31144, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(125) }, // waxed_exposed_copper
+    Block { first: 31145, default: 31145, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(126) }, // waxed_weathered_copper
+    Block { first: 31146, default: 31146, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(127) }, // waxed_oxidized_copper
+    Block { first: 31147, default: 31147, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: Rows(&[D { item: 1019, least: 2, more: 3, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // copper_ore
+    Block { first: 31148, default: 31148, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 450, groups: 40, drops: Rows(&[D { item: 1019, least: 2, more: 3, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // deepslate_copper_ore
+    Block { first: 31149, default: 31149, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(139) }, // cut_copper
+    Block { first: 31150, default: 31150, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(140) }, // exposed_cut_copper
+    Block { first: 31151, default: 31151, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(141) }, // weathered_cut_copper
+    Block { first: 31152, default: 31152, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(142) }, // oxidized_cut_copper
+    Block { first: 31153, default: 31153, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(143) }, // waxed_cut_copper
+    Block { first: 31154, default: 31154, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(144) }, // waxed_exposed_cut_copper
+    Block { first: 31155, default: 31155, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(145) }, // waxed_weathered_cut_copper
+    Block { first: 31156, default: 31156, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(146) }, // waxed_oxidized_cut_copper
+    Block { first: 31157, default: 31157, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(131) }, // chiseled_copper
+    Block { first: 31158, default: 31158, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(132) }, // exposed_chiseled_copper
+    Block { first: 31159, default: 31159, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(133) }, // weathered_chiseled_copper
+    Block { first: 31160, default: 31160, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(134) }, // oxidized_chiseled_copper
+    Block { first: 31161, default: 31161, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(135) }, // waxed_chiseled_copper
+    Block { first: 31162, default: 31162, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(136) }, // waxed_exposed_chiseled_copper
+    Block { first: 31163, default: 31163, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(137) }, // waxed_weathered_chiseled_copper
+    Block { first: 31164, default: 31164, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 300, groups: 40, drops: One(138) }, // waxed_oxidized_chiseled_copper
     Block { first: 31165, default: 31176, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 300, groups: 40, drops: One(147) }, // cut_copper_stairs
     Block { first: 31245, default: 31256, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 300, groups: 40, drops: One(148) }, // exposed_cut_copper_stairs
     Block { first: 31325, default: 31336, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 300, groups: 40, drops: One(149) }, // weathered_cut_copper_stairs
@@ -1181,14 +1181,14 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 32173, default: 32184, wall: NONE, rule: Rule::Away, flags: SOLID | STANDING | SWITCH, properties: P22, hardness: 300, groups: 32, drops: Rows(&[D { item: 907, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 1)], otherwise: false }]) }, // waxed_exposed_copper_door
     Block { first: 32237, default: 32248, wall: NONE, rule: Rule::Away, flags: SOLID | STANDING | SWITCH, properties: P22, hardness: 300, groups: 32, drops: Rows(&[D { item: 908, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 1)], otherwise: false }]) }, // waxed_weathered_copper_door
     Block { first: 32301, default: 32312, wall: NONE, rule: Rule::Away, flags: SOLID | STANDING | SWITCH, properties: P22, hardness: 300, groups: 32, drops: Rows(&[D { item: 909, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(8, 2, 1)], otherwise: false }]) }, // waxed_oxidized_copper_door
-    Block { first: 32365, default: 32380, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P29, hardness: 300, groups: 40, drops: One(924) }, // copper_trapdoor
-    Block { first: 32429, default: 32444, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P29, hardness: 300, groups: 40, drops: One(925) }, // exposed_copper_trapdoor
-    Block { first: 32493, default: 32508, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P29, hardness: 300, groups: 40, drops: One(926) }, // weathered_copper_trapdoor
-    Block { first: 32557, default: 32572, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P29, hardness: 300, groups: 40, drops: One(927) }, // oxidized_copper_trapdoor
-    Block { first: 32621, default: 32636, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P29, hardness: 300, groups: 40, drops: One(928) }, // waxed_copper_trapdoor
-    Block { first: 32685, default: 32700, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P29, hardness: 300, groups: 40, drops: One(929) }, // waxed_exposed_copper_trapdoor
-    Block { first: 32749, default: 32764, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P29, hardness: 300, groups: 40, drops: One(930) }, // waxed_weathered_copper_trapdoor
-    Block { first: 32813, default: 32828, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P29, hardness: 300, groups: 40, drops: One(931) }, // waxed_oxidized_copper_trapdoor
+    Block { first: 32365, default: 32380, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P30, hardness: 300, groups: 40, drops: One(924) }, // copper_trapdoor
+    Block { first: 32429, default: 32444, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P30, hardness: 300, groups: 40, drops: One(925) }, // exposed_copper_trapdoor
+    Block { first: 32493, default: 32508, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P30, hardness: 300, groups: 40, drops: One(926) }, // weathered_copper_trapdoor
+    Block { first: 32557, default: 32572, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P30, hardness: 300, groups: 40, drops: One(927) }, // oxidized_copper_trapdoor
+    Block { first: 32621, default: 32636, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P30, hardness: 300, groups: 40, drops: One(928) }, // waxed_copper_trapdoor
+    Block { first: 32685, default: 32700, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P30, hardness: 300, groups: 40, drops: One(929) }, // waxed_exposed_copper_trapdoor
+    Block { first: 32749, default: 32764, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P30, hardness: 300, groups: 40, drops: One(930) }, // waxed_weathered_copper_trapdoor
+    Block { first: 32813, default: 32828, wall: NONE, rule: Rule::Trapdoor, flags: SOLID | SWITCH | LOW | NEEDS_TOOL, properties: P30, hardness: 300, groups: 40, drops: One(931) }, // waxed_oxidized_copper_trapdoor
     Block { first: 32877, default: 32878, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P3, hardness: 300, groups: 40, drops: One(1621) }, // copper_grate
     Block { first: 32879, default: 32880, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P3, hardness: 300, groups: 40, drops: One(1622) }, // exposed_copper_grate
     Block { first: 32881, default: 32882, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P3, hardness: 300, groups: 40, drops: One(1623) }, // weathered_copper_grate
@@ -1197,14 +1197,14 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 32887, default: 32888, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P3, hardness: 300, groups: 40, drops: One(1626) }, // waxed_exposed_copper_grate
     Block { first: 32889, default: 32890, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P3, hardness: 300, groups: 40, drops: One(1627) }, // waxed_weathered_copper_grate
     Block { first: 32891, default: 32892, wall: NONE, rule: Rule::Plain, flags: SOLID | NEEDS_TOOL, properties: P3, hardness: 300, groups: 40, drops: One(1628) }, // waxed_oxidized_copper_grate
-    Block { first: 32893, default: 32896, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P6, hardness: 300, groups: 40, drops: One(1629) }, // copper_bulb
-    Block { first: 32897, default: 32900, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P6, hardness: 300, groups: 40, drops: One(1630) }, // exposed_copper_bulb
-    Block { first: 32901, default: 32904, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P6, hardness: 300, groups: 40, drops: One(1631) }, // weathered_copper_bulb
-    Block { first: 32905, default: 32908, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P6, hardness: 300, groups: 40, drops: One(1632) }, // oxidized_copper_bulb
-    Block { first: 32909, default: 32912, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P6, hardness: 300, groups: 40, drops: One(1633) }, // waxed_copper_bulb
-    Block { first: 32913, default: 32916, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P6, hardness: 300, groups: 40, drops: One(1634) }, // waxed_exposed_copper_bulb
-    Block { first: 32917, default: 32920, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P6, hardness: 300, groups: 40, drops: One(1635) }, // waxed_weathered_copper_bulb
-    Block { first: 32921, default: 32924, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P6, hardness: 300, groups: 40, drops: One(1636) }, // waxed_oxidized_copper_bulb
+    Block { first: 32893, default: 32896, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P54, hardness: 300, groups: 40, drops: One(1629) }, // copper_bulb
+    Block { first: 32897, default: 32900, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P54, hardness: 300, groups: 40, drops: One(1630) }, // exposed_copper_bulb
+    Block { first: 32901, default: 32904, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P54, hardness: 300, groups: 40, drops: One(1631) }, // weathered_copper_bulb
+    Block { first: 32905, default: 32908, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P54, hardness: 300, groups: 40, drops: One(1632) }, // oxidized_copper_bulb
+    Block { first: 32909, default: 32912, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P54, hardness: 300, groups: 40, drops: One(1633) }, // waxed_copper_bulb
+    Block { first: 32913, default: 32916, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P54, hardness: 300, groups: 40, drops: One(1634) }, // waxed_exposed_copper_bulb
+    Block { first: 32917, default: 32920, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P54, hardness: 300, groups: 40, drops: One(1635) }, // waxed_weathered_copper_bulb
+    Block { first: 32921, default: 32924, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P54, hardness: 300, groups: 40, drops: One(1636) }, // waxed_oxidized_copper_bulb
     Block { first: 32925, default: 32926, wall: NONE, rule: Rule::Front, flags: SOLID | MENU | LOW | NEEDS_TOOL, properties: P19, hardness: 300, groups: 40, drops: One(1637) }, // copper_chest
     Block { first: 32949, default: 32950, wall: NONE, rule: Rule::Front, flags: SOLID | MENU | LOW | NEEDS_TOOL, properties: P19, hardness: 300, groups: 40, drops: One(1638) }, // exposed_copper_chest
     Block { first: 32973, default: 32974, wall: NONE, rule: Rule::Front, flags: SOLID | MENU | LOW | NEEDS_TOOL, properties: P19, hardness: 300, groups: 40, drops: One(1639) }, // weathered_copper_chest
@@ -1221,72 +1221,72 @@ pub static BLOCKS: [Block; 1286] = [
     Block { first: 33277, default: 33278, wall: NONE, rule: Rule::Front, flags: LOW, properties: P23, hardness: 300, groups: 32, drops: One(1650) }, // waxed_exposed_copper_golem_statue
     Block { first: 33309, default: 33310, wall: NONE, rule: Rule::Front, flags: LOW, properties: P23, hardness: 300, groups: 32, drops: One(1651) }, // waxed_weathered_copper_golem_statue
     Block { first: 33341, default: 33342, wall: NONE, rule: Rule::Front, flags: LOW, properties: P23, hardness: 300, groups: 32, drops: One(1652) }, // waxed_oxidized_copper_golem_statue
-    Block { first: 33373, default: 33392, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P52, hardness: 300, groups: 40, drops: One(840) }, // lightning_rod
-    Block { first: 33397, default: 33416, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P52, hardness: 300, groups: 40, drops: One(841) }, // exposed_lightning_rod
-    Block { first: 33421, default: 33440, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P52, hardness: 300, groups: 40, drops: One(842) }, // weathered_lightning_rod
-    Block { first: 33445, default: 33464, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P52, hardness: 300, groups: 40, drops: One(843) }, // oxidized_lightning_rod
-    Block { first: 33469, default: 33488, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P52, hardness: 300, groups: 40, drops: One(844) }, // waxed_lightning_rod
-    Block { first: 33493, default: 33512, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P52, hardness: 300, groups: 40, drops: One(845) }, // waxed_exposed_lightning_rod
-    Block { first: 33517, default: 33536, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P52, hardness: 300, groups: 40, drops: One(846) }, // waxed_weathered_lightning_rod
-    Block { first: 33541, default: 33560, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P52, hardness: 300, groups: 40, drops: One(847) }, // waxed_oxidized_lightning_rod
-    Block { first: 33565, default: 33565, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(53) }, // dripstone_block
-    Block { first: 33566, default: 33571, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P53, hardness: 150, groups: 32, drops: One(1571) }, // pointed_dripstone
-    Block { first: 33586, default: 33591, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P53, hardness: 150, groups: 32, drops: One(1572) }, // sulfur_spike
+    Block { first: 33373, default: 33392, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P55, hardness: 300, groups: 40, drops: One(840) }, // lightning_rod
+    Block { first: 33397, default: 33416, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P55, hardness: 300, groups: 40, drops: One(841) }, // exposed_lightning_rod
+    Block { first: 33421, default: 33440, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P55, hardness: 300, groups: 40, drops: One(842) }, // weathered_lightning_rod
+    Block { first: 33445, default: 33464, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P55, hardness: 300, groups: 40, drops: One(843) }, // oxidized_lightning_rod
+    Block { first: 33469, default: 33488, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P55, hardness: 300, groups: 40, drops: One(844) }, // waxed_lightning_rod
+    Block { first: 33493, default: 33512, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P55, hardness: 300, groups: 40, drops: One(845) }, // waxed_exposed_lightning_rod
+    Block { first: 33517, default: 33536, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P55, hardness: 300, groups: 40, drops: One(846) }, // waxed_weathered_lightning_rod
+    Block { first: 33541, default: 33560, wall: NONE, rule: Rule::Side, flags: SOLID | NEEDS_TOOL, properties: P55, hardness: 300, groups: 40, drops: One(847) }, // waxed_oxidized_lightning_rod
+    Block { first: 33565, default: 33565, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 150, groups: 32, drops: One(53) }, // dripstone_block
+    Block { first: 33566, default: 33571, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P56, hardness: 150, groups: 32, drops: One(1571) }, // pointed_dripstone
+    Block { first: 33586, default: 33591, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW, properties: P56, hardness: 150, groups: 32, drops: One(1572) }, // sulfur_spike
     Block { first: 33606, default: 33607, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1526, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 0)], otherwise: false }]) }, // cave_vines
     Block { first: 33658, default: 33659, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1526, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 2, 0)], otherwise: false }]) }, // cave_vines_plant
     Block { first: 33660, default: 33660, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 0, groups: 0, drops: One(316) }, // spore_blossom
     Block { first: 33661, default: 33661, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(242) }, // azalea
     Block { first: 33662, default: 33662, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(243) }, // flowering_azalea
     Block { first: 33663, default: 33663, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 10, groups: 128, drops: One(332) }, // moss_carpet
-    Block { first: 33664, default: 33664, wall: NONE, rule: Rule::Front, flags: STANDING, properties: P54, hardness: 0, groups: 0, drops: Rows(&[D { item: 329, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 0)], otherwise: false }, D { item: 329, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 1)], otherwise: true }, D { item: 329, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 2)], otherwise: true }, D { item: 329, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: true }, D { item: 329, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // pink_petals
-    Block { first: 33680, default: 33680, wall: NONE, rule: Rule::Front, flags: STANDING, properties: P54, hardness: 0, groups: 0, drops: Rows(&[D { item: 330, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 0)], otherwise: false }, D { item: 330, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 1)], otherwise: true }, D { item: 330, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 2)], otherwise: true }, D { item: 330, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: true }, D { item: 330, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // wildflowers
-    Block { first: 33696, default: 33696, wall: NONE, rule: Rule::Front, flags: REPLACEABLE | STANDING, properties: P54, hardness: 0, groups: 0, drops: Rows(&[D { item: 331, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 0)], otherwise: false }, D { item: 331, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 1)], otherwise: true }, D { item: 331, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 2)], otherwise: true }, D { item: 331, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: true }, D { item: 331, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // leaf_litter
-    Block { first: 33712, default: 33712, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 10, groups: 128, drops: One(333) }, // moss_block
-    Block { first: 33713, default: 33714, wall: NONE, rule: Rule::Front, flags: STANDING | LOW, properties: P42, hardness: 10, groups: 68, drops: One(338) }, // big_dripleaf
+    Block { first: 33664, default: 33664, wall: NONE, rule: Rule::Front, flags: STANDING, properties: P57, hardness: 0, groups: 0, drops: Rows(&[D { item: 329, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 0)], otherwise: false }, D { item: 329, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 1)], otherwise: true }, D { item: 329, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 2)], otherwise: true }, D { item: 329, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: true }, D { item: 329, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // pink_petals
+    Block { first: 33680, default: 33680, wall: NONE, rule: Rule::Front, flags: STANDING, properties: P57, hardness: 0, groups: 0, drops: Rows(&[D { item: 330, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 0)], otherwise: false }, D { item: 330, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 1)], otherwise: true }, D { item: 330, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 2)], otherwise: true }, D { item: 330, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: true }, D { item: 330, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // wildflowers
+    Block { first: 33696, default: 33696, wall: NONE, rule: Rule::Front, flags: REPLACEABLE | STANDING, properties: P57, hardness: 0, groups: 0, drops: Rows(&[D { item: 331, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 0)], otherwise: false }, D { item: 331, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 1)], otherwise: true }, D { item: 331, least: 3, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 2)], otherwise: true }, D { item: 331, least: 4, more: 0, each: 0, chance: 65535, shears: None, when: &[W(1, 4, 3)], otherwise: true }, D { item: 331, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // leaf_litter
+    Block { first: 33712, default: 33712, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 10, groups: 128, drops: One(333) }, // moss_block
+    Block { first: 33713, default: 33714, wall: NONE, rule: Rule::Front, flags: STANDING | LOW, properties: P43, hardness: 10, groups: 68, drops: One(338) }, // big_dripleaf
     Block { first: 33745, default: 33746, wall: NONE, rule: Rule::Front, flags: STANDING, properties: P23, hardness: 10, groups: 68, drops: One(338) }, // big_dripleaf_stem
-    Block { first: 33753, default: 33756, wall: NONE, rule: Rule::Front, flags: STANDING, properties: P55, hardness: 0, groups: 0, drops: Rows(&[D { item: 339, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }]) }, // small_dripleaf
+    Block { first: 33753, default: 33756, wall: NONE, rule: Rule::Front, flags: STANDING, properties: P58, hardness: 0, groups: 0, drops: Rows(&[D { item: 339, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }]) }, // small_dripleaf
     Block { first: 33769, default: 33770, wall: NONE, rule: Rule::Plain, flags: REPLACEABLE, properties: P3, hardness: 0, groups: 0, drops: Rows(&[D { item: 337, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }]) }, // hanging_roots
-    Block { first: 33771, default: 33771, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 50, groups: 16, drops: One(58) }, // rooted_dirt
-    Block { first: 33772, default: 33772, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | LOW, properties: P0, hardness: 50, groups: 16, drops: One(59) }, // mud
-    Block { first: 33773, default: 33774, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P1, hardness: 300, groups: 32, drops: One(9) }, // deepslate
-    Block { first: 33776, default: 33776, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(9) }, // cobbled_deepslate
+    Block { first: 33771, default: 33771, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(58) }, // rooted_dirt
+    Block { first: 33772, default: 33772, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | LOW | OPAQUE, properties: P0, hardness: 50, groups: 16, drops: One(59) }, // mud
+    Block { first: 33773, default: 33774, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P1, hardness: 300, groups: 32, drops: One(9) }, // deepslate
+    Block { first: 33776, default: 33776, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(9) }, // cobbled_deepslate
     Block { first: 33777, default: 33788, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 350, groups: 32, drops: One(802) }, // cobbled_deepslate_stairs
     Block { first: 33857, default: 33860, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 350, groups: 32, drops: Rows(&[D { item: 819, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 819, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // cobbled_deepslate_slab
-    Block { first: 33863, default: 33866, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 350, groups: 32, drops: One(549) }, // cobbled_deepslate_wall
-    Block { first: 34187, default: 34187, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(10) }, // polished_deepslate
+    Block { first: 33863, default: 33866, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 350, groups: 32, drops: One(549) }, // cobbled_deepslate_wall
+    Block { first: 34187, default: 34187, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(10) }, // polished_deepslate
     Block { first: 34188, default: 34199, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 350, groups: 32, drops: One(803) }, // polished_deepslate_stairs
     Block { first: 34268, default: 34271, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 350, groups: 32, drops: Rows(&[D { item: 820, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 820, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // polished_deepslate_slab
-    Block { first: 34274, default: 34277, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 350, groups: 32, drops: One(550) }, // polished_deepslate_wall
-    Block { first: 34598, default: 34598, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(457) }, // deepslate_tiles
+    Block { first: 34274, default: 34277, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 350, groups: 32, drops: One(550) }, // polished_deepslate_wall
+    Block { first: 34598, default: 34598, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(457) }, // deepslate_tiles
     Block { first: 34599, default: 34610, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 350, groups: 32, drops: One(805) }, // deepslate_tile_stairs
     Block { first: 34679, default: 34682, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 350, groups: 32, drops: Rows(&[D { item: 822, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 822, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // deepslate_tile_slab
-    Block { first: 34685, default: 34688, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 350, groups: 32, drops: One(552) }, // deepslate_tile_wall
-    Block { first: 35009, default: 35009, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(455) }, // deepslate_bricks
+    Block { first: 34685, default: 34688, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 350, groups: 32, drops: One(552) }, // deepslate_tile_wall
+    Block { first: 35009, default: 35009, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(455) }, // deepslate_bricks
     Block { first: 35010, default: 35021, wall: NONE, rule: Rule::Stairs, flags: SOLID | NEEDS_TOOL, properties: P12, hardness: 350, groups: 32, drops: One(804) }, // deepslate_brick_stairs
     Block { first: 35090, default: 35093, wall: NONE, rule: Rule::Plain, flags: SOLID | LOW | NEEDS_TOOL, properties: P13, hardness: 350, groups: 32, drops: Rows(&[D { item: 821, least: 2, more: 0, each: 0, chance: 65535, shears: None, when: &[W(2, 3, 2)], otherwise: false }, D { item: 821, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: true }]) }, // deepslate_brick_slab
-    Block { first: 35096, default: 35099, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P34, hardness: 350, groups: 32, drops: One(551) }, // deepslate_brick_wall
-    Block { first: 35420, default: 35420, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(459) }, // chiseled_deepslate
-    Block { first: 35421, default: 35421, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(456) }, // cracked_deepslate_bricks
-    Block { first: 35422, default: 35422, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(458) }, // cracked_deepslate_tiles
-    Block { first: 35423, default: 35424, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 150, groups: 32, drops: Nothing }, // infested_deepslate
-    Block { first: 35426, default: 35426, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(438) }, // smooth_basalt
-    Block { first: 35427, default: 35427, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 500, groups: 40, drops: One(113) }, // raw_iron_block
-    Block { first: 35428, default: 35428, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 500, groups: 40, drops: One(114) }, // raw_copper_block
-    Block { first: 35429, default: 35429, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | NEEDS_TOOL, properties: P0, hardness: 500, groups: 296, drops: One(115) }, // raw_gold_block
+    Block { first: 35096, default: 35099, wall: NONE, rule: Rule::Wall, flags: SOLID | NEEDS_TOOL, properties: P35, hardness: 350, groups: 32, drops: One(551) }, // deepslate_brick_wall
+    Block { first: 35420, default: 35420, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(459) }, // chiseled_deepslate
+    Block { first: 35421, default: 35421, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(456) }, // cracked_deepslate_bricks
+    Block { first: 35422, default: 35422, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 350, groups: 32, drops: One(458) }, // cracked_deepslate_tiles
+    Block { first: 35423, default: 35424, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 150, groups: 32, drops: Nothing }, // infested_deepslate
+    Block { first: 35426, default: 35426, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 125, groups: 32, drops: One(438) }, // smooth_basalt
+    Block { first: 35427, default: 35427, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 500, groups: 40, drops: One(113) }, // raw_iron_block
+    Block { first: 35428, default: 35428, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 500, groups: 40, drops: One(114) }, // raw_copper_block
+    Block { first: 35429, default: 35429, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE | NEEDS_TOOL, properties: P0, hardness: 500, groups: 296, drops: One(115) }, // raw_gold_block
     Block { first: 35430, default: 35430, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1377, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }, D { item: 242, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // potted_azalea_bush
     Block { first: 35431, default: 35431, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 1377, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }, D { item: 243, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[], otherwise: false }]) }, // potted_flowering_azalea_bush
-    Block { first: 35432, default: 35433, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 30, groups: 0, drops: One(1573) }, // ochre_froglight
-    Block { first: 35435, default: 35436, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 30, groups: 0, drops: One(1574) }, // verdant_froglight
-    Block { first: 35438, default: 35439, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P1, hardness: 30, groups: 0, drops: One(1575) }, // pearlescent_froglight
+    Block { first: 35432, default: 35433, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 30, groups: 0, drops: One(1573) }, // ochre_froglight
+    Block { first: 35435, default: 35436, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 30, groups: 0, drops: One(1574) }, // verdant_froglight
+    Block { first: 35438, default: 35439, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P1, hardness: 30, groups: 0, drops: One(1575) }, // pearlescent_froglight
     Block { first: 35441, default: 35441, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: Nothing }, // frogspawn
-    Block { first: 35442, default: 35442, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 5500, groups: 0, drops: Nothing }, // reinforced_deepslate
+    Block { first: 35442, default: 35442, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 5500, groups: 0, drops: Nothing }, // reinforced_deepslate
     Block { first: 35443, default: 35452, wall: NONE, rule: Rule::Front, flags: SOLID, properties: P23, hardness: 0, groups: 0, drops: One(392) }, // decorated_pot
-    Block { first: 35459, default: 35504, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | MENU, properties: P0, hardness: 150, groups: 40, drops: One(1237) }, // crafter
-    Block { first: 35507, default: 35513, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 5000, groups: 0, drops: Nothing }, // trial_spawner
-    Block { first: 35519, default: 35523, wall: NONE, rule: Rule::Front, flags: SOLID | FULL, properties: P56, hardness: 5000, groups: 0, drops: Nothing }, // vault
+    Block { first: 35459, default: 35504, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | MENU | OPAQUE, properties: P0, hardness: 150, groups: 40, drops: One(1237) }, // crafter
+    Block { first: 35507, default: 35513, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 5000, groups: 0, drops: Nothing }, // trial_spawner
+    Block { first: 35519, default: 35523, wall: NONE, rule: Rule::Front, flags: SOLID | FULL | OPAQUE, properties: P59, hardness: 5000, groups: 0, drops: Nothing }, // vault
     Block { first: 35551, default: 35552, wall: NONE, rule: Rule::Plain, flags: LOW, properties: P3, hardness: 1000, groups: 32, drops: One(116) }, // heavy_core
-    Block { first: 35553, default: 35553, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL, properties: P0, hardness: 10, groups: 128, drops: One(336) }, // pale_moss_block
-    Block { first: 35554, default: 35554, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P57, hardness: 10, groups: 128, drops: Rows(&[D { item: 334, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(81, 2, 0)], otherwise: false }]) }, // pale_moss_carpet
+    Block { first: 35553, default: 35553, wall: NONE, rule: Rule::Plain, flags: SOLID | FULL | OPAQUE, properties: P0, hardness: 10, groups: 128, drops: One(336) }, // pale_moss_block
+    Block { first: 35554, default: 35554, wall: NONE, rule: Rule::Plain, flags: STANDING | LOW, properties: P60, hardness: 10, groups: 128, drops: Rows(&[D { item: 334, least: 1, more: 0, each: 0, chance: 65535, shears: None, when: &[W(81, 2, 0)], otherwise: false }]) }, // pale_moss_carpet
     Block { first: 35716, default: 35716, wall: NONE, rule: Rule::Plain, flags: 0, properties: P0, hardness: 0, groups: 0, drops: Rows(&[D { item: 335, least: 1, more: 0, each: 0, chance: 65535, shears: Some(true), when: &[], otherwise: false }]) }, // pale_hanging_moss
     Block { first: 35718, default: 35718, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(300) }, // open_eyeblossom
     Block { first: 35719, default: 35719, wall: NONE, rule: Rule::Plain, flags: STANDING, properties: P0, hardness: 0, groups: 0, drops: One(301) }, // closed_eyeblossom
@@ -1407,111 +1407,117 @@ pub static ITEMS: [u16; 1658] = [
 #[rustfmt::skip]
 static P0: &[P] = &[];
 #[rustfmt::skip]
-static P43: &[P] = &[P(Amount, 4, 2), P(Waterlogged, 2, 1)];
+static P44: &[P] = &[P(Amount, 4, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P41: &[P] = &[P(Amount, 4, 3)];
+static P42: &[P] = &[P(Amount, 4, 3)];
 #[rustfmt::skip]
-static P49: &[P] = &[P(Amount, 4, 4), P(Waterlogged, 2, 1)];
+static P51: &[P] = &[P(Amount, 4, 4), P(Lit, 2, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P26: &[P] = &[P(Amount, 8, 1)];
+static P27: &[P] = &[P(Amount, 8, 1)];
 #[rustfmt::skip]
 static P1: &[P] = &[P(Axis, 3, 1)];
 #[rustfmt::skip]
-static P31: &[P] = &[P(Axis, 3, 2), P(Waterlogged, 2, 1)];
+static P32: &[P] = &[P(Axis, 3, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
 static P18: &[P] = &[P(Axis, 3, 6)];
 #[rustfmt::skip]
-static P46: &[P] = &[P(Bell, 4, 8), P(Facing, 4, 2), P(Powered, 2, 1)];
+static P47: &[P] = &[P(Bell, 4, 8), P(Facing, 4, 2), P(Powered, 2, 1)];
 #[rustfmt::skip]
 static P19: &[P] = &[P(Chest, 3, 2), P(Facing, 4, 6), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P30: &[P] = &[P(Down, 2, 32), P(East, 2, 16), P(North, 2, 8), P(South, 2, 4), P(Up, 2, 2), P(West, 2, 1)];
+static P31: &[P] = &[P(Down, 2, 32), P(East, 2, 16), P(North, 2, 8), P(South, 2, 4), P(Up, 2, 2), P(West, 2, 1)];
 #[rustfmt::skip]
-static P32: &[P] = &[P(Down, 2, 64), P(East, 2, 32), P(North, 2, 16), P(South, 2, 8), P(Up, 2, 4), P(Waterlogged, 2, 2), P(West, 2, 1)];
+static P33: &[P] = &[P(Down, 2, 64), P(East, 2, 32), P(North, 2, 16), P(South, 2, 8), P(Up, 2, 4), P(Waterlogged, 2, 2), P(West, 2, 1)];
 #[rustfmt::skip]
-static P36: &[P] = &[P(East, 2, 16), P(North, 2, 8), P(Powered, 2, 4), P(South, 2, 2), P(West, 2, 1)];
+static P37: &[P] = &[P(East, 2, 16), P(North, 2, 8), P(Powered, 2, 4), P(South, 2, 2), P(West, 2, 1)];
 #[rustfmt::skip]
 static P17: &[P] = &[P(East, 2, 16), P(North, 2, 8), P(South, 2, 4), P(Up, 2, 2), P(West, 2, 1)];
 #[rustfmt::skip]
-static P27: &[P] = &[P(East, 2, 16), P(North, 2, 8), P(South, 2, 4), P(Waterlogged, 2, 2), P(West, 2, 1)];
+static P28: &[P] = &[P(East, 2, 16), P(North, 2, 8), P(South, 2, 4), P(Waterlogged, 2, 2), P(West, 2, 1)];
 #[rustfmt::skip]
-static P34: &[P] = &[P(East, 3, 108), P(North, 3, 36), P(South, 3, 12), P(Up, 2, 6), P(Waterlogged, 2, 3), P(West, 3, 1)];
+static P35: &[P] = &[P(East, 3, 108), P(North, 3, 36), P(South, 3, 12), P(Up, 2, 6), P(Waterlogged, 2, 3), P(West, 3, 1)];
 #[rustfmt::skip]
-static P57: &[P] = &[P(East, 3, 27), P(North, 3, 9), P(South, 3, 3), P(West, 3, 1)];
+static P60: &[P] = &[P(East, 3, 27), P(North, 3, 9), P(South, 3, 3), P(West, 3, 1)];
 #[rustfmt::skip]
-static P45: &[P] = &[P(Face, 3, 4), P(Facing, 4, 1)];
+static P46: &[P] = &[P(Face, 3, 4), P(Facing, 4, 1)];
 #[rustfmt::skip]
 static P25: &[P] = &[P(Face, 3, 8), P(Facing, 4, 2), P(Powered, 2, 1)];
 #[rustfmt::skip]
 static P16: &[P] = &[P(Facing, 4, 1)];
 #[rustfmt::skip]
-static P29: &[P] = &[P(Facing, 4, 16), P(Half, 2, 8), P(Open, 2, 4), P(Powered, 2, 2), P(Waterlogged, 2, 1)];
+static P30: &[P] = &[P(Facing, 4, 16), P(Half, 2, 8), P(Open, 2, 4), P(Powered, 2, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
 static P15: &[P] = &[P(Facing, 4, 16), P(Powered, 2, 8), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
 static P22: &[P] = &[P(Facing, 4, 16), P(Tall, 2, 8), P(Hinge, 2, 4), P(Open, 2, 2), P(Powered, 2, 1)];
 #[rustfmt::skip]
-static P20: &[P] = &[P(Facing, 4, 2)];
+static P20: &[P] = &[P(Facing, 4, 2), P(Lit, 2, 1)];
 #[rustfmt::skip]
-static P35: &[P] = &[P(Facing, 4, 2), P(Powered, 2, 1)];
+static P36: &[P] = &[P(Facing, 4, 2), P(Powered, 2, 1)];
 #[rustfmt::skip]
 static P23: &[P] = &[P(Facing, 4, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
 static P12: &[P] = &[P(Facing, 4, 20), P(Half, 2, 10), P(Stairs, 5, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P54: &[P] = &[P(Facing, 4, 4), P(Amount, 4, 1)];
+static P57: &[P] = &[P(Facing, 4, 4), P(Amount, 4, 1)];
 #[rustfmt::skip]
 static P7: &[P] = &[P(Facing, 4, 4), P(Part, 2, 1)];
 #[rustfmt::skip]
-static P28: &[P] = &[P(Facing, 4, 4), P(Powered, 2, 1)];
+static P29: &[P] = &[P(Facing, 4, 4), P(Powered, 2, 1)];
 #[rustfmt::skip]
-static P55: &[P] = &[P(Facing, 4, 4), P(Tall, 2, 2), P(Waterlogged, 2, 1)];
+static P58: &[P] = &[P(Facing, 4, 4), P(Tall, 2, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P48: &[P] = &[P(Facing, 4, 6)];
+static P50: &[P] = &[P(Facing, 4, 6)];
 #[rustfmt::skip]
 static P14: &[P] = &[P(Facing, 4, 64)];
 #[rustfmt::skip]
-static P56: &[P] = &[P(Facing, 4, 8)];
+static P59: &[P] = &[P(Facing, 4, 8)];
 #[rustfmt::skip]
-static P33: &[P] = &[P(Facing, 4, 8), P(Open, 2, 2), P(Powered, 2, 1)];
+static P49: &[P] = &[P(Facing, 4, 8), P(Lit, 2, 4), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P42: &[P] = &[P(Facing, 4, 8), P(Waterlogged, 2, 1)];
+static P34: &[P] = &[P(Facing, 4, 8), P(Open, 2, 2), P(Powered, 2, 1)];
 #[rustfmt::skip]
-static P51: &[P] = &[P(Facing, 4, 96), P(Waterlogged, 2, 1)];
+static P43: &[P] = &[P(Facing, 4, 8), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P38: &[P] = &[P(Facing, 5, 1)];
+static P53: &[P] = &[P(Facing, 4, 96), P(Waterlogged, 2, 1)];
+#[rustfmt::skip]
+static P39: &[P] = &[P(Facing, 5, 1)];
 #[rustfmt::skip]
 static P9: &[P] = &[P(Facing, 6, 1)];
 #[rustfmt::skip]
 static P5: &[P] = &[P(Facing, 6, 2)];
 #[rustfmt::skip]
-static P44: &[P] = &[P(Facing, 6, 2), P(Open, 2, 1)];
+static P45: &[P] = &[P(Facing, 6, 2), P(Open, 2, 1)];
 #[rustfmt::skip]
-static P40: &[P] = &[P(Facing, 6, 2), P(Powered, 2, 1)];
+static P41: &[P] = &[P(Facing, 6, 2), P(Powered, 2, 1)];
 #[rustfmt::skip]
-static P50: &[P] = &[P(Facing, 6, 2), P(Waterlogged, 2, 1)];
+static P52: &[P] = &[P(Facing, 6, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
 static P11: &[P] = &[P(Facing, 6, 4)];
 #[rustfmt::skip]
-static P52: &[P] = &[P(Facing, 6, 4), P(Powered, 2, 2), P(Waterlogged, 2, 1)];
+static P55: &[P] = &[P(Facing, 6, 4), P(Powered, 2, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P47: &[P] = &[P(Hanging, 2, 2), P(Waterlogged, 2, 1)];
+static P48: &[P] = &[P(Hanging, 2, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
 static P2: &[P] = &[P(Hanging, 2, 4), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
+static P26: &[P] = &[P(Lit, 2, 1)];
+#[rustfmt::skip]
+static P54: &[P] = &[P(Lit, 2, 2), P(Powered, 2, 1)];
+#[rustfmt::skip]
 static P4: &[P] = &[P(Persistent, 2, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P53: &[P] = &[P(Pointing, 2, 2), P(Waterlogged, 2, 1)];
+static P56: &[P] = &[P(Pointing, 2, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
 static P6: &[P] = &[P(Powered, 2, 1)];
 #[rustfmt::skip]
 static P8: &[P] = &[P(Powered, 2, 12), P(Rails, 6, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P37: &[P] = &[P(Powered, 2, 16), P(Rotation, 16, 1)];
+static P38: &[P] = &[P(Powered, 2, 16), P(Rotation, 16, 1)];
 #[rustfmt::skip]
 static P24: &[P] = &[P(Rails, 10, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
-static P39: &[P] = &[P(Rotation, 16, 1)];
+static P40: &[P] = &[P(Rotation, 16, 1)];
 #[rustfmt::skip]
 static P21: &[P] = &[P(Rotation, 16, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]

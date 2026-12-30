@@ -405,3 +405,79 @@ fn power_cuts_never_mix_places() {
     }
     println!("{new} new places made it despite the power cut, {lost} were lost");
 }
+
+/// After a power cut, every number is either the old or the new one. Forgetting all of them leaves
+/// the old ones or nothing, but never something from long ago.
+#[test]
+fn power_cuts_leave_old_or_new_numbers() {
+    const COUNT: usize = 81;
+    let chip = new_chip(10, u32::MAX);
+    let mut random = Random(23);
+    let mut known = [[0u16; COUNT]; 6];
+    let (mut old, mut new) = (0, 0);
+    for _ in 0..4_000 {
+        let mut index = Index::new();
+        let mut edits = Edits::open(chip.clone(), 10, 1, &mut index).unwrap();
+        let who = random.next(6) as usize;
+        let chunk = |who: usize| (i32::MAX - 5, who as i32 - 3);
+        chip.0.borrow_mut().power = Some(1 + random.next(25));
+        // Sometimes a few, sometimes many. Changing one at a time should work too.
+        let mut wanted = known[who];
+        let forgets = random.next(4) == 0;
+        let mut result = Ok(());
+        if forgets {
+            wanted = [0; COUNT];
+            result = edits.forget(chunk(who));
+        } else {
+            let first = random.next(COUNT as u32) as usize;
+            let count = random.next((COUNT - first) as u32 + 1) as usize;
+            for number in &mut wanted[first..first + count] {
+                *number = random.next(1600) as u16;
+            }
+            let numbers = &wanted[first..first + count];
+            result = result.and(edits.store_numbers(chunk(who), first, numbers));
+        }
+        chip.0.borrow_mut().power = None;
+        let mut index = Index::new();
+        let mut edits = Edits::open(chip.clone(), 10, 1, &mut index).unwrap();
+        for (i, known) in known.iter_mut().enumerate() {
+            let mut found = [0; COUNT];
+            edits.load_numbers(chunk(i), &mut found).unwrap();
+            if i != who {
+                assert_eq!(found, *known);
+                continue;
+            }
+            for ((found, known), wanted) in found.iter().zip(*known).zip(wanted) {
+                let fits = *found == wanted || result.is_err() && *found == known;
+                assert!(fits, "{found} is neither {known} nor {wanted}");
+                if known != wanted {
+                    new += u32::from(*found == wanted);
+                    old += u32::from(*found != wanted);
+                }
+            }
+            *known = found;
+        }
+    }
+    println!("{new} numbers were new, {old} were old");
+    assert!(old > 1000 && new > 1000);
+}
+
+#[test]
+fn many_numbers_need_few_writes() {
+    let chip = new_chip(10, u32::MAX);
+    let mut index = Index::new();
+    let mut edits = Edits::open(chip.clone(), 10, 1, &mut index).unwrap();
+    let numbers: Vec<u16> = (1..=81).collect();
+    let steps = |chip: &Shared| chip.0.borrow().steps;
+    edits.store_numbers((9, 9), 0, &numbers).unwrap();
+    assert!(steps(&chip) <= 12, "{} steps", steps(&chip));
+    let before = steps(&chip);
+    edits.store_numbers((9, 9), 0, &numbers).unwrap();
+    edits.store_numbers((9, 9), 80, &[81]).unwrap();
+    assert_eq!(steps(&chip), before, "nothing is new");
+    edits.store_numbers((9, 9), 40, &[7]).unwrap();
+    assert_eq!(steps(&chip), before + 2);
+    let mut found = [0; 81];
+    edits.load_numbers((9, 9), &mut found).unwrap();
+    assert_eq!((found[39], found[40], found[41]), (40, 7, 42));
+}

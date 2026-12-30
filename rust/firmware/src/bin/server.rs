@@ -6,7 +6,7 @@
 use core::sync::atomic::Ordering::Relaxed;
 
 use embassy_executor::Spawner;
-use embassy_futures::join::join;
+use embassy_futures::{join::join, yield_now};
 use embassy_net::{Stack, StackResources, tcp::TcpSocket};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
@@ -21,6 +21,7 @@ use firmware::{
 use log::info;
 use mc_core::{
     cache::{Cached, Memory},
+    containers::Containers,
     edits::{Edits, Index},
     game::{Game, MAX_PLAYERS},
     loose::Pile,
@@ -35,7 +36,7 @@ const PORT: u16 = 25565;
 /// Decides what the world looks like. Changing it also removes everything that was built.
 const SEED: u32 = 1;
 /// Heap for the Wi-Fi driver, on top of what the bootloader leaves behind.
-const EXTRA_HEAP_BYTES: usize = 12 * 1024;
+const EXTRA_HEAP_BYTES: usize = 4 * 1024;
 /// How often to look for news while a client sends nothing.
 const TICK: Duration = Duration::from_millis(50);
 
@@ -93,10 +94,11 @@ async fn main(spawner: Spawner) -> ! {
 
     // These are large, so they must not be on the stack even for a moment.
     static PILE: ConstStaticCell<Pile> = ConstStaticCell::new(Pile::new());
+    static CONTAINERS: ConstStaticCell<Containers> = ConstStaticCell::new(Containers::new());
     static BUFFER: ConstStaticCell<[u8; SEND_BUFFER]> = ConstStaticCell::new([0; _]);
     static SHARED: StaticCell<SharedMutex> = StaticCell::new();
     let shared = SHARED.init(Mutex::new(Shared {
-        game: Game::new(SEED, edits, PILE.take()),
+        game: Game::new(SEED, edits, PILE.take(), CONTAINERS.take()),
         buffer: BUFFER.take(),
     }));
     chunks::start(peripherals.CPU_CTRL, Terrain::new(SEED));
@@ -179,7 +181,8 @@ async fn receive(
     session: &mut Session,
     shared: &'static SharedMutex,
 ) -> Result<(), &'static str> {
-    let mut received = [0; 256];
+    // Small, because nothing else happens while the actions in it are handled: about 2 ms for each.
+    let mut received = [0; 64];
     let n = match socket.read(&mut received).await {
         Ok(0) => return Err("disconnected"),
         Ok(n) => n,
@@ -209,6 +212,9 @@ async fn run(
             if let Err(reason) = receive(socket, session, shared).await {
                 return reason;
             }
+            // The driver can only hold a few packets. What it has to drop comes again after 0.3
+            // seconds, so let the network stack take them out in between.
+            yield_now().await;
         }
         // With enough space for the largest result, writing it below never has to wait.
         if socket.may_send() && socket.send_capacity() - socket.send_queue() < SEND_BUFFER {

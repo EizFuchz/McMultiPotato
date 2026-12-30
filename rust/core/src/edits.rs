@@ -32,6 +32,9 @@ const POSITIONS: u32 = 24 * 4096;
 const STATES: u32 = u32::MAX / POSITIONS;
 const _: () = assert!(crate::generated::ids::BLOCK_STATES <= STATES);
 
+/// The most numbers that [`Edits::store_numbers`] can keep in one chunk.
+pub const MAX_NUMBERS: usize = 192;
+
 /// Free pages needed to move what is still in use out of a sector.
 const MOVES: u32 = PAGES_PER_SECTOR as u32;
 /// Pages of a chunk that are packed into fewer ones at a time.
@@ -195,6 +198,12 @@ pub fn position(x: i32, y: i32, z: i32) -> u32 {
     ((y - MIN_Y) as u32) << 8 | (z as u32 & 15) << 4 | x as u32 & 15
 }
 
+/// A change as it is stored.
+fn change(position: u32, state: u16) -> u32 {
+    debug_assert!(position < POSITIONS && u32::from(state) < STATES);
+    position * STATES + u32::from(state)
+}
+
 fn hash(chunk: Chunk) -> u32 {
     let h = (chunk.0 as u32).wrapping_mul(0x9E37_79B1) ^ (chunk.1 as u32).wrapping_mul(0x85EB_CA77);
     let h = (h ^ h >> 15).wrapping_mul(0xC2B2_AE3D);
@@ -354,13 +363,42 @@ impl<'a, F: Flash> Edits<'a, F> {
 
     /// The same for the number of a position in a chunk, see [`position`].
     pub fn set_at(&mut self, chunk: Chunk, position: u32, state: u16) -> Result<(), Failed> {
-        debug_assert!(position < POSITIONS && u32::from(state) < STATES);
-        let word = position * STATES + u32::from(state);
-        if let Some(newest) = self.newest(chunk)?
-            && let Some(place) = blank_place(&newest.words)
-        {
-            return self.put(newest.page, place, word);
+        self.put(chunk, &[change(position, state)])
+    }
+
+    /// Stores several changes, in one go as far as they fit on the same page.
+    fn put(&mut self, chunk: Chunk, mut words: &[u32]) -> Result<(), Failed> {
+        while !words.is_empty() {
+            let space = self.newest(chunk)?.and_then(|newest| {
+                let place = blank_place(&newest.words)?;
+                let blank = |word: &&u32| **word == BLANK;
+                let places = newest.words[HEADER_WORDS + place..].iter();
+                Some((newest.page, place, places.take_while(blank).count()))
+            });
+            let (page, place, space) = match space {
+                Some(space) => space,
+                None => (self.add_page(chunk)?, 0, PLACES),
+            };
+            let (now, later) = words.split_at(words.len().min(space));
+            let at = |word: usize| offset(page) + word as u32 * 4;
+            self.flash.write(at(HEADER_WORDS + place), now)?;
+            // Only now do the changes count.
+            let used = !(((1u64 << now.len()) - 1) << place);
+            let used = [used as u32, (used >> 32) as u32];
+            match place / 32 == (place + now.len() - 1) / 32 {
+                true => {
+                    let half = place / 32;
+                    self.flash.write(at(USED + half), &used[half..=half])?;
+                }
+                false => self.flash.write(at(USED), &used)?,
+            }
+            words = later;
         }
+        Ok(())
+    }
+
+    /// Starts a new page for a chunk.
+    fn add_page(&mut self, chunk: Chunk) -> Result<u16, Failed> {
         let page = self.allocate()?;
         self.steps = (self.steps + 32).min(1024);
         // Making space can move the chunk's pages, so look at them only now.
@@ -370,7 +408,66 @@ impl<'a, F: Flash> Edits<'a, F> {
         self.flash.write(offset(page), &header)?;
         self.insert(page, Walk::new(chunk).next, chunk);
         self.grown.get_or_insert((chunk, 0));
-        self.put(page, 0, word)
+        Ok(page)
+    }
+
+    /// Reads the numbers at the start of a chunk that is far outside the world and stores something
+    /// else than blocks. What was never stored is 0.
+    pub fn load_numbers(&mut self, chunk: Chunk, numbers: &mut [u16]) -> Result<(), Failed> {
+        let mut known = [0u32; MAX_NUMBERS / 32];
+        numbers.fill(0);
+        // The newest come first.
+        self.for_each(chunk, |i, number| {
+            let i = i as usize;
+            if let (Some(slot), Some(known)) = (numbers.get_mut(i), known.get_mut(i / 32))
+                && *known >> (i % 32) & 1 == 0
+            {
+                *known |= 1 << (i % 32);
+                *slot = number;
+            }
+        })
+    }
+
+    /// Stores numbers in such a chunk, from the one at `first` on. Costs nothing for those that are
+    /// known already.
+    pub fn store_numbers(
+        &mut self,
+        chunk: Chunk,
+        first: usize,
+        numbers: &[u16],
+    ) -> Result<(), Failed> {
+        let mut old = [0; MAX_NUMBERS];
+        self.load_numbers(chunk, &mut old)?;
+        let mut words = [0; 32];
+        let mut count = 0;
+        for ((i, &number), &old) in numbers.iter().enumerate().zip(&old[first..]) {
+            if number == old {
+                continue;
+            }
+            words[count] = change((first + i) as u32, number);
+            count += 1;
+            if count == words.len() {
+                self.put(chunk, &words)?;
+                count = 0;
+            }
+        }
+        self.put(chunk, &words[..count])
+    }
+
+    /// Forgets everything about such a chunk.
+    pub fn forget(&mut self, chunk: Chunk) -> Result<(), Failed> {
+        loop {
+            // The oldest first, so that nothing outdated comes back if the power goes out.
+            let mut walk = Walk::new(chunk);
+            let mut oldest = None;
+            while let Some(found) = self.next(&mut walk)? {
+                oldest = Some((found.page, found.link));
+            }
+            match oldest {
+                Some((page, link)) => self.discard(page, link)?,
+                None => return Ok(()),
+            }
+        }
     }
 
     /// Makes some space for later changes if there is little left, and otherwise packs chunks that
@@ -396,13 +493,6 @@ impl<'a, F: Flash> Edits<'a, F> {
     fn has_little_waste(&self) -> bool {
         let unused = u32::from(self.pages) - self.index.live.count;
         unused < u32::from(self.pages) / 12
-    }
-
-    fn put(&mut self, page: u16, place: usize, word: u32) -> Result<(), Failed> {
-        let at = |word: usize| offset(page) + word as u32 * 4;
-        self.flash.write(at(HEADER_WORDS + place), &[word])?;
-        let used = !(1 << (place % 32));
-        self.flash.write(at(USED + place / 32), &[used])
     }
 
     fn read(&mut self, page: u16) -> Result<Page, Failed> {

@@ -13,7 +13,30 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
 - **Milestone 6: survival mode has started** (2026-12-30). The first part works with a real 26.3 client and with simulated players on the board, see below.
-- **Next:** furnaces and chests, then farming. Milestone 7 is deferred and may never be built.
+- **Next:** farming, then flowing water and lava if the board copes. Milestone 7 is deferred and may never be built.
+
+### Milestone 6: chests, barrels and furnaces
+
+Tested with simulated players on the PC and on the board, not yet with a real client.
+
+- **Chests, double chests, barrels and ender chests** keep what is in them. Several players can use the same one at once. Lids move and make their sounds, and whatever is inside falls out when the block is broken.
+- **Furnaces, blast furnaces and smokers** know all 163 recipes, all fuels, and the original times. They go on where they were after a restart or a power cut, but lose what happened in the last 48 seconds at most, never items.
+- At most 24 furnaces can burn or be open at once, and they stand still while nobody is within 10 chunks. Experience from smelting is missing, like all experience. Shulker boxes, hoppers, dispensers and brewing stands don't open yet.
+
+| Check | Result |
+|---|---|
+| Random clicks in the windows of chests and furnaces, compared with the original game's code | over 1.09 million, none different |
+| 800 furnaces with random contents for 3,000 steps each, compared in the same way | none different |
+| Four players who share a double chest and use furnaces, on the board | 1,187 to 1,679 clicks per run, nothing lost or doubled |
+| Time until a chest opens, on the board | 16 ms in the middle, 99% within 63 ms |
+| Power cut while a furnace burns | went on 20 seconds further back and finished; the barrel next to it was unchanged |
+| A world from v0.4.2 | works in both directions |
+| Stack of the first core, and heap | 6 of 20 KB and 29 of 100 KB never used |
+
+- **Contents are stored like building changes** (`rust/core/src/containers.rs`). The storage only knows chunks, positions and numbers, so everything that isn't a block goes into chunks far outside the world: players, ender chests, and one chunk for each container. This needs no second storage and is just as safe when the power goes out. Only open containers and burning furnaces need RAM.
+- **A player and the chest they have open are stored right after each other**, when it closes and about every 32 seconds. That leaves a power cut only a few milliseconds in which it could double or lose something. A full chest took 30 ms to store when each stack was written alone. Now all changes on a page are written at once, and the longest action takes 11 ms.
+- **The server handles what players do in smaller pieces.** Up to 25 ms could pass in one go, and the Wi-Fi driver only holds 12 received packets. When 30 arrived at the same moment, some were lost and came again 0.3 seconds later. Now it is at most 11 ms. Simulated players who send that many at once still lose some. A real client spreads them out.
+- **The heap for Wi-Fi shrank from 108 to 100 KB** to make space for this. That is the calculated worst case from milestone 1; the highest use so far was 73 KB. The firmware takes 990 of the 1,280 KB it can have.
 
 ### Milestone 6: survival mode, first part
 
@@ -28,7 +51,7 @@ Every player has a game mode of their own. New players and existing worlds start
 - **Placing uses things up.** Buckets can be filled and emptied, and right-clicking puts armour on. Armour does not protect from anything yet.
 - **`/kill`** helps whoever is stuck.
 
-What is missing: containers other than the crafting table, farming, mobs, fighting, experience, enchantments, and water and lava that flow. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
+What is missing: farming, mobs, fighting, experience, enchantments, and water and lava that flow. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
 
 | Check | Result |
 |---|---|
@@ -198,9 +221,13 @@ Measured with two simulated players on the second board.
 
 An unmodified Minecraft Java client joins a server running entirely on the ESP32, and several players walk around and build in a persistent, generated world at 20 ticks per second.
 
-This stays the goal for the current board. An ESP32-S31 (16 MB of extra RAM on Espressif's board) may be added later, possibly to attempt full parity there. An SDIO SD card hat for it is ordered, for storage and backups. That is one more reason to keep `core` free of hardware code.
+**Where it goes from here** (decided on 2026-12-30): towards a feature-complete server that plays like the original, on an ESP32-S31 with 16 MB of extra RAM and an SD card for storage and backups. The current board stays the small version, with as much of it as fits. For the code this means:
 
-**Not goals on this board:** vanilla parity, redstone, the Nether or End, online-mode authentication, exposure to the internet.
+- Features follow the original's rules, instead of simple substitutes that would have to be replaced later.
+- Limits such as the number of open chests or falling blocks are constants, which a bigger board can raise.
+- `core` stays free of hardware code.
+
+**Not goals on the current board:** complete parity, redstone, the Nether or End, online-mode authentication, exposure to the internet.
 
 ## Hardware
 
@@ -326,8 +353,10 @@ These used desktop zlib. A streaming ESP32 encoder will compress less well, so t
 | 3 | 0.2 | Generated terrain and chunk streaming | Walking around works, with baseline numbers recorded |
 | 4 | 0.3 | Break and place, flash storage, multiplayer, chat | Two players build together and edits survive a power cut |
 | 5 | 0.4 | Optimisation passes | Targets below are met |
-| 6 | | Optional: survival, mobs, 26.4.1 | |
+| 6 | 0.5 | Survival mode: mining, crafting, health, chests, furnaces, farming | A player can live from what the world gives |
 | 7 | | Deferred, may never be built: several boards share one world, for more players and more edits | |
+| 8 | | ESP32-S31: the same server with more RAM and an SD card | To be planned when the board is here |
+| Later | | Towards full parity: mobs and fighting, experience, enchanting, brewing, redstone, other dimensions, 26.4.1 | |
 
 Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble later.
 

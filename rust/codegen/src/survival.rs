@@ -124,9 +124,10 @@ impl<'a> Survival<'a> {
                 None => 0,
             };
             let kind = format!(
-                "Item {{ most: {}, durability: {}, slot: {slot}, tool: {tool}, leftover: {leftover}, food: {food} }}",
+                "Item {{ most: {}, durability: {}, slot: {slot}, tool: {tool}, leftover: {leftover}, fuel: {}, food: {food} }}",
                 get("max_stack_size").as_u64().unwrap_or(64),
                 get("max_damage").as_u64().unwrap_or(0),
+                self.burn_time(get("cooking_fuel"))?,
             );
             let index = kinds.iter().position(|k| *k == kind).unwrap_or_else(|| {
                 kinds.push(kind);
@@ -254,6 +255,31 @@ impl<'a> Survival<'a> {
             }
         }
         Ok(rows)
+    }
+
+    /// For how many ticks an item keeps a furnace burning.
+    fn burn_time(&self, fuel: &Value) -> Result<u64> {
+        let Some(time) = fuel["burn_time"].as_str() else {
+            return Ok(0);
+        };
+        if fuel["speed_multiplier"] != "minecraft:cooking/speed_default" {
+            return Err("a fuel with an unusual speed".into());
+        }
+        let folder = self.data.join("context_int_provider");
+        let time = read(&folder.join(format!("{}.json", short(time))))?;
+        // Blast furnaces and smokers halve it, and are twice as fast.
+        if time["right"]["on_true"] != "minecraft:cooking/fast_burn_time_reduction_factor" {
+            return Err("a fuel with an unusual time".into());
+        }
+        Ok(time["left"].as_u64().ok_or("no time")?)
+    }
+
+    /// Whether a block is whole and lets nothing through, so that a chest below stays closed.
+    pub fn is_opaque(&self, block: &str) -> bool {
+        let conductors = list(&self.facts["conductors"]);
+        conductors
+            .iter()
+            .any(|name| *name == format!("minecraft:{block}"))
     }
 
     /// How high the things are that stand on a block, or 0 if they fall through it.
@@ -399,6 +425,7 @@ impl<'a> Survival<'a> {
         };
         let mut shaped: BTreeMap<(usize, usize), Vec<Vec<u16>>> = BTreeMap::new();
         let mut shapeless: BTreeMap<usize, Vec<Vec<u16>>> = BTreeMap::new();
+        let mut cooked: BTreeMap<usize, (usize, u8)> = BTreeMap::new();
         let mut left_out = BTreeMap::new();
         for name in json_files(&folder)? {
             let recipe: Value = read(&folder.join(format!("{name}.json")))?;
@@ -457,6 +484,24 @@ impl<'a> Survival<'a> {
                     code.push(ingredient(&recipe["material"])?);
                     shapeless.entry(2).or_default().push(code);
                 }
+                "smelting" | "blasting" | "smoking" => {
+                    if recipe["cookingtime"] != 200 || start()?[1] != 1 || has_components {
+                        return Err(format!("{name} is unusual").into());
+                    }
+                    let way = match kind {
+                        "smelting" => 1,
+                        "blasting" => 2,
+                        _ => 4,
+                    };
+                    let result = start()?[0].into();
+                    for item in self.entries("item", &recipe["ingredient"])? {
+                        let entry = cooked.entry(item).or_insert((result, 0));
+                        if entry.0 != result || entry.1 & way != 0 {
+                            return Err(format!("{name} contradicts another recipe").into());
+                        }
+                        entry.1 |= way;
+                    }
+                }
                 _ => *left_out.entry(kind.to_owned()).or_insert(0) += 1,
             }
         }
@@ -500,6 +545,22 @@ impl<'a> Survival<'a> {
              pub static SHAPELESS: [&[u16]; 10] = [\n";
         for count in 0..10 {
             writeln!(code, "    {},", table(shapeless.get(&count)))?;
+        }
+        write!(
+            code,
+            "];\n\n\
+             /// What comes out of a furnace: the item that goes in, the result, and where it works. That\n\
+             /// is 1 for furnaces, 2 for blast furnaces and 4 for smokers. Sorted by the first item.\n\
+             #[rustfmt::skip]\n\
+             pub static COOKED: [(u16, u16, u8); {}] = [\n",
+            cooked.len()
+        )?;
+        let cooked: Vec<_> = cooked
+            .iter()
+            .map(|(item, (result, ways))| format!("({item}, {result}, {ways}),"))
+            .collect();
+        for line in cooked.chunks(8) {
+            writeln!(code, "    {}", line.join(" "))?;
         }
         code += "];\n";
         let count = shaped.values().chain(shapeless.values()).map(Vec::len);

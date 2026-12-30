@@ -64,6 +64,19 @@ pub trait Put {
         self.u16(len.0 as u16);
         chars().for_each(|c| java_char(self, c));
     }
+    /// Writes a text component that the client translates. `key` is what its language files use.
+    fn translated(&mut self, key: &str) {
+        const NBT_COMPOUND: u8 = 10;
+        const NBT_STRING: u8 = 8;
+        const NBT_END: u8 = 0;
+        self.u8(NBT_COMPOUND);
+        self.u8(NBT_STRING);
+        for text in ["translate", key] {
+            self.u16(text.len() as u16);
+            self.put(text.as_bytes());
+        }
+        self.u8(NBT_END);
+    }
 }
 
 /// Writes a character in Java's own variant of UTF-8, which has no codes of 4 bytes.

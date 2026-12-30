@@ -5,8 +5,12 @@
 
 use crate::{
     bytes::{Put, Writer},
+    containers::{FUEL, INPUT, Kind, OUTPUT},
     crafting::{Grid, craft},
-    generated::{blocks::ITEMS, ids::registry::COMPONENT_DAMAGE},
+    generated::{
+        blocks::ITEMS,
+        ids::{item::BUCKET, registry::COMPONENT_DAMAGE},
+    },
     items::Item,
 };
 
@@ -21,7 +25,11 @@ pub const OTHER_HAND: usize = 45;
 const GRID: usize = SLOTS;
 /// What the mouse holds.
 pub const CURSOR: usize = GRID + 9;
-const PLACES: usize = CURSOR + 1;
+/// What is in the chest or furnace that is open, as far as the client knows.
+const SHELF: usize = CURSOR + 1;
+/// Enough for a double chest.
+pub const SHELF_SLOTS: usize = 54;
+const PLACES: usize = SHELF + SHELF_SLOTS;
 
 /// Some items of one kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,11 +67,11 @@ impl Stack {
     }
 
     /// Whether both are the same kind and used equally.
-    fn is_like(self, other: Self) -> bool {
+    pub fn is_like(self, other: Self) -> bool {
         (self.item, self.damage) == (other.item, other.damage)
     }
 
-    fn most(self) -> u8 {
+    pub fn most(self) -> u8 {
         Item::of(self.item).most
     }
 
@@ -89,44 +97,77 @@ pub enum Window {
     #[default]
     Own,
     CraftingTable,
+    /// Chests and barrels, with 9 slots in each row.
+    Chest {
+        rows: u8,
+    },
+    Furnace(Kind),
 }
 
 impl Window {
+    /// The slots of the block that is open, or of the grid with its result.
+    fn own_slots(self) -> usize {
+        match self {
+            Self::Own => 5,
+            Self::CraftingTable => 10,
+            Self::Chest { rows } => 9 * usize::from(rows),
+            Self::Furnace(_) => 3,
+        }
+    }
+
     pub fn slots(self) -> usize {
-        SLOTS
+        match self {
+            Self::Own => SLOTS,
+            _ => self.own_slots() + OTHER_HAND - MAIN,
+        }
     }
 
     /// The place that belongs to one of the window's slots.
     pub fn place(self, slot: usize) -> Option<usize> {
-        match (self, slot) {
-            (_, SLOTS..) => None,
-            (_, 0) => Some(RESULT),
-            (Self::Own, 1..=2) => Some(GRID + slot - 1),
-            (Self::Own, 3..=4) => Some(GRID + slot),
-            (Self::Own, _) => Some(slot),
-            (Self::CraftingTable, 1..=9) => Some(GRID + slot - 1),
-            (Self::CraftingTable, _) => Some(slot - 1),
+        let own = self.own_slots();
+        if slot >= self.slots() {
+            return None;
         }
+        Some(match self {
+            Self::Chest { .. } | Self::Furnace(_) if slot < own => SHELF + slot,
+            Self::Own | Self::CraftingTable if slot == 0 => RESULT,
+            Self::Own if slot <= 2 => GRID + slot - 1,
+            Self::Own if slot < own => GRID + slot,
+            Self::Own => slot,
+            Self::CraftingTable if slot < own => GRID + slot - 1,
+            _ => slot - own + MAIN,
+        })
     }
 
     /// The window's slot that shows a place.
     pub fn slot(self, place: usize) -> Option<usize> {
-        (0..self.slots()).find(|&slot| self.place(slot) == Some(place))
+        let own = self.own_slots();
+        let is_shelf = matches!(self, Self::Chest { .. } | Self::Furnace(_));
+        match place {
+            RESULT => (!is_shelf).then_some(0),
+            1..SLOTS if self == Self::Own => Some(place),
+            MAIN..OTHER_HAND => Some(place - MAIN + own),
+            1..SLOTS => None,
+            SHELF.. => (is_shelf && place - SHELF < own).then_some(place - SHELF),
+            _ => (0..own).find(|&slot| self.place(slot) == Some(place)),
+        }
     }
 
     fn grid(self) -> core::ops::Range<usize> {
         match self {
-            Self::Own => 1..5,
-            Self::CraftingTable => 1..10,
+            Self::Own | Self::CraftingTable => 1..self.own_slots(),
+            _ => 0..0,
         }
     }
 
     /// The slots of the main part and the hotbar, and where the hotbar begins.
     fn storage(self) -> (core::ops::Range<usize>, usize) {
-        match self {
-            Self::Own => (MAIN..OTHER_HAND, HOTBAR),
-            Self::CraftingTable => (MAIN + 1..OTHER_HAND + 1, HOTBAR + 1),
-        }
+        let start = match self {
+            Self::Own => MAIN,
+            _ => self.own_slots(),
+        };
+        let hotbar = start + HOTBAR - MAIN;
+        (start..hotbar + 9, hotbar)
     }
 }
 
@@ -191,11 +232,11 @@ struct Drag {
     /// 0 for equal parts, 1 for one in each slot, and 2 for full stacks in creative mode.
     kind: i32,
     /// The slots of the window, one bit each.
-    slots: u64,
+    slots: Places,
 }
 
 /// A set of places, one bit each.
-pub type Places = u64;
+pub type Places = u128;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inventory {
@@ -256,6 +297,16 @@ impl Inventory {
             self.stacks[place] = stack;
             self.news |= 1 << place;
         }
+    }
+
+    /// What is in a slot of the open chest or furnace.
+    pub fn shelf(&self, slot: usize) -> Stack {
+        self.stacks[SHELF + slot]
+    }
+
+    /// Notes what is in a slot of the open chest or furnace now.
+    pub fn set_shelf(&mut self, slot: usize, stack: Stack) {
+        self.put(SHELF + slot, stack);
     }
 
     /// Puts something into a slot, if it is one that players can use. For changes that the client
@@ -382,13 +433,14 @@ impl Inventory {
 
     /// Closes the window, and puts back what would be lost with it.
     pub fn close(&mut self, thrown: Thrown) {
-        for place in GRID..PLACES {
+        for place in GRID..=CURSOR {
             let mut stack = self.take(place, u8::MAX);
             if !self.add(&mut stack) {
                 thrown(stack);
             }
         }
         self.put(RESULT, Stack::default());
+        self.stacks[SHELF..].fill(Stack::default()); // the block keeps that
         self.drag = Drag::default();
         if self.window != Window::Own {
             // The client has forgotten these places along with the window.
@@ -460,12 +512,24 @@ impl Inventory {
         }
     }
 
+    /// The slot of the open furnace that a place stands for.
+    fn furnace_slot(&self, place: usize) -> Option<usize> {
+        match self.window {
+            Window::Furnace(_) => place.checked_sub(SHELF),
+            _ => None,
+        }
+    }
+
     /// Whether something may be put into a place.
     fn accepts(&self, place: usize, stack: Stack) -> bool {
         match place {
             RESULT => false,
             ARMOUR..MAIN => usize::from(Item::of(stack.item).slot) == place,
-            _ => true,
+            _ => match self.furnace_slot(place) {
+                Some(OUTPUT) => false,
+                Some(FUEL) => Item::of(stack.item).fuel > 0 || stack.item == BUCKET,
+                _ => true,
+            },
         }
     }
 
@@ -473,6 +537,7 @@ impl Inventory {
     fn limit(&self, place: usize, stack: Stack) -> u8 {
         match place {
             ARMOUR..MAIN => 1,
+            _ if stack.item == BUCKET && self.furnace_slot(place) == Some(FUEL) => 1,
             _ => stack.most(),
         }
     }
@@ -506,11 +571,14 @@ impl Inventory {
         *stack = stack.of(stack.count - moved);
     }
 
-    /// Takes something out of a slot. The result of crafting only comes as a whole, if that is not
-    /// more than `most`.
+    /// Takes something out of a slot. The result of crafting only comes as a whole. Everything else
+    /// that can't be put back at least has to fit into `most` as a whole.
     fn take_out(&mut self, place: usize, count: u8, most: u8, thrown: Thrown) -> Stack {
         let there = self.stacks[place];
         if place != RESULT {
+            if !self.accepts(place, there) && most < there.count {
+                return Stack::default();
+            }
             let count = count.min(most).min(there.count);
             self.change(place, there.of(there.count - count));
             return there.of(count);
@@ -619,7 +687,21 @@ impl Inventory {
         } else {
             storage.start..hotbar
         };
-        if place == RESULT {
+        let own = 0..self.window.own_slots();
+        if let Window::Chest { .. } = self.window {
+            let is_inside = own.contains(&slot);
+            self.spread(&mut stack, if is_inside { storage } else { own }, is_inside);
+        } else if let Window::Furnace(kind) = self.window {
+            if own.contains(&slot) {
+                self.spread(&mut stack, storage, slot == OUTPUT);
+            } else if kind.result(stack.item).is_some() {
+                self.spread(&mut stack, INPUT..INPUT + 1, false);
+            } else if Item::of(stack.item).fuel > 0 {
+                self.spread(&mut stack, FUEL..FUEL + 1, false);
+            } else {
+                self.spread(&mut stack, other_part, false);
+            }
+        } else if place == RESULT {
             self.spread(&mut stack, storage, true);
         } else if grid.contains(&slot) {
             self.spread(&mut stack, storage, false);

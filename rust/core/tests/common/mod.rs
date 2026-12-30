@@ -3,6 +3,7 @@
 #![allow(dead_code, reason = "each test program uses a different part")]
 
 pub mod client;
+pub mod site;
 
 use mc_core::bytes::Reader;
 

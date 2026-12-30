@@ -6,7 +6,7 @@
 
 use crate::{
     body::MAX_HEALTH,
-    edits::{Edits, Failed, Flash},
+    edits::{Edits, Failed, Flash, MAX_NUMBERS},
     game::{Mode, Name},
     inventory::{Inventory, SLOTS, Stack},
     items::Item,
@@ -37,6 +37,7 @@ const HEALTH: usize = SURVIVAL + 1;
 const FOOD: usize = HEALTH + 1;
 const SATURATION: usize = FOOD + 1;
 const ALL: usize = SATURATION + 1;
+const _: () = assert!(ALL <= MAX_NUMBERS);
 
 /// How a player is doing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,7 +59,7 @@ pub struct Place {
 }
 
 /// A different number for every name, as far as possible.
-fn hash(name: &Name) -> u32 {
+pub fn hash(name: &Name) -> u32 {
     let mix = |hash: u32, byte: &u8| (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193);
     name.as_str().as_bytes().iter().fold(0x811C_9DC5, mix)
 }
@@ -115,10 +116,10 @@ pub fn load<F: Flash>(
     name: &Name,
 ) -> (Option<Place>, Inventory, Option<Condition>) {
     let mut inventory = Inventory::default();
-    let Ok(numbers) = stored(edits, name) else {
+    let mut numbers = [0; ALL];
+    if (edits.load_numbers((CHUNK_X, hash(name) as i32), &mut numbers)).is_err() {
         return (None, inventory, None);
-    };
-    let numbers = numbers.map(Option::unwrap_or_default);
+    }
     for slot in 0..SLOTS {
         let mut stack = Stack::new(numbers[ITEMS + slot].into(), numbers[COUNTS + slot].into());
         let durability = Item::of(stack.item).durability;
@@ -170,23 +171,5 @@ pub fn save<F: Flash>(
     numbers[FOOD] = 1 + u16::from(condition.food);
     numbers[SATURATION] = 1 + (condition.saturation * 100.0) as u16;
     numbers[SELECTED] = inventory.selected().into();
-
-    let old = stored(edits, name)?;
-    for (i, (number, old)) in numbers.into_iter().zip(old).enumerate() {
-        if old.unwrap_or_default() != number {
-            edits.set_at((CHUNK_X, hash(name) as i32), i as u32, number)?;
-        }
-    }
-    Ok(())
-}
-
-fn stored<F: Flash>(edits: &mut Edits<F>, name: &Name) -> Result<[Option<u16>; ALL], Failed> {
-    let mut numbers = [None; ALL];
-    // The newest come first.
-    edits.for_each((CHUNK_X, hash(name) as i32), |i, number| {
-        if let Some(slot) = numbers.get_mut(i as usize) {
-            slot.get_or_insert(number);
-        }
-    })?;
-    Ok(numbers)
+    edits.store_numbers((CHUNK_X, hash(name) as i32), 0, &numbers)
 }
