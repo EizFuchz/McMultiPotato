@@ -15,7 +15,11 @@ use crate::{
     game::{Game, MAX_PLAYERS, Name, World, chat_message, unpack},
     generated::{
         CONFIGURATION,
-        ids::{COMPRESSION_THRESHOLD, PROTOCOL, VERSION, packet, registry},
+        ids::{
+            COMPRESSION_THRESHOLD, PROTOCOL, VERSION,
+            block::{GLOWSTONE, STONE},
+            packet, registry,
+        },
     },
     others::{Others, item, list_player},
     varint,
@@ -40,6 +44,10 @@ const MAX_BATCHES: u8 = 4;
 const KEEP_ALIVE_MS: u64 = 10_000;
 /// A client that is silent for this long is gone. It must exceed [`KEEP_ALIVE_MS`].
 const SILENCE_MS: u64 = 30_000;
+
+/// The client puts a new chunk's light aside, and applies it over the next frames. This is enough
+/// time for that, even at 12 frames per second.
+const LIGHT_MS: u64 = 2_000;
 
 /// Players can't go further from the middle of the world than this.
 const WORLD_LIMIT: f64 = 29_999_984.0;
@@ -384,7 +392,7 @@ impl Client {
                     }
                     play.send(now, game, out);
                     if out.is_empty()
-                        && let Some((x, z)) = play.chunks.send(&mut game.world, out)
+                        && let Some((x, z)) = play.chunks.send(now, &mut game.world, out)
                     {
                         return Output::Chunk(x, z);
                     }
@@ -481,6 +489,18 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
         p.bool(false); // online mode
         p.bool(false); // enforces secure chat
     });
+    if player.flying {
+        const INVULNERABLE: u8 = 1;
+        const FLYING: u8 = 2;
+        const CAN_FLY: u8 = 4;
+        const CREATIVE: u8 = 8;
+        out.packet(true, |p| {
+            p.varint(PLAYER_ABILITIES);
+            p.u8(INVULNERABLE | FLYING | CAN_FLY | CREATIVE);
+            p.f32(0.05); // normal speed of flying
+            p.f32(0.1); // and of walking
+        });
+    }
     list_player(out, player);
     out.packet(true, |p| {
         p.varint(SET_TIME);
@@ -498,8 +518,8 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
         for _ in 0..3 {
             p.f64(0.0); // velocity
         }
-        p.f32(0.0); // yaw
-        p.f32(0.0); // pitch
+        p.f32(player.yaw);
+        p.f32(player.pitch);
         p.i32(0); // all values are absolute
     });
     out.packet(true, |p| {
@@ -512,11 +532,13 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
 
 impl Play {
     fn new<F>(slot: usize, news: u32, game: &Game<F>) -> Self {
+        let player = game.players[slot].as_ref();
+        let [x, _, z] = player.map_or([0.0; 3], |player| player.at);
         Self {
             slot,
-            id: game.players[slot].as_ref().map_or(0, |player| player.id),
+            id: player.map_or(0, |player| player.id),
             placed: false,
-            chunks: Chunks::around(game.spawn.0 >> 4, game.spawn.2 >> 4),
+            chunks: Chunks::around(chunk_of(x), chunk_of(z)),
             last_keep_alive: None,
             news,
             others: Others::new(),
@@ -571,6 +593,7 @@ impl Play {
                     }
                 }
             }
+            PLAYER_ABILITIES => player.flying = packet.u8()? & 2 != 0,
             PLAYER_INPUT => player.sneaking = packet.u8()? & SNEAK_KEY != 0,
             CHUNK_BATCH_RECEIVED => {
                 self.chunks.unconfirmed = self.chunks.unconfirmed.saturating_sub(1);
@@ -726,8 +749,52 @@ struct Chunks {
     /// Batches that the client has not confirmed yet.
     unconfirmed: u8,
     max_unconfirmed: u8,
-    /// The chunk that was sent last, if players changed something there.
+    /// A chunk that was sent, if players changed something there.
     changed: Option<Changed>,
+    relight: Relight,
+}
+
+/// Chunks whose light the client has to work out again.
+///
+/// Changes only affect the light if the client has applied the light of their chunk before, and of
+/// those around it. Otherwise holes stay dark and torches don't shine.
+#[derive(Default)]
+struct Relight {
+    /// The client may still have to apply the light of some chunks there.
+    new: Square,
+    /// The client has received everything there, but gets a little time.
+    waiting: Square,
+    ready: Square,
+    next_round: u64,
+}
+
+impl Relight {
+    /// Notes that a chunk was sent. This matters for its neighbours too, because light crosses
+    /// borders. At the edge of the square, that has to wait until all the neighbours are there.
+    fn sent(&mut self, (x, z): (i32, i32)) {
+        for near_z in z - 1..=z + 1 {
+            for near_x in x - 1..=x + 1 {
+                if near_x.abs().max(near_z.abs()) < VIEW_DISTANCE {
+                    self.new.insert((near_x, near_z));
+                }
+            }
+        }
+    }
+
+    /// Call this only while the client has confirmed everything.
+    fn pass_time(&mut self, now: u64) {
+        if now >= self.next_round {
+            self.next_round = now + LIGHT_MS;
+            self.ready.add(&self.waiting);
+            self.waiting = core::mem::take(&mut self.new);
+        }
+    }
+
+    fn follow(&mut self, by: (i32, i32)) {
+        for square in [&mut self.new, &mut self.waiting, &mut self.ready] {
+            *square = square.moved(by);
+        }
+    }
 }
 
 /// What still has to be sent of the changes in a chunk.
@@ -736,6 +803,8 @@ struct Chunks {
 /// light itself, just as it does when someone builds.
 struct Changed {
     chunk: (i32, i32),
+    /// Whether this is only about the light.
+    relight: bool,
     /// One bit for each section with changes.
     sections: u32,
     /// The first layer to send of the lowest of these sections.
@@ -768,6 +837,29 @@ impl Square {
         let (word, bit) = Self::place(offset);
         self.0[word] |= bit;
     }
+
+    /// Returns whether it was in the set.
+    fn remove(&mut self, offset: (i32, i32)) -> bool {
+        let (word, bit) = Self::place(offset);
+        let was_there = self.0[word] & bit != 0;
+        self.0[word] &= !bit;
+        was_there
+    }
+
+    fn add(&mut self, other: &Self) {
+        self.0.iter_mut().zip(&other.0).for_each(|(a, b)| *a |= b);
+    }
+
+    /// The same chunks after the middle has moved. Leaves out those that are now outside.
+    fn moved(&self, (x, z): (i32, i32)) -> Self {
+        let mut moved = Self::default();
+        Self::all()
+            .filter(|&offset| self.contains(offset))
+            .map(|(old_x, old_z)| (old_x - x, old_z - z))
+            .filter(|(x, z)| x.abs().max(z.abs()) <= VIEW_DISTANCE)
+            .for_each(|offset| moved.insert(offset));
+        moved
+    }
 }
 
 impl Chunks {
@@ -780,6 +872,7 @@ impl Chunks {
             unconfirmed: 0,
             max_unconfirmed: 1,
             changed: None,
+            relight: Relight::default(),
         }
     }
 
@@ -795,33 +888,35 @@ impl Chunks {
             p.varint(x);
             p.varint(z);
         });
-        let mut sent = Square::default();
         if let Some((old_x, old_z)) = self.center {
             for (ox, oz) in Square::all().filter(|&offset| self.sent.contains(offset)) {
-                let (new_x, new_z) = (old_x + ox - x, old_z + oz - z);
-                if new_x.abs().max(new_z.abs()) <= VIEW_DISTANCE {
-                    sent.insert((new_x, new_z));
-                } else {
+                let (chunk_x, chunk_z) = (old_x + ox, old_z + oz);
+                if (chunk_x - x).abs().max((chunk_z - z).abs()) > VIEW_DISTANCE {
                     out.packet(true, |p| {
                         p.varint(FORGET_LEVEL_CHUNK);
-                        p.i32(old_z + oz); // yes, in this order
-                        p.i32(old_x + ox);
+                        p.i32(chunk_z); // yes, in this order
+                        p.i32(chunk_x);
                     });
                 }
             }
+            let by = (x - old_x, z - old_z);
+            self.sent = self.sent.moved(by);
+            self.relight.follow(by);
         }
-        self.sent = sent;
         self.center = Some(self.target);
     }
 
     /// Returns the next chunk to send, if there is one and the client is ready for it. Otherwise
     /// writes what has to come before or after chunks.
-    fn send<F: Flash>(&mut self, world: &mut World<F>, out: &mut Writer) -> Option<(i32, i32)> {
+    fn send<F: Flash>(
+        &mut self,
+        now: u64,
+        world: &mut World<F>,
+        out: &mut Writer,
+    ) -> Option<(i32, i32)> {
         use packet::play::clientbound::*;
-        if let Some(changed) = &mut self.changed {
-            if changed.send(world, out).is_err() || changed.sections == 0 {
-                self.changed = None;
-            }
+        if self.changed.is_some() {
+            self.send_changed(world, out);
             return None;
         }
         self.follow(out);
@@ -840,8 +935,9 @@ impl Chunks {
                 let (cx, cz) = self.target;
                 let chunk = (cx + x, cz + z);
                 // Later changes reach the client as news.
-                self.changed = Changed::find(world, chunk);
+                self.changed = Changed::find(world, chunk, false);
                 self.sent.insert((x, z));
+                self.relight.sent((x, z));
                 self.batch = Some(count + 1);
                 return Some(chunk);
             }
@@ -853,20 +949,38 @@ impl Chunks {
                 self.batch = None;
                 self.unconfirmed += 1;
             }
-            _ => {}
+            (None, None) => {
+                if self.unconfirmed == 0 {
+                    self.relight.pass_time(now);
+                }
+                let (cx, cz) = self.target;
+                let mut ready = Square::all().filter(|&offset| self.relight.ready.remove(offset));
+                self.changed =
+                    ready.find_map(|(x, z)| Changed::find(world, (cx + x, cz + z), true));
+                self.send_changed(world, out);
+            }
         }
         None
+    }
+
+    fn send_changed<F: Flash>(&mut self, world: &mut World<F>, out: &mut Writer) {
+        if let Some(changed) = &mut self.changed
+            && (changed.send(world, out).is_err() || changed.sections == 0)
+        {
+            self.changed = None;
+        }
     }
 }
 
 impl Changed {
-    fn find<F: Flash>(world: &mut World<F>, chunk: (i32, i32)) -> Option<Self> {
+    fn find<F: Flash>(world: &mut World<F>, chunk: (i32, i32), relight: bool) -> Option<Self> {
         let mut sections = 0;
         let found = world
             .edits
             .for_each(chunk, |position, _| sections |= 1 << (position / 4096));
         (found.is_ok() && sections != 0).then_some(Self {
             chunk,
+            relight,
             sections,
             layer: 0,
         })
@@ -874,8 +988,17 @@ impl Changed {
 
     /// Writes the changes in as many layers of a section as fit into one packet.
     fn send<F: Flash>(&mut self, world: &mut World<F>, out: &mut Writer) -> Result<(), Failed> {
-        /// Each one takes up to 4 bytes.
-        const MOST: usize = (SEND_BUFFER - 32) / 4;
+        // The client only works out the light for blocks that really change. So they turn into others
+        // first, two because some let just as much light through as one of these, or shine just as
+        // bright. Nobody sees that, because it is all in one packet.
+        let detour: &[u16] = if self.relight {
+            &[GLOWSTONE, STONE]
+        } else {
+            &[]
+        };
+        let steps = detour.len() + 1;
+        // Each one takes up to 4 bytes.
+        let most = (SEND_BUFFER - 32) / 4 / steps;
         let section = self.sections.trailing_zeros();
         let first = self.layer;
 
@@ -890,7 +1013,7 @@ impl Changed {
         })?;
         let mut end = first;
         let mut count = 0;
-        while end < 16 && count + counts[end] <= MOST {
+        while end < 16 && count + counts[end] <= most {
             count += counts[end];
             end += 1;
         }
@@ -904,11 +1027,13 @@ impl Changed {
                 let y = section as i32 + (crate::terrain::MIN_Y >> 4);
                 let (x, z) = self.chunk;
                 p.i64(bits(x, 22) << 42 | bits(z, 22) << 20 | bits(y, 20));
-                p.varint(count as i32);
+                p.varint((count * steps) as i32);
                 result = world.edits.for_each(self.chunk, |position, state| {
                     if positions.insert(position) && (first..end).contains(&layer(position)) {
                         let (x, z, y) = (position & 15, position >> 4 & 15, position >> 8 & 15);
-                        p.varint((u32::from(state) << 12 | x << 8 | z << 4 | y) as i32);
+                        for &state in detour.iter().chain([&state]) {
+                            p.varint((u32::from(state) << 12 | x << 8 | z << 4 | y) as i32);
+                        }
                     }
                 });
             });

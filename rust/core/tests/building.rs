@@ -638,3 +638,139 @@ fn players_appear_on_top_of_a_built_over_spawn_point() {
     let at = game.borrow().players[0].as_ref().unwrap().at;
     assert_eq!(at[1], f64::from(y + 6));
 }
+
+/// All the blocks in packets with several changes, in the order of the packets.
+fn changes_in(packets: &[Packet]) -> Vec<(At, u16)> {
+    let mut changes = Vec::new();
+    for (_, contents) in packets
+        .iter()
+        .filter(|p| p.0 == play::clientbound::SECTION_BLOCKS_UPDATE)
+    {
+        let mut p = Reader(contents);
+        let section = p.i64().unwrap();
+        let (x, z) = ((section >> 42) as i32, (section << 22 >> 42) as i32);
+        let y = (section << 44 >> 44) as i32;
+        for _ in 0..p.varint().unwrap() {
+            let block = p.varint().unwrap() as u32;
+            let part = |shift: u32| (block >> shift & 15) as i32;
+            let at = (x * 16 + part(8), y * 16 + part(0), z * 16 + part(4));
+            changes.push((at, (block >> 12) as u16));
+        }
+    }
+    changes
+}
+
+/// Changes that come right after their chunk don't affect the light yet.
+#[test]
+fn changes_come_again_for_the_light() {
+    const PLENTY: u64 = 4_000;
+    let game = start(&Ram::new());
+    let set = |(x, y, z), state| game.borrow_mut().world.edits.set(x, y, z, state).unwrap();
+    set((3, 100, 3), block::GLOWSTONE);
+    set((4, 100, 3), block::STONE);
+    let far = (-9 * 16, 100, 3);
+    set(far, block::TORCH);
+
+    let mut client = TestClient::on(&game, "Tester_1");
+    let (_, first) = client.join();
+    client.collect_chunks(first);
+    client.now += 1_000;
+    assert_eq!(changes_in(&client.read()), [], "too early");
+    client.now += 1_000;
+    // Every block turns into two others first, and ends as what it is.
+    let detour = |at, state| [block::GLOWSTONE, block::STONE, state].map(|state| (at, state));
+    let mut found = changes_in(&client.read());
+    found.sort_by_key(|&(at, _)| at);
+    let mut expected = detour((3, 100, 3), block::GLOWSTONE).to_vec();
+    expected.extend(detour((4, 100, 3), block::STONE));
+    assert_eq!(found, expected);
+    client.now += PLENTY;
+    assert_eq!(changes_in(&client.read()), [], "once is enough");
+
+    // A chunk at the edge has to wait until its neighbours are there.
+    client.move_to(-8.0, 8.0);
+    let packets = client.read();
+    assert_eq!(changes_in(&packets), [(far, block::TORCH)]);
+    client.collect_chunks(packets);
+    for _ in 0..3 {
+        client.now += PLENTY;
+        assert!(!changes_in(&client.read()).iter().any(|c| c.0 == far));
+    }
+    client.move_to(-24.0, 8.0);
+    let packets = client.read();
+    client.collect_chunks(packets);
+    let mut found = Vec::new();
+    for _ in 0..3 {
+        client.now += PLENTY;
+        found.extend(changes_in(&client.read()));
+    }
+    found.retain(|c| c.0 == far);
+    assert_eq!(found, detour(far, block::TORCH));
+}
+
+/// Joins, and returns where the server puts the player: coordinates, direction, and flying.
+fn join_place(game: &SharedGame, name: &str) -> (TestClient, [f64; 3], [f32; 2], bool) {
+    use play::clientbound::{PLAYER_ABILITIES, PLAYER_POSITION, SET_CHUNK_CACHE_CENTER};
+    let mut client = TestClient::on(game, name);
+    let (_, packets) = client.join();
+    let find = |id| packets.iter().find(|p| p.0 == id).map(|p| Reader(&p.1));
+    let mut p = find(PLAYER_POSITION).unwrap();
+    p.varint().unwrap();
+    let mut coordinates = || [(); 3].map(|()| p.f64().unwrap());
+    let (at, _speed) = (coordinates(), coordinates());
+    let look = [p.f32().unwrap(), p.f32().unwrap()];
+    let flying = find(PLAYER_ABILITIES).map(|mut p| p.u8().unwrap());
+    assert!(matches!(flying, None | Some(15)));
+    let mut center = find(SET_CHUNK_CACHE_CENTER).unwrap();
+    let chunk = |c: f64| Some(c.div_euclid(16.0) as i32);
+    assert_eq!(
+        [center.varint(), center.varint()],
+        [chunk(at[0]), chunk(at[2])]
+    );
+    client.collect_chunks(packets);
+    (client, at, look, flying.is_some())
+}
+
+#[test]
+fn players_continue_where_they_were() {
+    const FLY: i32 = play::serverbound::PLAYER_ABILITIES;
+    let flash = Ram::new();
+    let game = start(&flash);
+    let (mut client, spawn, look, flying) = join_place(&game, "Tester_1");
+    assert_eq!((look, flying), ([0.0; 2], false));
+    // Exactly at a wall, far away. The direction is only roughly the same.
+    let place = [-123_456.300_000_011_92, 71.9375, 0.1 + 0.2];
+    client.stand(place, -765.0, 30.0);
+    client.write(FLY, |p| p.u8(2));
+    client.session.leave(&mut game.borrow_mut());
+
+    let check = |game, expected, expected_flying| {
+        let (client, at, [yaw, pitch], flying) = join_place(game, "Tester_1");
+        assert_eq!((at, flying), (expected, expected_flying));
+        assert!((yaw - 315.0).abs() < 1.5 && (pitch - 30.0).abs() < 1.5);
+        client
+    };
+    let mut client = check(&game, place, true);
+    assert_eq!(join_place(&game, "Tester_2").1, spawn, "someone else");
+
+    // An old connection is still there when the same person comes back.
+    let next = [f64::from(1 << 24) + 0.7, 319.0, -1.0e-9];
+    client.stand(next, -765.0, 30.0);
+    client.write(FLY, |p| p.u8(0));
+    let mut client = check(&game, next, false);
+
+    // The power goes out, so nobody leaves. The place from a moment ago is still known.
+    let last = [0.5, 100.0, 0.5];
+    client.stand(last, -765.0, 30.0);
+    (0..64).for_each(|_| game.borrow_mut().tidy_up().unwrap());
+    let game = start(&flash);
+    let mut client = check(&game, last, false);
+
+    client.stand([0.5, -90.0, 0.5], 0.0, 0.0);
+    client.session.leave(&mut game.borrow_mut());
+    assert_eq!(
+        join_place(&game, "Tester_1").1,
+        spawn,
+        "fell out of the world"
+    );
+}

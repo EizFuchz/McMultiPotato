@@ -55,7 +55,7 @@ fn main() -> io::Result<()> {
     thread::spawn(|| {
         loop {
             thread::sleep(Duration::from_millis(500));
-            if server.game().world.edits.tidy_up().is_err() {
+            if server.game().tidy_up().is_err() {
                 println!("The world storage failed");
             }
         }

@@ -22,6 +22,7 @@ pub mod names;
 mod noise;
 mod ores;
 mod others;
+pub mod places;
 pub mod session;
 pub mod terrain;
 pub mod varint;

@@ -2,7 +2,7 @@
 
 A Minecraft Java Edition server written in Rust that runs entirely on an ESP32: 520 KB of RAM, no external memory. It is a challenge in performance optimisation: multiplayer on a potato.
 
-An unmodified Minecraft **26.3** client can join, explore an endless generated world with forests, deserts, mountains and seas, and build in it together with up to three other players. What you build survives restarts and power cuts. [PLAN.md](PLAN.md) has the status, measurements, design and next steps.
+An unmodified Minecraft **26.3** client can join, explore an endless generated world with forests, deserts, mountains and seas, and build in it together with up to three other players. What you build survives restarts and power cuts, and players continue where they left. [PLAN.md](PLAN.md) has the status, measurements, design and next steps.
 
 ## Run it on a PC
 

@@ -10,12 +10,20 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 3: done** (2026-12-30). A real 26.3 client walked around the generated world on the PC version and on the board.
 - **Milestone 4: done** (2026-12-30). A real 26.3 client built on the board together with a simulated second player, and everything was still there after the board was unplugged. Two people at once have not been tested yet.
 - **Milestone 5: released as v0.4.0** (2026-12-30). All speed targets are met. The 24-hour test with four simulated players started on the same day and was still running at the release.
-- **Next:** the known problems below, then milestone 6 or 7.
+- **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
+- **Next:** the known problem below, then milestone 6 or 7.
 
-### Known problems
+### Fixes in v0.4.1
 
-- **Players always start at the spawn point.** Their position is not kept when they leave.
-- **Holes that were dug stay dark after rejoining.** Daylight only reaches them once a block next to them changes. Torches light them correctly. The likely reason is that chunks are sent with the light of the untouched world, and stored changes follow as block changes.
+Tested with simulated players on the PC and on the board, and with a real 26.3 client on the board.
+
+- **Players continue where they were**, looking the same way and still flying if they were. The position is stored exactly, in the same power-cut-safe storage as the building changes (`rust/core/src/places.rs`), when they leave and about every 32 seconds. Existing worlds stay valid.
+- **Light is correct after rejoining.** Holes stayed dark, stored torches gave no light and roofs cast no shadow. The client puts a new chunk's light aside and applies it over the next frames, which overwrote the light of changes that had arrived right after their chunk. The server now sends the changes again 2 to 4 seconds later, each as glowstone, then stone, then the real block within one packet, so that the client works out the light again. Chunks at the edge of the view wait until their neighbours are there.
+- The light was checked by playing recordings of the server through the game's own light engine: 135 of 2,170 places near a small building were wrong before, and none are now.
+
+### Known problem
+
+- **The hotbar is empty after rejoining.** Items are not stored yet.
 
 First measurement on the board: 741 ns to encode, decode and check one VarInt (100,000 rounds, mostly 5-byte values, flash at 40 MHz DIO).
 

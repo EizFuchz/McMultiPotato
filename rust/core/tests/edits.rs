@@ -5,7 +5,9 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use mc_core::{
     cache::{Cached, Memory},
     edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
+    game::Name,
     generated::ids::BLOCK_STATES,
+    places::{self, Place},
 };
 
 struct Random(u64);
@@ -336,4 +338,49 @@ fn power_cuts_lose_nothing() {
         cuts += 1;
     }
     println!("{cuts} power cuts, {lost} of the interrupted changes were lost");
+}
+
+/// A power cut while the place of a player is stored must not mix up two places.
+#[test]
+fn power_cuts_never_mix_places() {
+    let chip = new_chip(10, u32::MAX);
+    let mut random = Random(17);
+    let names = ["Anna", "Bert", "a_long_name_1234"].map(|name| Name::new(name).unwrap());
+    let mut known = [None; 3];
+    let (mut new, mut lost) = (0, 0);
+    for _ in 0..3_000 {
+        let mut index = Index::new();
+        let mut edits = Edits::open(chip.clone(), 10, 1, &mut index).unwrap();
+        let mut coordinate = || (f64::from(random.next(1 << 30)) - 5e8) / 17.0;
+        let place = Place {
+            at: [coordinate(), coordinate().abs(), coordinate()],
+            yaw: 0.0,
+            pitch: -90.0,
+            flying: random.next(2) == 0,
+        };
+        let who = random.next(3) as usize;
+        chip.0.borrow_mut().power = Some(1 + random.next(45));
+        let result = places::save(&mut edits, &names[who], &place);
+        chip.0.borrow_mut().power = None;
+        if result.is_ok() {
+            let steps = chip.0.borrow().steps;
+            places::save(&mut edits, &names[who], &place).unwrap();
+            assert_eq!(chip.0.borrow().steps, steps, "it was stored already");
+            known[who] = Some(place);
+        }
+        let mut index = Index::new();
+        let mut edits = Edits::open(chip.clone(), 10, 1, &mut index).unwrap();
+        for (i, name) in names.iter().enumerate() {
+            let found = places::load(&mut edits, name);
+            if i == who && result.is_err() {
+                assert!(found.is_none() || found == known[i] || found == Some(place));
+                known[i] = found;
+                new += u32::from(found == Some(place));
+                lost += u32::from(found.is_none());
+            } else {
+                assert_eq!(found, known[i]);
+            }
+        }
+    }
+    println!("{new} new places made it despite the power cut, {lost} were lost");
 }

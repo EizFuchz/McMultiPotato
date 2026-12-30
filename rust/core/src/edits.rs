@@ -41,7 +41,8 @@ const RESERVE: u32 = MOVES + BATCH as u32;
 /// Below this, every new page comes with a bit of work to make space, so that no change takes long.
 const FEW: u32 = 2 * RESERVE;
 
-type Chunk = (i32, i32);
+/// The coordinates of a chunk.
+pub type Chunk = (i32, i32);
 type Page = [u32; PAGE_WORDS];
 
 /// Flash memory. Offsets are in bytes, and always multiples of 4.
@@ -348,8 +349,13 @@ impl<'a, F: Flash> Edits<'a, F> {
 
     /// Stores a change. It survives a power cut from the moment this returns.
     pub fn set(&mut self, x: i32, y: i32, z: i32, state: u16) -> Result<(), Failed> {
-        let chunk = (x >> 4, z >> 4);
-        let word = position(x, y, z) * STATES + u32::from(state);
+        self.set_at((x >> 4, z >> 4), position(x, y, z), state)
+    }
+
+    /// The same for the number of a position in a chunk, see [`position`].
+    pub fn set_at(&mut self, chunk: Chunk, position: u32, state: u16) -> Result<(), Failed> {
+        debug_assert!(position < POSITIONS && u32::from(state) < STATES);
+        let word = position * STATES + u32::from(state);
         if let Some(newest) = self.newest(chunk)?
             && let Some(place) = blank_place(&newest.words)
         {

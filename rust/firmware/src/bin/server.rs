@@ -122,7 +122,7 @@ async fn tidy_up(shared: &'static SharedMutex) {
     loop {
         Timer::after_millis(500).await;
         // Errors are in the log already, and the next change reports them to the player.
-        let _ = shared.lock().await.game.world.edits.tidy_up();
+        let _ = shared.lock().await.game.tidy_up();
     }
 }
 

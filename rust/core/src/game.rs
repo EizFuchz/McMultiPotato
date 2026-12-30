@@ -8,6 +8,7 @@ use crate::{
         block::{AIR, DEEPSLATE, STONE},
         packet::play::clientbound,
     },
+    places::{self, Place},
     terrain::Terrain,
 };
 
@@ -42,11 +43,21 @@ pub struct Player {
     pub yaw: f32,
     pub pitch: f32,
     pub sneaking: bool,
+    pub flying: bool,
     /// The item in the main hand, or 0.
     pub held: i32,
 }
 
 impl Player {
+    fn place(&self) -> Place {
+        Place {
+            at: self.at,
+            yaw: self.yaw,
+            pitch: self.pitch,
+            flying: self.flying,
+        }
+    }
+
     /// Whether the player is close enough to a block to change it.
     fn reaches(&self, at: Pos) -> bool {
         let eyes = [self.at[0], self.at[1] + 1.62, self.at[2]];
@@ -78,7 +89,12 @@ pub struct Game<'a, F> {
     pub players: [Option<Player>; MAX_PLAYERS],
     pub news: News,
     next_id: i32,
+    /// How often [`Game::tidy_up`] was called.
+    rounds: usize,
 }
+
+/// Rounds of tidying up until the place of the next player is stored.
+const ROUNDS: usize = 16;
 
 impl<'a, F: Flash> Game<'a, F> {
     pub fn new(seed: u32, edits: Edits<'a, F>) -> Self {
@@ -89,6 +105,7 @@ impl<'a, F: Flash> Game<'a, F> {
             players: [const { None }; MAX_PLAYERS],
             news: News::new(),
             next_id: 1,
+            rounds: 0,
         }
     }
 
@@ -109,15 +126,24 @@ impl<'a, F: Flash> Game<'a, F> {
             }
             None => self.players.iter().position(Option::is_none)?,
         };
-        let (x, y, z) = self.free_spawn();
+        let place = places::load(&mut self.world.edits, name).unwrap_or_else(|| {
+            let (x, y, z) = self.free_spawn();
+            Place {
+                at: [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5],
+                yaw: 0.0,
+                pitch: 0.0,
+                flying: false,
+            }
+        });
         self.players[slot] = Some(Player {
             id: self.next_id,
             uuid,
             name: *name,
-            at: [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5],
-            yaw: 0.0,
-            pitch: 0.0,
+            at: place.at,
+            yaw: place.yaw,
+            pitch: place.pitch,
             sneaking: false,
+            flying: place.flying,
             held: 0,
         });
         self.next_id = self.next_id.wrapping_add(1).max(1);
@@ -135,8 +161,23 @@ impl<'a, F: Flash> Game<'a, F> {
         (x, y, z)
     }
 
+    /// Does small tasks that can wait. Call this every 500 ms.
+    pub fn tidy_up(&mut self) -> Result<(), Failed> {
+        self.world.edits.tidy_up()?;
+        // Players leave without a word when the power goes out, so they are stored now and then.
+        self.rounds += 1;
+        if self.rounds.is_multiple_of(ROUNDS)
+            && let Some(player) = &self.players[self.rounds / ROUNDS % MAX_PLAYERS]
+        {
+            places::save(&mut self.world.edits, &player.name, &player.place())?;
+        }
+        Ok(())
+    }
+
     pub fn leave(&mut self, slot: usize) {
         if let Some(player) = self.players[slot].take() {
+            // If that fails, the player starts at the spawn point again.
+            let _ = places::save(&mut self.world.edits, &player.name, &player.place());
             self.say(&[player.name.as_str(), " left the game"]);
         }
     }
