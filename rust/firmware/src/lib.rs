@@ -2,6 +2,7 @@
 
 #![no_std]
 
+pub mod names;
 pub mod status;
 pub mod storage;
 pub mod update;

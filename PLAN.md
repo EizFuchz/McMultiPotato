@@ -129,7 +129,7 @@ This stays the goal for the current board. An ESP32-S31 (16 MB of extra RAM on E
 | Chip | ESP32-D0WD-V3, two 240 MHz cores, single-precision FPU |
 | RAM | 520 KB total, of which 320 KB is data RAM shared with Wi-Fi. WROOM-32 modules have no PSRAM |
 | Flash | 4 MB |
-| Boards | Two identical ones, `10.42.42.34` (COM5 at the moment) and `10.42.42.36` (COM6), so that long tests don't block everything else |
+| Boards | Three identical ones, `10.42.42.34` (COM5 at the moment), `10.42.42.36` (COM6) and `10.42.42.37` (COM7), so that long tests don't block everything else |
 | Connection | Updates over Wi-Fi. Flashing over USB serial (CH340) needs BOOT held |
 
 RAM is the tightest limit, then network output. Raw CPU comes third.

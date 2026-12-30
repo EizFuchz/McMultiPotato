@@ -6,12 +6,14 @@
 use core::sync::atomic::Ordering::Relaxed;
 
 use embassy_executor::Spawner;
+use embassy_futures::join::join;
 use embassy_net::{Stack, StackResources, tcp::TcpSocket};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_backtrace as _;
 use esp_hal::{clock::CpuClock, timer::timg::TimerGroup};
 use firmware::{
+    names,
     status::{self, write_all},
     storage::{self, WorldFlash},
     update, wifi,
@@ -65,7 +67,7 @@ async fn main(spawner: Spawner) -> ! {
     esp_alloc::heap_allocator!(size: EXTRA_HEAP_BYTES);
     esp_rtos::start(TimerGroup::new(peripherals.TIMG0).timer0);
 
-    static RESOURCES: StaticCell<StackResources<{ MAX_PLAYERS + 3 }>> = StaticCell::new();
+    static RESOURCES: StaticCell<StackResources<{ MAX_PLAYERS + 4 }>> = StaticCell::new();
     let stack = wifi::start(
         spawner,
         peripherals.WIFI,
@@ -106,7 +108,7 @@ async fn main(spawner: Spawner) -> ! {
     if let Some(config) = stack.config_v4() {
         info!("Ready: {}", config.address.address());
     }
-    status::serve(stack).await
+    join(status::serve(stack), names::serve(stack)).await.0
 }
 
 /// Keeps space free in the world storage, in small steps.
