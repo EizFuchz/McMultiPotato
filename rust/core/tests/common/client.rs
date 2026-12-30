@@ -5,10 +5,11 @@ use std::{cell::RefCell, collections::BTreeMap, net::Ipv4Addr, rc::Rc};
 
 use mc_core::{
     bytes::{Put, Reader, Writer},
+    chunk::{self, Scratch},
     edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
     game::Game,
     generated::ids::{COMPRESSION_THRESHOLD, PROTOCOL, block, packet},
-    session::{Host, Output, Session, Workspace},
+    session::{Host, Output, SEND_BUFFER, Session},
 };
 
 const LOGIN_COMPRESSION: i32 = packet::login::clientbound::LOGIN_COMPRESSION;
@@ -68,7 +69,8 @@ pub fn start(flash: &Ram) -> SharedGame {
 pub struct TestClient {
     pub game: SharedGame,
     pub session: Session,
-    pub work: Box<Workspace>,
+    pub buffer: [u8; SEND_BUFFER],
+    scratch: Box<Scratch>,
     pub now: u64,
     compressed: bool,
     received: Vec<u8>,
@@ -93,7 +95,8 @@ impl TestClient {
         Self {
             game: game.clone(),
             session: Session::new(Host::Pc(Ipv4Addr::LOCALHOST.into())),
-            work: Box::new(Workspace::new()),
+            buffer: [0; _],
+            scratch: Box::new(Scratch::new()),
             now: 0,
             compressed: false,
             received: Vec::new(),
@@ -131,9 +134,14 @@ impl TestClient {
     pub fn read(&mut self) -> Vec<Packet> {
         let mut packets = Vec::new();
         while !self.closed {
-            let (session, work) = (&mut self.session, &mut self.work);
-            match session.send(self.now, &mut self.game.borrow_mut(), work) {
-                Output::Buffer(n) => self.received.extend(&work.out[..n]),
+            let (game, buffer) = (&mut *self.game.borrow_mut(), &mut self.buffer);
+            match self.session.send(self.now, game, buffer) {
+                Output::Buffer(n) => self.received.extend(&buffer[..n]),
+                Output::Chunk(x, z) => {
+                    let mut out = Writer::new(buffer);
+                    chunk::write(&mut out, &mut self.scratch, &game.world.terrain, x, z);
+                    self.received.extend(&*out.written());
+                }
                 Output::Static(bytes) => self.received.extend(bytes),
                 Output::Idle => break,
                 Output::Close => self.closed = true,

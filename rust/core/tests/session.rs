@@ -253,8 +253,8 @@ fn survives_garbage() {
                 break;
             }
             for _ in 0..3 {
-                let (session, work) = (&mut client.session, &mut client.work);
-                match session.send(0, &mut game.borrow_mut(), work) {
+                let (session, buffer) = (&mut client.session, &mut client.buffer);
+                match session.send(0, &mut game.borrow_mut(), buffer) {
                     Output::Idle | Output::Close => break,
                     _ => {}
                 }

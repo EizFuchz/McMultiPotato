@@ -15,9 +15,11 @@ use std::{
 };
 
 use mc_core::{
+    bytes::Writer,
+    chunk::{self, Scratch},
     edits::{Edits, Index},
     game::Game,
-    session::{Host, Output, Session, Workspace},
+    session::{Host, Output, SEND_BUFFER, Session},
 };
 use storage::FileFlash;
 
@@ -93,17 +95,25 @@ fn serve(
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(Duration::from_millis(50)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
-    let mut work = Box::new(Workspace::new());
+    let mut buffer = [0; SEND_BUFFER];
+    let mut scratch = Scratch::new();
+    let terrain = server.game().world.terrain;
     let mut received = [0; 1024];
     loop {
         let now = server.begin.elapsed().as_millis() as u64;
         let was_playing = session.is_playing();
-        let output = session.send(now, &mut server.game(), &mut work);
+        let output = session.send(now, &mut server.game(), &mut buffer);
         if session.is_playing() && !was_playing {
             println!("{} joined", session.name());
         }
         let bytes = match output {
-            Output::Buffer(n) => &work.out[..n],
+            Output::Buffer(n) => &buffer[..n],
+            Output::Chunk(x, z) => {
+                let mut out = Writer::new(&mut buffer);
+                chunk::write(&mut out, &mut scratch, &terrain, x, z);
+                let len = out.len();
+                &buffer[..len]
+            }
             Output::Static(bytes) => bytes,
             Output::Close => return Ok(()),
             Output::Idle => {

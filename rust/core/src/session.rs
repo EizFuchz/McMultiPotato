@@ -11,7 +11,6 @@ use core::{
 use crate::{
     blocks::{Direction, item_for},
     bytes::{Put, Reader, Text, Writer},
-    chunk,
     edits::{Failed, Flash},
     game::{Game, MAX_PLAYERS, Name, World, chat_message, unpack},
     generated::{
@@ -46,33 +45,14 @@ const NOON: i32 = 6000;
 /// How often others are seen to move.
 const LOOK_MS: u64 = 50;
 
-/// Memory for producing the bytes to send. All sessions can share one.
-pub struct Workspace {
-    /// [`Session::send`] leaves its result here.
-    pub out: [u8; SEND_BUFFER],
-    chunk: chunk::Scratch,
-}
-
-impl Workspace {
-    pub const fn new() -> Self {
-        Self {
-            out: [0; SEND_BUFFER],
-            chunk: chunk::Scratch::new(),
-        }
-    }
-}
-
-impl Default for Workspace {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// What the caller has to do next.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Output {
-    /// Send this many bytes from the start of [`Workspace::out`], then call again.
+    /// Send this many bytes from the start of the buffer, then call again.
     Buffer(usize),
+    /// Send the chunk with these coordinates, as [`crate::chunk::write`] makes it, then call again.
+    /// That takes a while, but does not need anything that players share.
+    Chunk(i32, i32),
     /// Send these bytes, then call again.
     Static(&'static [u8]),
     /// Nothing to send. Call again after receiving something, and every 50 ms.
@@ -140,14 +120,6 @@ impl Session {
         matches!(self.client.state, State::Play(_))
     }
 
-    /// Number of chunks sent so far.
-    pub fn chunks_sent(&self) -> u32 {
-        match &self.client.state {
-            State::Play(play) => play.chunks.total,
-            _ => 0,
-        }
-    }
-
     /// The player's name, or an empty string before the login.
     pub fn name(&self) -> &str {
         self.client.name.as_str()
@@ -160,10 +132,15 @@ impl Session {
             .receive(data, |frame| self.client.handle(frame, game))
     }
 
-    /// Produces the next bytes to send. `now` is in milliseconds since any fixed moment.
-    pub fn send<F: Flash>(&mut self, now: u64, game: &mut Game<F>, work: &mut Workspace) -> Output {
-        let mut out = Writer::new(&mut work.out);
-        let output = self.client.send(now, game, &mut work.chunk, &mut out);
+    /// Says what to send next. `now` is in milliseconds since any fixed moment.
+    pub fn send<F: Flash>(
+        &mut self,
+        now: u64,
+        game: &mut Game<F>,
+        buffer: &mut [u8; SEND_BUFFER],
+    ) -> Output {
+        let mut out = Writer::new(buffer);
+        let output = self.client.send(now, game, &mut out);
         if out.overflowed() {
             debug_assert!(false, "the send buffer is too small");
             return Output::Close;
@@ -370,13 +347,7 @@ impl Client {
         Some(())
     }
 
-    fn send<F: Flash>(
-        &mut self,
-        now: u64,
-        game: &mut Game<F>,
-        scratch: &mut chunk::Scratch,
-        out: &mut Writer,
-    ) -> Output {
+    fn send<F: Flash>(&mut self, now: u64, game: &mut Game<F>, out: &mut Writer) -> Output {
         if self.closing {
             return Output::Close;
         }
@@ -408,7 +379,12 @@ impl Client {
                     if !play.is_current(game) {
                         return Output::Close; // someone with the same name has joined
                     }
-                    play.send(now, game, scratch, out);
+                    play.send(now, game, out);
+                    if out.is_empty()
+                        && let Some((x, z)) = play.chunks.send(&mut game.world, out)
+                    {
+                        return Output::Chunk(x, z);
+                    }
                 }
             }
         }
@@ -674,13 +650,8 @@ impl Play {
         }
     }
 
-    fn send<F: Flash>(
-        &mut self,
-        now: u64,
-        game: &mut Game<F>,
-        scratch: &mut chunk::Scratch,
-        out: &mut Writer,
-    ) {
+    /// Writes everything except chunks.
+    fn send<F: Flash>(&mut self, now: u64, game: &mut Game<F>, out: &mut Writer) {
         use packet::play::clientbound::*;
         // The first one waits a full interval too. The client answers these right away, even in the
         // moment after joining when it can't send yet, and then it gives up the connection.
@@ -734,9 +705,6 @@ impl Play {
             };
             self.others.send(self.slot, &game.players, is_visible, out);
         }
-        if out.is_empty() {
-            self.chunks.send(&mut game.world, scratch, out);
-        }
     }
 }
 
@@ -751,8 +719,6 @@ struct Chunks {
     /// Chunks in the current batch. The client uses batches to measure its speed.
     batch: Option<u8>,
     awaiting_client: bool,
-    /// Chunks sent since the player joined.
-    total: u32,
     /// The chunk that was sent last, if players changed something there.
     changed: Option<Changed>,
 }
@@ -779,7 +745,6 @@ impl Chunks {
             sent: 0,
             batch: None,
             awaiting_client: false,
-            total: 0,
             changed: None,
         }
     }
@@ -823,39 +788,36 @@ impl Chunks {
         self.center = Some(self.target);
     }
 
-    /// Writes the next chunk, if there is one and the client is ready for it.
-    fn send<F: Flash>(
-        &mut self,
-        world: &mut World<F>,
-        scratch: &mut chunk::Scratch,
-        out: &mut Writer,
-    ) {
+    /// Returns the next chunk to send, if there is one and the client is ready for it. Otherwise
+    /// writes what has to come before or after chunks.
+    fn send<F: Flash>(&mut self, world: &mut World<F>, out: &mut Writer) -> Option<(i32, i32)> {
         use packet::play::clientbound::*;
         if let Some(changed) = &mut self.changed {
             if changed.send(world, out).is_err() || changed.sections == 0 {
                 self.changed = None;
             }
-            return;
+            return None;
         }
         self.follow(out);
         if !out.is_empty() || self.awaiting_client {
-            return;
+            return None;
         }
         let nearest = Self::window()
             .filter(|(_, bit)| self.sent & bit == 0)
             .min_by_key(|((x, z), _)| x * x + z * z);
         match (nearest, self.batch) {
-            (Some(((x, z), bit)), batch) if batch.is_none_or(|n| n < MAX_BATCH) => {
-                if batch.is_none() {
-                    out.packet(true, |p| p.varint(CHUNK_BATCH_START));
-                }
+            (Some(_), None) => {
+                out.packet(true, |p| p.varint(CHUNK_BATCH_START));
+                self.batch = Some(0);
+            }
+            (Some(((x, z), bit)), Some(count)) if count < MAX_BATCH => {
                 let (cx, cz) = self.target;
                 let chunk = (cx + x, cz + z);
-                chunk::write(out, scratch, &world.terrain, chunk.0, chunk.1);
+                // Later changes reach the client as news.
                 self.changed = Changed::find(world, chunk);
                 self.sent |= bit;
-                self.total += 1;
-                self.batch = Some(batch.unwrap_or(0) + 1);
+                self.batch = Some(count + 1);
+                return Some(chunk);
             }
             (_, Some(count)) => {
                 out.packet(true, |p| {
@@ -867,8 +829,10 @@ impl Chunks {
             }
             _ => {}
         }
+        None
     }
 }
+
 impl Changed {
     fn find<F: Flash>(world: &mut World<F>, chunk: (i32, i32)) -> Option<Self> {
         let mut sections = 0;

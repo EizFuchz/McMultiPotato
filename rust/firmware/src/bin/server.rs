@@ -13,7 +13,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_backtrace as _;
 use esp_hal::{clock::CpuClock, timer::timg::TimerGroup};
 use firmware::{
-    names,
+    chunks, names,
     status::{self, write_all},
     storage::{self, WorldFlash},
     update, wifi,
@@ -22,7 +22,8 @@ use log::info;
 use mc_core::{
     edits::{Edits, Index},
     game::{Game, MAX_PLAYERS},
-    session::{Host, Output, SEND_BUFFER, Session, Workspace},
+    session::{Host, Output, SEND_BUFFER, Session},
+    terrain::Terrain,
 };
 use static_cell::{ConstStaticCell, StaticCell};
 
@@ -45,7 +46,7 @@ struct Buffers {
 /// never holds up the others.
 struct Shared {
     game: Game<'static, WorldFlash>,
-    work: &'static mut Workspace,
+    buffer: [u8; SEND_BUFFER],
 }
 
 type SharedMutex = Mutex<NoopRawMutex, Shared>;
@@ -86,20 +87,21 @@ async fn main(spawner: Spawner) -> ! {
     let time = begin.elapsed().as_millis();
     info!("World opened in {time} ms, {used} of {size} pages used");
 
-    static WORKSPACE: ConstStaticCell<Workspace> = ConstStaticCell::new(Workspace::new());
     static SHARED: StaticCell<SharedMutex> = StaticCell::new();
     let shared = SHARED.init(Mutex::new(Shared {
         game: Game::new(SEED, edits),
-        work: WORKSPACE.take(),
+        buffer: [0; SEND_BUFFER],
     }));
+    chunks::start(peripherals.CPU_CTRL, Terrain::new(SEED));
 
     static BUFFERS: ConstStaticCell<[Buffers; MAX_PLAYERS]> =
         ConstStaticCell::new([const { Buffers::new() }; MAX_PLAYERS]);
-    for buffers in BUFFERS.take() {
-        spawner.spawn(serve_player(stack, buffers, shared).unwrap());
+    for (player, buffers) in BUFFERS.take().iter_mut().enumerate() {
+        spawner.spawn(serve_player(stack, player, buffers, shared).unwrap());
     }
 
     spawner.spawn(tidy_up(shared).unwrap());
+    spawner.spawn(measure_delays(shared).unwrap());
 
     static UPDATE: ConstStaticCell<update::Buffers> = ConstStaticCell::new(update::Buffers::new());
     spawner.spawn(update::serve(stack, peripherals.FLASH, UPDATE.take()).unwrap());
@@ -121,10 +123,24 @@ async fn tidy_up(shared: &'static SharedMutex) {
     }
 }
 
+/// Measures how late things happen that are due in every tick, for the statistics.
+#[embassy_executor::task]
+async fn measure_delays(shared: &'static SharedMutex) {
+    Timer::after_secs(3).await; // Wi-Fi blocks everything while it starts
+    let mut due = Instant::now();
+    loop {
+        due = (due + TICK).max(Instant::now());
+        Timer::at(due).await;
+        drop(shared.lock().await);
+        status::count_tick(due.elapsed());
+    }
+}
+
 /// Serves one connection at a time.
 #[embassy_executor::task(pool_size = MAX_PLAYERS)]
 async fn serve_player(
     stack: Stack<'static>,
+    player: usize,
     buffers: &'static mut Buffers,
     shared: &'static SharedMutex,
 ) {
@@ -136,7 +152,7 @@ async fn serve_player(
             && let Some(local) = socket.local_endpoint()
         {
             let mut session = Session::new(Host::Esp32(local.addr.into()));
-            let reason = run(&mut socket, &mut session, shared).await;
+            let reason = run(&mut socket, player, &mut session, shared).await;
             if session.is_playing() {
                 info!("{} left: {reason}", session.name());
             }
@@ -153,6 +169,7 @@ async fn serve_player(
 /// Runs a session until it ends, and returns why it did.
 async fn run(
     socket: &mut TcpSocket<'_>,
+    player: usize,
     session: &mut Session,
     shared: &'static SharedMutex,
 ) -> &'static str {
@@ -163,20 +180,18 @@ async fn run(
             Timer::after_millis(2).await;
         }
         let mut guard = shared.lock().await;
-        let Shared { game, work } = &mut *guard;
-        let (chunks, was_playing) = (session.chunks_sent(), session.is_playing());
-        let begin = Instant::now();
-        let output = session.send(begin.as_millis(), game, work);
-        if let Output::Buffer(n) = output
-            && session.chunks_sent() != chunks
-        {
-            status::count_chunk(begin.elapsed(), n);
-        }
+        let Shared { game, buffer } = &mut *guard;
+        let was_playing = session.is_playing();
+        let output = session.send(Instant::now().as_millis(), game, buffer);
         if session.is_playing() && !was_playing {
             info!("{} joined", session.name());
         }
         let written = match output {
-            Output::Buffer(n) => write_all(socket, &work.out[..n]).await,
+            Output::Buffer(n) => write_all(socket, &buffer[..n]).await,
+            Output::Chunk(x, z) => {
+                drop(guard);
+                chunks::send(player, (x, z), socket).await
+            }
             Output::Static(bytes) => {
                 drop(guard);
                 write_all(socket, bytes).await

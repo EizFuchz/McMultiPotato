@@ -20,6 +20,9 @@ static CHUNK_BYTES: AtomicU32 = AtomicU32::new(0);
 static CHUNK_MICROS: AtomicU32 = AtomicU32::new(0);
 static SLOWEST_CHUNK: AtomicU32 = AtomicU32::new(0);
 static SLOWEST_ACTION: AtomicU32 = AtomicU32::new(0);
+/// How many ticks were late by each number of milliseconds. The last one also counts longer delays.
+static LATE_TICKS: [AtomicU32; 100] = [const { AtomicU32::new(0) }; _];
+static LATEST_TICK: AtomicU32 = AtomicU32::new(0);
 /// How many pages of the world storage are in use.
 pub static WORLD_PAGES: AtomicU32 = AtomicU32::new(0);
 
@@ -37,6 +40,25 @@ pub fn count_action(time: Duration) {
     SLOWEST_ACTION.fetch_max(time.as_micros() as u32, Relaxed);
 }
 
+/// Notes how late something came that was due at a certain time.
+pub fn count_tick(delay: Duration) {
+    let slot = (delay.as_millis() as usize).min(LATE_TICKS.len() - 1);
+    LATE_TICKS[slot].fetch_add(1, Relaxed);
+    LATEST_TICK.fetch_max(delay.as_micros() as u32, Relaxed);
+}
+
+/// The delay in milliseconds, rounded up, that 99% of all ticks stayed below.
+fn usual_delay() -> usize {
+    let counts = LATE_TICKS.each_ref().map(|count| count.load(Relaxed));
+    let mut allowed = counts.iter().sum::<u32>() / 100;
+    let above = counts.iter().rev().take_while(|&&count| {
+        let fits = count <= allowed;
+        allowed = allowed.saturating_sub(count);
+        fits
+    });
+    counts.len() - above.count()
+}
+
 pub async fn serve(stack: Stack<'static>) -> ! {
     let mut rx = [0; 64];
     let mut tx = [0; 300];
@@ -45,10 +67,10 @@ pub async fn serve(stack: Stack<'static>) -> ! {
         socket.set_timeout(Some(Duration::from_secs(5)));
         if socket.accept(PORT).await.is_ok() {
             let heap = esp_alloc::HEAP.stats();
-            let mut line = heapless::String::<360>::new();
+            let mut line = heapless::String::<420>::new();
             let _ = writeln!(
                 line,
-                "uptime_s={} heap_size={} heap_used={} heap_peak={} wifi_failures={} rssi={} power={} chunks={} chunk_bytes={} chunk_us={} chunk_us_max={} action_us_max={} world_pages={}",
+                "uptime_s={} heap_size={} heap_used={} heap_peak={} wifi_failures={} rssi={} power={} chunks={} chunk_bytes={} chunk_us={} chunk_us_max={} action_us_max={} world_pages={} late_ms_99={} late_us_max={}",
                 Instant::now().as_secs(),
                 heap.size,
                 heap.current_usage,
@@ -62,6 +84,8 @@ pub async fn serve(stack: Stack<'static>) -> ! {
                 SLOWEST_CHUNK.load(Relaxed),
                 SLOWEST_ACTION.load(Relaxed),
                 WORLD_PAGES.load(Relaxed),
+                usual_delay(),
+                LATEST_TICK.load(Relaxed),
             );
             if write_all(&mut socket, line.as_bytes()).await.is_ok() {
                 socket.close();
