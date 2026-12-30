@@ -20,6 +20,7 @@ use firmware::{
 };
 use log::info;
 use mc_core::{
+    cache::{Cached, Memory},
     edits::{Edits, Index},
     game::{Game, MAX_PLAYERS},
     session::{Host, Output, SEND_BUFFER, Session},
@@ -45,7 +46,7 @@ struct Buffers {
 /// What all players share. It is only locked while nothing has to be waited for, so a slow client
 /// never holds up the others.
 struct Shared {
-    game: Game<'static, WorldFlash>,
+    game: Game<'static, Cached<'static, WorldFlash>>,
     buffer: [u8; SEND_BUFFER],
 }
 
@@ -81,6 +82,8 @@ async fn main(spawner: Spawner) -> ! {
     static INDEX: ConstStaticCell<Index> = ConstStaticCell::new(Index::new());
     let begin = Instant::now();
     let flash = WorldFlash::new(flash).expect("unknown flash chip");
+    static CACHE: ConstStaticCell<Memory> = ConstStaticCell::new(Memory::new());
+    let flash = Cached::new(flash, CACHE.take());
     let edits = Edits::open(flash, storage::SECTORS, SEED, INDEX.take()).expect("broken storage");
     let (used, size) = edits.usage();
     status::WORLD_PAGES.store(used, Relaxed);

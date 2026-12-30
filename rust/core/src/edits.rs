@@ -12,8 +12,8 @@
 use crate::terrain::MIN_Y;
 
 pub const SECTOR_BYTES: u32 = 4096;
-const PAGE_BYTES: u32 = 256;
-const PAGE_WORDS: usize = 64;
+pub(crate) const PAGE_BYTES: u32 = 256;
+pub(crate) const PAGE_WORDS: usize = 64;
 const PAGES_PER_SECTOR: u16 = 16;
 /// The most pages the index has space for: 1.4 MB.
 pub const MAX_PAGES: usize = 368 * 16;
@@ -200,6 +200,16 @@ fn hash(chunk: Chunk) -> u32 {
     h ^ h >> 16
 }
 
+/// What came of an attempt to pack pages.
+#[derive(PartialEq, Eq)]
+enum Tidied {
+    Packed,
+    /// It would not save enough.
+    NoGain,
+    /// Neither these nor older pages would save enough.
+    NoGainToTheEnd,
+}
+
 /// A link to a page of a chunk with this hash.
 fn link_to(page: u16, hash: u32) -> u16 {
     page | (hash >> (32 - (16 - PAGE_BITS)) << PAGE_BITS) as u16
@@ -266,6 +276,8 @@ pub struct Edits<'a, F> {
     tidy_cursor: u16,
     /// Steps that [`Edits::tidy_up`] may still do. New pages add some, so it stops when idle.
     steps: u16,
+    /// The last chunk that got a new page, and how many of its pages were looked at since then.
+    grown: Option<(Chunk, usize)>,
 }
 
 impl<'a, F: Flash> Edits<'a, F> {
@@ -279,6 +291,7 @@ impl<'a, F: Flash> Edits<'a, F> {
             cursor: 0,
             tidy_cursor: 0,
             steps: 0,
+            grown: None,
         };
         for page in 0..edits.pages {
             let mut words = [0; HEADER_WORDS];
@@ -350,15 +363,25 @@ impl<'a, F: Flash> Edits<'a, F> {
         let header = header(chunk, number, self.seed);
         self.flash.write(offset(page), &header)?;
         self.insert(page, Walk::new(chunk).next, chunk);
+        self.grown.get_or_insert((chunk, 0));
         self.put(page, 0, word)
     }
 
-    /// Makes some space for later changes, if there is little left. Call this now and then while
-    /// nothing else is going on. It can take as long as erasing a sector.
+    /// Makes some space for later changes if there is little left, and otherwise packs chunks that
+    /// change a lot. Call this now and then while nothing else is going on. It can take as long as
+    /// erasing a sector.
     pub fn tidy_up(&mut self) -> Result<(), Failed> {
         if self.steps > 0 && (self.index.free.count <= 2 * FEW || self.has_little_waste()) {
             self.steps -= 1;
             self.make_space()?;
+        } else if let Some((chunk, start)) = self.grown {
+            // Every lookup reads all pages of a chunk, so they should not be full of outdated
+            // changes. Only saving half of them is worth the wear.
+            self.grown = match self.tidy(chunk, |i, _| i == start, 2)? {
+                Tidied::Packed => Some((chunk, start)),
+                Tidied::NoGain => Some((chunk, start + BATCH)),
+                Tidied::NoGainToTheEnd => None,
+            };
         }
         Ok(())
     }
@@ -556,7 +579,7 @@ impl<'a, F: Flash> Edits<'a, F> {
                 continue; // the first page, so there may not be another
             }
             if let Some(chunk) = chunk_of(&words, self.seed) {
-                if self.tidy(chunk, page)? {
+                if self.tidy(chunk, |_, first| first == page, 1)? == Tidied::Packed {
                     return Ok(true);
                 }
                 tries -= 1;
@@ -570,19 +593,27 @@ impl<'a, F: Flash> Edits<'a, F> {
 
     /// Packs neighbouring pages of a chunk into fewer ones, but never the newest page.
     ///
-    /// If there are too many, it takes `from` and older ones. Returns whether there was anything to
-    /// gain.
-    fn tidy(&mut self, chunk: Chunk, from: u16) -> Result<bool, Failed> {
+    /// If there are too many, `starts_at` chooses the first one by its place in the list or its
+    /// number, and older ones follow. Does nothing unless there are `factor` times fewer afterwards.
+    fn tidy(
+        &mut self,
+        chunk: Chunk,
+        starts_at: impl Fn(usize, u16) -> bool,
+        factor: usize,
+    ) -> Result<Tidied, Failed> {
         let mut pages = [END; BATCH]; // the oldest comes last
-        let mut count = 0;
+        let (mut start, mut count) = (0, 0);
+        let mut no_gain = Tidied::NoGainToTheEnd;
         let mut walk = Walk::new(chunk);
         self.next(&mut walk)?;
         while let Some(found) = self.next(&mut walk)? {
             if count == BATCH {
-                if pages[0] == from {
+                if starts_at(start, pages[0]) {
+                    no_gain = Tidied::NoGain;
                     break;
                 }
                 pages.rotate_left(1);
+                start += 1;
                 count -= 1;
             }
             pages[count] = found.page;
@@ -600,12 +631,13 @@ impl<'a, F: Flash> Edits<'a, F> {
             match self.next(&mut walk)? {
                 Some(found) if pages.first() == Some(&found.page) => break found,
                 Some(newer) => changes(&newer.words).for_each(|word| batch.remove(word)),
-                None => return Ok(false),
+                None => return Ok(no_gain),
             }
         };
         let needed = batch.pages();
-        if needed >= count || self.index.free.count < needed as u32 + MOVES {
-            return Ok(false);
+        let gains = needed < count && needed * factor <= count;
+        if !gains || self.index.free.count < needed as u32 + MOVES {
+            return Ok(no_gain);
         }
 
         // The copies are all at different positions, so one number is enough. It beats all the
@@ -622,6 +654,6 @@ impl<'a, F: Flash> Edits<'a, F> {
                 link = link_after(page);
             }
         }
-        Ok(true)
+        Ok(Tidied::Packed)
     }
 }

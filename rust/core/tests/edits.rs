@@ -3,6 +3,7 @@
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use mc_core::{
+    cache::{Cached, Memory},
     edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
     generated::ids::BLOCK_STATES,
 };
@@ -25,6 +26,7 @@ struct Chip {
     erased: Vec<u32>,
     /// How often something was written or erased.
     steps: u32,
+    reads: u32,
     /// Writing steps until the power fails, and random numbers for the damage that does.
     power: Option<u32>,
     random: Random,
@@ -38,6 +40,7 @@ fn new_chip(sectors: usize, fill: u32) -> Shared {
         words: vec![fill; sectors * SECTOR_BYTES as usize / 4],
         erased: vec![0; sectors],
         steps: 0,
+        reads: 0,
         power: None,
         random: Random(7),
     })))
@@ -72,7 +75,9 @@ impl Chip {
 impl Flash for Shared {
     fn read(&mut self, offset: u32, words: &mut [u32]) -> Result<(), Failed> {
         let start = offset as usize / 4;
-        words.copy_from_slice(&self.0.borrow().words[start..start + words.len()]);
+        let mut chip = self.0.borrow_mut();
+        chip.reads += 1;
+        words.copy_from_slice(&chip.words[start..start + words.len()]);
         Ok(())
     }
 
@@ -108,7 +113,7 @@ impl Flash for Shared {
 
 type Model = BTreeMap<(i32, i32, i32), u16>;
 
-fn check(edits: &mut Edits<Shared>, model: &Model) {
+fn check(edits: &mut Edits<impl Flash>, model: &Model) {
     let mut chunks: BTreeMap<(i32, i32), BTreeMap<u32, u16>> = BTreeMap::new();
     for (&(x, y, z), &state) in model {
         assert_eq!(edits.get(x, y, z), Ok(Some(state)), "at {x} {y} {z}");
@@ -146,7 +151,9 @@ fn stores_changes_and_finds_them_again() {
     for fill in [u32::MAX, 0, 0x1234_5678] {
         let chip = new_chip(12, fill);
         let mut index = Index::new();
-        let mut edits = Edits::open(chip.clone(), 12, 1, &mut index).unwrap();
+        let mut memory = Memory::new();
+        let cached = Cached::new(chip.clone(), &mut memory);
+        let mut edits = Edits::open(cached, 12, 1, &mut index).unwrap();
         assert_eq!(edits.get(1, 2, 3), Ok(None));
         let mut model = Model::new();
         let mut random = Random(fill.into());
@@ -206,7 +213,9 @@ fn space_of_outdated_changes_comes_back() {
     const SECTORS: usize = 64;
     let chip = new_chip(SECTORS, u32::MAX);
     let mut index = Index::new();
-    let mut edits = Edits::open(chip.clone(), SECTORS as u16, 1, &mut index).unwrap();
+    let mut memory = Memory::new();
+    let cached = Cached::new(chip.clone(), &mut memory);
+    let mut edits = Edits::open(cached, SECTORS as u16, 1, &mut index).unwrap();
     let mut model = Model::new();
     let mut random = Random(5);
     let steps = || chip.0.borrow().steps;
@@ -233,13 +242,69 @@ fn space_of_outdated_changes_comes_back() {
 }
 
 #[test]
+fn the_cache_never_shows_old_contents() {
+    let mut chip = new_chip(4, u32::MAX);
+    let mut memory = Memory::new();
+    let mut cached = Cached::new(chip.clone(), &mut memory);
+    let mut random = Random(13);
+    for _ in 0..50_000 {
+        let page = random.next(64) * 256;
+        let word = random.next(64);
+        match random.next(20) {
+            0 => cached.erase_sector(page / 4096 * 4096).unwrap(),
+            1..5 => cached
+                .write(page + word * 4, &[random.next(1 << 16)])
+                .unwrap(),
+            _ => {
+                let (mut found, mut expected) = ([0; 64], [0; 64]);
+                cached.read(page, &mut found).unwrap();
+                chip.read(page, &mut expected).unwrap();
+                assert_eq!(found, expected);
+            }
+        }
+    }
+    assert!(chip.0.borrow().reads < 70_000, "it never helped");
+}
+
+/// Changing the same places again and again must not make lookups slower and slower.
+#[test]
+fn chunks_that_change_a_lot_stay_fast() {
+    const SECTORS: usize = 368;
+    // One place, a small building site, and a large one.
+    for blocks in [1, 40, 256] {
+        let chip = new_chip(SECTORS, u32::MAX);
+        let mut index = Index::new();
+        let mut edits = Edits::open(chip.clone(), SECTORS as u16, 1, &mut index).unwrap();
+        let (mut model, mut random) = (Model::new(), Random(9));
+        let mut most_reads = 0;
+        for i in 0..100_000 {
+            let ((x, y, z), state) = random_change(&mut random, 2, blocks);
+            edits.set(x, y, z, state).unwrap();
+            model.insert((x, y, z), state);
+            if i % 50 == 0 {
+                edits.tidy_up().unwrap();
+                let before = chip.0.borrow().reads;
+                assert_eq!(edits.get(x, 5, z), Ok(None));
+                most_reads = most_reads.max(chip.0.borrow().reads - before);
+            }
+        }
+        let needed = (model.len() as u32 / 2).div_ceil(58);
+        println!("{needed} pages needed, at most {most_reads} read");
+        assert!(most_reads <= 2 * needed + 16);
+        check(&mut edits, &model);
+    }
+}
+
+#[test]
 fn power_cuts_lose_nothing() {
     let chip = new_chip(10, u32::MAX);
     let (mut model, mut random) = (Model::new(), Random(11));
     let (mut cuts, mut lost) = (0, 0);
     while cuts < 3000 {
         let mut index = Index::new();
-        let mut edits = Edits::open(chip.clone(), 10, 1, &mut index).unwrap();
+        let mut memory = Memory::new();
+        let cached = Cached::new(chip.clone(), &mut memory);
+        let mut edits = Edits::open(cached, 10, 1, &mut index).unwrap();
         check(&mut edits, &model);
         // Long and short times between power cuts, to hit every step.
         let longest = [5, 200, 1500][random.next(3) as usize];

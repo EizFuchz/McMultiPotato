@@ -13,6 +13,7 @@ extern crate std;
 
 pub mod blocks;
 pub mod bytes;
+pub mod cache;
 pub mod chunk;
 pub mod deflate;
 pub mod edits;
