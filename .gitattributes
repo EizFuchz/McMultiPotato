@@ -1,0 +1,3 @@
+* text=auto eol=lf
+*.bin binary
+rust/core/src/generated/ids.rs linguist-generated

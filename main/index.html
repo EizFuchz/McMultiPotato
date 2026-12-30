@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESPserver</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 26rem; margin: 3rem auto; padding: 0 1rem; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  button { font: inherit; width: 100%; padding: .75rem; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>ESPserver</h1>
+<dl>
+  <dt>LED</dt><dd id="led">-</dd>
+  <dt>Uptime</dt><dd id="uptime">-</dd>
+  <dt>Free memory</dt><dd id="heap">-</dd>
+  <dt>Wi-Fi signal</dt><dd id="rssi">-</dd>
+</dl>
+<button id="toggle">Toggle LED</button>
+<p id="message" role="status"></p>
+<script>
+const el = id => document.getElementById(id);
+async function update(path, options) {
+  try {
+    const response = await fetch(path, options);
+    if (!response.ok) throw new Error(response.status);
+    const s = await response.json();
+    el("led").textContent = s.led ? "On" : "Off";
+    el("uptime").textContent = s.uptime_s + " s";
+    el("heap").textContent = Math.round(s.free_heap / 1024) + " KB";
+    el("rssi").textContent = s.rssi + " dBm";
+    el("message").textContent = "";
+  } catch {
+    el("message").textContent = "Can't reach the ESP32.";
+  }
+}
+el("toggle").onclick = () => update("/api/led/toggle", { method: "POST" });
+update("/api/status");
+setInterval(() => update("/api/status"), 3000);
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+//! Platform-independent Minecraft server logic.
+//!
+//! Runs on both the ESP32 and a PC. No heap use: every buffer has a fixed size.
+//!
+//! [`session::Session`] is the entry point: one per connection, fed with received bytes, and asked
+//! for bytes to send.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+#[cfg(test)]
+extern crate std;
+
+pub mod bytes;
+pub mod chunk;
+pub mod deflate;
+pub mod session;
+pub mod varint;
+
+/// Numbers from the official server's data reports. See the `codegen` crate.
+pub mod generated {
+    pub mod ids;
+
+    /// Every packet of the configuration phase, ready to send.
+    pub static CONFIGURATION: &[u8] = include_bytes!("generated/configuration.bin");
+}

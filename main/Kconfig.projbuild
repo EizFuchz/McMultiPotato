@@ -1,0 +1,20 @@
+menu "ESPserver settings"
+
+    config ESPSERVER_WIFI_SSID
+        string "Wi-Fi name (SSID)"
+        default ""
+        help
+            The original ESP32 supports 2.4 GHz networks only.
+
+    config ESPSERVER_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+    config ESPSERVER_LED_GPIO
+        int "LED GPIO"
+        range 0 33
+        default 2
+        help
+            Many ESP32 dev boards have an LED on GPIO 2, but not all.
+
+endmenu

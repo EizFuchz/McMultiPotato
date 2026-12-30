@@ -1,0 +1,10 @@
+[package]
+name = "codegen"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Turns the official server's data reports into code and data for mc-core"
+
+[dependencies]
+miniz_oxide = { version = "0.9", features = ["std"] }
+serde_json = { version = "1", features = ["preserve_order"] }

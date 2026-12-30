@@ -1,0 +1,9 @@
+[package]
+name = "desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The Minecraft server on a PC, for testing without the ESP32"
+
+[dependencies]
+mc-core = { path = "../core" }

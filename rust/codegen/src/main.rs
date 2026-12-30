@@ -1,0 +1,343 @@
+//! Turns the official server's data reports into `core/src/generated/`.
+//!
+//! Only needed for a new Minecraft version. To make the reports, download the server from the
+//! address in Mojang's version list into `rust/mc-data/`, and there run (with Java 25):
+//!
+//! `java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --server --output generated`
+//!
+//! Then run `cargo run -p codegen` in `rust/`.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use serde_json::Value;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+/// The version these reports belong to. The client must have the same one.
+const VERSION: &str = "26.3";
+const PROTOCOL: i32 = 777;
+/// Packets from this size on may be compressed.
+///
+/// It applies to both directions. The client's packets that matter are all smaller, so the server
+/// never has to decompress anything.
+const COMPRESSION_THRESHOLD: usize = 1024;
+
+/// Registries whose contents the server decides, in the order the protocol documentation lists
+/// them: https://minecraft.wiki/w/Java_Edition_protocol/Registries
+///
+/// The last one is missing there, but the client refuses to join without it.
+const SYNCHRONIZED: &[&str] = &[
+    "banner_pattern",
+    "block_transformer",
+    "chat_type",
+    "damage_type",
+    "dialog",
+    "dimension_type",
+    "enchantment",
+    "instrument",
+    "jukebox_song",
+    "painting_variant",
+    "sulfur_cube_archetype",
+    "test_environment",
+    "test_instance",
+    "timeline",
+    "trim_material",
+    "trim_pattern",
+    "world_clock",
+    "worldgen/biome",
+    "cat_variant",
+    "cat_sound_variant",
+    "chicken_variant",
+    "chicken_sound_variant",
+    "cow_variant",
+    "cow_sound_variant",
+    "frog_variant",
+    "pig_variant",
+    "pig_sound_variant",
+    "wolf_variant",
+    "wolf_sound_variant",
+    "zombie_nautilus_variant",
+    "decorated_pot_pattern",
+];
+
+/// Entry names of each registry, without `minecraft:`. The position is the numeric ID.
+type Registries = BTreeMap<String, Vec<String>>;
+
+fn main() -> Result<()> {
+    let rust = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let reports = rust.join("mc-data/generated");
+    let out = rust.join("core/src/generated");
+
+    let packets = json(&reports.join("reports/packets.json"))?;
+    let blocks = json(&reports.join("reports/blocks.json"))?;
+    let data = reports.join("data/minecraft");
+
+    let mut synchronized = Registries::new();
+    for &registry in SYNCHRONIZED {
+        let names = json_files(&data.join(registry))?;
+        if names.is_empty() {
+            return Err(format!("no entries for {registry}").into());
+        }
+        synchronized.insert(registry.to_owned(), names);
+    }
+    let built_in = built_in_registries(&json(&reports.join("reports/registries.json"))?)?;
+
+    fs::write(out.join("ids.rs"), ids(&packets, &blocks, &synchronized)?)?;
+    let configuration = configuration(&packets, &data, &synchronized, &built_in)?;
+    fs::write(out.join("configuration.bin"), &configuration)?;
+    println!("configuration.bin: {} bytes", configuration.len());
+    Ok(())
+}
+
+fn json(path: &Path) -> Result<Value> {
+    let text = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(serde_json::from_slice(&text)?)
+}
+
+/// Names of all JSON files in `folder` and below, relative to it and sorted.
+fn json_files(folder: &Path) -> Result<Vec<String>> {
+    fn visit(folder: &Path, prefix: &str, names: &mut Vec<String>) -> Result<()> {
+        let entries = fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        for entry in entries {
+            let path = entry?.path();
+            let name = path.file_name().unwrap().to_str().ok_or("bad file name")?;
+            if path.is_dir() {
+                visit(&path, &format!("{prefix}{name}/"), names)?;
+            } else if let Some(name) = name.strip_suffix(".json") {
+                names.push(format!("{prefix}{name}"));
+            }
+        }
+        Ok(())
+    }
+    let mut names = Vec::new();
+    visit(folder, "", &mut names)?;
+    names.sort();
+    Ok(names)
+}
+
+/// Registries that are the same in every client, such as blocks and items.
+fn built_in_registries(report: &Value) -> Result<Registries> {
+    let mut registries = Registries::new();
+    for (registry, contents) in report.as_object().ok_or("bad registries.json")? {
+        let entries = contents["entries"].as_object().ok_or("bad registry")?;
+        let mut names = vec![String::new(); entries.len()];
+        for (name, entry) in entries {
+            let id = entry["protocol_id"].as_u64().ok_or("no protocol_id")? as usize;
+            *names.get_mut(id).ok_or("the IDs have gaps")? = short(name).to_owned();
+        }
+        registries.insert(short(registry).to_owned(), names);
+    }
+    Ok(registries)
+}
+
+fn short(name: &str) -> &str {
+    name.strip_prefix("minecraft:").unwrap_or(name)
+}
+
+fn index(registries: &Registries, registry: &str, name: &str) -> Result<usize> {
+    registries
+        .get(registry)
+        .and_then(|names| names.iter().position(|n| n == name))
+        .ok_or_else(|| format!("{registry} has no {name}").into())
+}
+
+/// The source code of `ids.rs`.
+fn ids(packets: &Value, blocks: &Value, synchronized: &Registries) -> Result<String> {
+    let constant = |name: &str| short(name).replace(['/', '.'], "_").to_uppercase();
+    let mut code = format!(
+        "// Generated by `codegen` from the reports of Minecraft {VERSION}. Do not edit.\n\n\
+         /// The Minecraft version these numbers belong to.\n\
+         pub const VERSION: &str = \"{VERSION}\";\n\
+         pub const PROTOCOL: i32 = {PROTOCOL};\n\n\
+         /// `configuration.bin` relies on this limit, so both come from here.\n\
+         pub const COMPRESSION_THRESHOLD: usize = {COMPRESSION_THRESHOLD};\n\n"
+    );
+
+    code += "/// Packet IDs.\npub mod packet {\n";
+    for (state, directions) in packets.as_object().ok_or("bad packets.json")? {
+        writeln!(code, "    pub mod {state} {{")?;
+        for (direction, packets) in directions.as_object().ok_or("bad packets.json")? {
+            writeln!(code, "        pub mod {direction} {{")?;
+            for (name, packet) in packets.as_object().ok_or("bad packets.json")? {
+                let id = &packet["protocol_id"];
+                writeln!(
+                    code,
+                    "            pub const {}: i32 = {id};",
+                    constant(name)
+                )?;
+            }
+            code += "        }\n";
+        }
+        code += "    }\n";
+    }
+    code += "}\n\n";
+
+    code += "/// The default state of each block.\npub mod block {\n";
+    let mut states = 0;
+    for (name, block) in blocks.as_object().ok_or("bad blocks.json")? {
+        let all = block["states"].as_array().ok_or("a block has no states")?;
+        states += all.len();
+        let default = all.iter().find(|s| s["default"] == true);
+        let id = &default.ok_or("a block has no default state")?["id"];
+        writeln!(code, "    pub const {}: u16 = {id};", constant(name))?;
+    }
+    writeln!(
+        code,
+        "}}\n\n/// Number of block states.\npub const BLOCK_STATES: u32 = {states};\n"
+    )?;
+
+    code += "/// Numbers of entries in the registries that `configuration.bin` defines.\n";
+    code += "pub mod registry {\n";
+    for (name, registry, entry) in [
+        ("DIMENSION_OVERWORLD", "dimension_type", "overworld"),
+        ("BIOME_PLAINS", "worldgen/biome", "plains"),
+        ("CLOCK_OVERWORLD", "world_clock", "overworld"),
+    ] {
+        let id = index(synchronized, registry, entry)?;
+        writeln!(code, "    pub const {name}: i32 = {id};")?;
+    }
+    code += "}\n";
+    Ok(code)
+}
+
+/// Every packet of the configuration phase, ready to send with compression turned on.
+///
+/// The client has the contents of the registries itself (in its "core" data pack), so only the
+/// names are sent. Their order decides the numeric IDs. Tags always have to be sent.
+fn configuration(
+    packets: &Value,
+    data: &Path,
+    synchronized: &Registries,
+    built_in: &Registries,
+) -> Result<Vec<u8>> {
+    let id = |name: &str| -> Result<i32> {
+        let packet = &packets["configuration"]["clientbound"][format!("minecraft:{name}")];
+        let id = packet["protocol_id"].as_i64();
+        Ok(id.ok_or_else(|| format!("no packet {name}"))? as i32)
+    };
+    let mut out = Vec::new();
+
+    let mut brand = packet(id("custom_payload")?);
+    string(&mut brand, "minecraft:brand");
+    string(&mut brand, "ESPserver");
+    frame(&mut out, &brand);
+
+    let mut features = packet(id("update_enabled_features")?);
+    int(&mut features, 1);
+    string(&mut features, "minecraft:vanilla");
+    frame(&mut out, &features);
+
+    let mut packs = packet(id("select_known_packs")?);
+    int(&mut packs, 1);
+    for part in ["minecraft", "core", VERSION] {
+        string(&mut packs, part);
+    }
+    frame(&mut out, &packs);
+
+    for &registry in SYNCHRONIZED {
+        let mut contents = packet(id("registry_data")?);
+        string(&mut contents, &format!("minecraft:{registry}"));
+        let names = &synchronized[registry];
+        int(&mut contents, names.len());
+        for name in names {
+            string(&mut contents, &format!("minecraft:{name}"));
+            contents.push(0); // the client takes the rest from its own data pack
+        }
+        frame(&mut out, &contents);
+    }
+
+    let mut tags = packet(id("update_tags")?);
+    let tagged: Vec<(&String, &Vec<String>, PathBuf)> = built_in
+        .iter()
+        .chain(synchronized)
+        .map(|(registry, names)| (registry, names, data.join("tags").join(registry)))
+        .filter(|(_, _, folder)| folder.is_dir())
+        .collect();
+    int(&mut tags, tagged.len());
+    for (registry, names, folder) in tagged {
+        string(&mut tags, &format!("minecraft:{registry}"));
+        let tag_names = json_files(&folder)?;
+        int(&mut tags, tag_names.len());
+        for tag in tag_names {
+            string(&mut tags, &format!("minecraft:{tag}"));
+            let mut entries = BTreeSet::new();
+            resolve_tag(&folder, &tag, names, &mut entries)?;
+            int(&mut tags, entries.len());
+            for entry in entries {
+                int(&mut tags, entry);
+            }
+        }
+    }
+    println!("tags: {} bytes before compression", tags.len());
+    frame(&mut out, &tags);
+
+    frame(&mut out, &packet(id("finish_configuration")?));
+    Ok(out)
+}
+
+/// Adds the numeric IDs of everything in `tag`, including the tags it refers to.
+fn resolve_tag(
+    folder: &Path,
+    tag: &str,
+    names: &[String],
+    entries: &mut BTreeSet<usize>,
+) -> Result<()> {
+    let file = json(&folder.join(format!("{tag}.json")))?;
+    for value in file["values"].as_array().ok_or("a tag has no values")? {
+        let (name, required) = match value {
+            Value::String(name) => (name.as_str(), true),
+            other => (
+                other["id"].as_str().ok_or("a tag entry has no ID")?,
+                other["required"] != false,
+            ),
+        };
+        if let Some(inner) = name.strip_prefix('#') {
+            resolve_tag(folder, short(inner), names, entries)?;
+        } else if let Some(id) = names.iter().position(|n| n == short(name)) {
+            entries.insert(id);
+        } else if required {
+            return Err(format!("tag {tag} refers to the unknown entry {name}").into());
+        }
+    }
+    Ok(())
+}
+
+fn packet(id: i32) -> Vec<u8> {
+    let mut packet = Vec::new();
+    int(&mut packet, id as usize);
+    packet
+}
+
+/// Adds a VarInt.
+fn int(out: &mut Vec<u8>, mut value: usize) {
+    while value >= 0x80 {
+        out.push(value as u8 | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+fn string(out: &mut Vec<u8>, text: &str) {
+    int(out, text.len());
+    out.extend(text.as_bytes());
+}
+
+/// Adds `packet` to the stream in the format used once compression is on.
+fn frame(out: &mut Vec<u8>, packet: &[u8]) {
+    let mut body = Vec::new();
+    if packet.len() < COMPRESSION_THRESHOLD {
+        int(&mut body, 0);
+        body.extend(packet);
+    } else {
+        int(&mut body, packet.len());
+        body.extend(miniz_oxide::deflate::compress_to_vec_zlib(packet, 10));
+    }
+    int(out, body.len());
+    out.extend(body);
+}

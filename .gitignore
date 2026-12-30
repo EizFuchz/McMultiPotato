@@ -1,0 +1,15 @@
+build/
+managed_components/
+
+# Contains the Wi-Fi password
+sdkconfig
+sdkconfig.old
+
+# Rust
+target/
+
+# Lets a PC replace the firmware over Wi-Fi
+update-key.txt
+
+# Mojang's server file and the lists made from it
+mc-data/

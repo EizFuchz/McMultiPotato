@@ -1,0 +1,237 @@
+# Plan: a Minecraft server in Rust on an ESP32
+
+Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not measurements on the board.
+
+## Status
+
+- **Milestone 0: done** (2026-12-30). The core tests pass on the PC and the Rust firmware runs on the board.
+- **Milestone 1: open.** Speed and RAM pass, and the first 1-hour test passed. A repeat with lower buffer limits and traffic in both directions lost Wi-Fi for about a second after 2 minutes. It has not happened again in 40 minutes of the same load, 20 with each buffer setting, so the cause is still unknown. The firmware now logs the reason, and another 1-hour test is running.
+- **Milestone 2: done** (2026-12-30). A real 26.3 client stayed in the world for over 20 minutes on the PC version and for 10 minutes on the board.
+- **Next:** milestone 3, generated terrain.
+
+First measurement on the board: 741 ns to encode, decode and check one VarInt (100,000 rounds, mostly 5-byte values, flash at 40 MHz DIO).
+
+| Task | Command |
+|---|---|
+| Test the shared code on the PC | `cargo test` in `rust/` |
+| Run the server on the PC, then join `localhost` with Minecraft 26.3 | `cargo run --release -p desktop` in `rust/` |
+| Build the firmware (`server` and `wifi_bench`) | `cargo build --release` in `rust/firmware/` |
+| Flash and show the log (hold BOOT) | `cargo run --release --bin server` in `rust/firmware/` |
+| Wi-Fi speed test, about 35 seconds | `cargo run --release -p wifi-bench -- 10.42.42.34 speed` in `rust/` |
+| Wi-Fi stability test, 1 hour | `cargo run --release -p wifi-bench -- 10.42.42.34 soak 60` in `rust/` |
+| Compare transmit power levels, about 75 seconds | `cargo run --release -p wifi-bench -- 10.42.42.34 power` in `rust/` |
+| Update the firmware without BOOT | `cargo run --release -p wifi-bench -- 10.42.42.34 update <image>` in `rust/`, with an image from `espflash save-image` |
+
+The firmware build reads the Wi-Fi details from `sdkconfig`, which Git ignores.
+
+### Milestone 1 results (2026-12-30)
+
+Measured with 84 KB of RAM reserved for the rest of the server.
+
+| Check | Result | Target |
+|---|---|---|
+| Board sends, 1 stream | 888 kB/s | 500 kB/s |
+| Board sends, 4 streams in total | 1,137 kB/s | 500 kB/s |
+| Board receives | 328 kB/s | none |
+| Response time, median | 3.3 ms | none |
+| Peak use of the 117 KB Wi-Fi heap | 77 KB | fits |
+| 20 KB of RAM kept spare | untouched | 20 KB |
+| 4 streams sending for 1 hour | 4,340 MB, no errors, disconnects or restarts | no disconnects |
+
+The 1-hour run used the driver's default buffer limits (see step 4), the other rows the final ones. Speed varies between runs: during that hour, single minutes ranged from about 600 to 1,400 kB/s.
+
+What made the difference, starting from 54 kB/s with frequent timeouts:
+
+1. **Less transmit power.** From 12 dBm up, speed collapses within seconds and stays low until a restart, with ESP-IDF too. The cause is unknown; it is specific to this board or its surroundings. Between 3 and 7 dBm the speed is the same, so the firmware uses 5 dBm.
+2. **A better position.** Moving the board closer to the access point, with a new cable and USB port, raised the speed from about 300 to 400 kB/s.
+3. **Network code in instruction RAM** (`rust/firmware/ld/rwtext_hook.x`). In three alternating runs each, this averaged 760 kB/s with 1 stream and 739 with 4, against 413 and 398 from flash. It uses 49 KB of instruction RAM, which could not hold data for the server anyway. About 10 KB is left for other hot code, such as the chunk encoder.
+
+4. **Limits on Wi-Fi buffers** (`rust/firmware/src/wifi.rs`). By default the driver may hold 32 packets each way, and the heap peaked at 115 of 117 KB during the 1-hour run. Three alternating runs each:
+
+   | Send / receive limit | Highest peak | 1 stream | 4 streams |
+   |---|---|---|---|
+   | 32 / 32 (default) | 99 KB | 865 kB/s | 1,627 kB/s |
+   | 24 / 16 | 89 KB | 986 kB/s | 1,320 kB/s |
+   | **16 / 12 (used)** | 77 KB | 1,006 kB/s | 1,276 kB/s |
+
+   At 16 / 12 the calculated worst case is about 94 KB, which leaves about 23 KB of the heap free. Some of that could go to the game later.
+
+The ESP-IDF version of the test was about 20% faster than Rust before step 3 and has not been compared since.
+
+**Not tried:** another Wi-Fi channel (the network uses channel 6), and 80 MHz flash, which needs a flash with BOOT held.
+
+### Milestone 2 results (2026-12-30)
+
+- **Login data is 22 KB in flash**, sent in one piece: all 31 registries by name only, plus all tags. `rust/codegen` makes it from the official server's reports.
+- **Joining the board takes about 0.3 seconds** from connecting to the last of 121 chunks, and 0.6 seconds for four players at once. The Wi-Fi heap peaked at 73 KB.
+- **A flat chunk is about 700 bytes**, including light. The whole join with 121 chunks is 105 KB, against at least 3.4 MB for 25 chunks with bareiron.
+- **The compressor needs no working memory.** It takes long runs as single steps, checksum included, so an empty section costs almost no time.
+- **The board never decompresses.** The compression threshold is above the size of every client packet that matters, and longer ones are skipped.
+- **The real client needed two things the wiki got wrong or left unclear:** the `decorated_pot_pattern` registry is required, and bit sets are prefixed with their length in bytes.
+- Players are in adventure mode for now, because the server doesn't handle building yet.
+
+## Goal
+
+An unmodified Minecraft Java client joins a server running entirely on the ESP32, and several players walk around and build in a persistent, generated world at 20 ticks per second.
+
+This stays the goal for the current board. An ESP32-S31 (16 MB of extra RAM on Espressif's board) may be added later, possibly to attempt full parity there. That is one more reason to keep `core` free of hardware code.
+
+**Not goals on this board:** vanilla parity, redstone, the Nether or End, online-mode authentication, exposure to the internet.
+
+## Hardware
+
+| | |
+|---|---|
+| Chip | ESP32-D0WD-V3, two 240 MHz cores, single-precision FPU |
+| RAM | 520 KB total, of which 320 KB is data RAM shared with Wi-Fi. WROOM-32 modules have no PSRAM |
+| Flash | 4 MB |
+| Connection | `10.42.42.34`, updates over Wi-Fi. USB serial (CH340, COM5 at the moment) needs BOOT held to flash |
+
+RAM is the tightest limit, then network output. Raw CPU comes third.
+
+## What already exists
+
+| Project | Stack | Relevance |
+|---|---|---|
+| [bareiron](https://github.com/p2r3/bareiron) | C, protocol 772, GPL-3.0 | The one to beat. Generates terrain on demand and stores only changes |
+| [block-chain](https://github.com/DecDuck/block-chain) | Rust `no_std`, ESP32-C3, AGPL-3.0 | Closest match, but an early prototype with 7 commits, last updated Nov 2025 |
+| [Macerun](https://github.com/4ngel2769/macerun) | C, ESP32-S3 with 8 MB PSRAM, protocol 754 | Up to 4 players, on much larger hardware |
+
+I found no finished Rust server for the original ESP32. bareiron and block-chain are copyleft: use them as references, and don't copy code unless this project adopts a compatible licence.
+
+### Where bareiron leaves room
+
+From its source code:
+
+- Each chunk is at least **135 KB**, uncompressed: 20 sections at a fixed 8 bits per block, plus 53 KB of light data that is only `0x00` or `0xFF`.
+- A join at its default view distance of 2 sends 25 chunks, so at least **3.4 MB**.
+- About 266 separate socket writes per chunk *(est.)*.
+- Every block lookup scans the whole list of up to 20,000 changes, which takes 120 KB of RAM.
+- One thread, one tick per second.
+
+## Decisions
+
+### 1. Bare-metal Rust (`esp-hal`), with ESP-IDF as the fallback
+
+| | `esp-hal` + `esp-radio` + `embassy` | Rust on ESP-IDF |
+|---|---|---|
+| RAM control | Full | Shared with FreeRTOS and lwIP |
+| Wi-Fi speed | Slower by default, tunable | Faster, well documented |
+| Maturity | `esp-radio` is 1.0.0-rc.0, many settings unstable | ESP-IDF is mature, Rust bindings are community-run |
+| Windows build | Plain Cargo | Known problems with long paths and projects under `C:\Users` |
+| ESP-IDF 6.1 on this chip | Not needed | Not explicitly confirmed |
+
+Compression should make Wi-Fi speed much less important, so RAM control wins. In [community tests](https://github.com/esp-rs/esp-hal/issues/6698) on an ESP32-S2, bare-metal upload was 253 kB/s by default and 932 kB/s tuned. **Nobody in that test measured the original ESP32**, so milestone 1 does that before anything depends on it.
+
+All game code goes in a platform-independent crate, so changing platform would only replace the network and storage layer.
+
+### 2. Target Minecraft 26.3 (protocol 777) first
+
+- It is installed on this PC, and its game file confirms protocol 777.
+- The [Minecraft Wiki](https://minecraft.wiki/w/Java_Edition_protocol/Packets) documents exactly this version.
+- 26.4.1 is reported as [protocol 779](https://github.com/minekube/gate/pull/1459), which the wiki doesn't cover yet.
+
+Packet IDs, block IDs and tags will be generated at build time from the official server's data reports, not typed by hand. That should make 26.4.1 a small later step. The reports need Java 25, which the Minecraft launcher has already installed.
+
+### 3. Creative building first, survival later
+
+Creative mode tests the hard parts (chunks, networking, storage) without inventories, health or mobs.
+
+## Architecture
+
+```
+rust/
+  core/      no_std: protocol, terrain, chunk encoder, world edits, game tick
+  firmware/  ESP32: Wi-Fi, TCP, flash storage, tasks
+  desktop/   the same core on Windows, for fast testing with a real client
+  codegen/   makes the ID lists and login data in core from the official server's reports
+  mc-data/   the official server and its reports, ignored by Git
+  bench/     measurements, with an ESP-IDF version of the test firmware; bot clients later
+```
+
+- **Core 0:** Wi-Fi and TCP. **Core 1:** game tick and chunk encoding.
+- No heap use in `core`; every buffer has a fixed size.
+- Wi-Fi details live in a file that Git ignores.
+
+### RAM budget *(est.)*
+
+| Use | KB |
+|---|---|
+| Wi-Fi driver heap (worst case with the limits from milestone 1) | 94 |
+| TCP buffers, 4 players at 10 KB | 40 |
+| World edits | 32 |
+| Task stacks | 32 |
+| Chunk encoder and output buffer | 12 |
+| Players and entities | 4 |
+| **Total** | **214** |
+
+A minimal Rust build with the Wi-Fi library leaves about 261 KB for all of this (165 KB main RAM plus 96 KB reclaimed from the bootloader), read from the compiled program. Milestone 1 confirmed it on the board: Wi-Fi ran at full speed with 4 players' TCP buffers and 84 KB reserved for the rest, including 20 KB spare.
+
+## Optimisation strategy
+
+Ordered by expected gain. Each step is measured before and after, and dropped if it doesn't help.
+
+1. **Send less per section.** All-air and all-stone sections take a few bytes using single-value palettes. Mixed sections use 4 bits per block instead of 8.
+2. **Compress as we generate.** Write zlib output directly from the terrain, emitting long runs as single matches, without first building the 4 KB block array. This also shrinks light data to well under 1 KB.
+3. **Never store terrain.** It is a function of seed and position, using integer maths only.
+4. **Index world edits by chunk**, so a lookup no longer scans everything.
+5. **Skip registry contents.** The client already has vanilla data, so we send names only: about 6 KB *(est.)*, stored ready-made in flash. Tags are extra.
+6. **Batch socket writes** into full TCP segments, and pace chunks using the client's own feedback.
+7. **Keep hot code in instruction RAM.** Flash is slow on this board: this nearly doubled the Wi-Fi speed. 80 MHz flash (QIO if the board supports it) may help the rest.
+
+### Modelled chunk size
+
+Blocks only, averaged over 25 synthetic terrain chunks. "Ores" replaces 1% of stone at random.
+
+| Encoding | Without ores | With ores |
+|---|---|---|
+| Fixed 8-bit | 96 KB | 96 KB |
+| Adaptive palette | 5.3 KB | 18.9 KB |
+| Adaptive + zlib | 0.3 KB | 1.5 KB |
+
+These used desktop zlib. A streaming ESP32 encoder will compress less well, so the target is **3 KB per chunk including light**: about 75 KB for a 25-chunk join, compared with at least 3.4 MB for bareiron.
+
+## Milestones
+
+| # | Build | Done when |
+|---|---|---|
+| 0 | Rust toolchain, workspace, core tests on the PC | Core tests pass on the PC and a Rust program runs on the ESP32 |
+| 1 | **Wi-Fi benchmark (go/no-go): go** | At least 500 kB/s upload, 220 KB budget fits with 20 KB spare, 1 hour without a disconnect |
+| 2 | Server list entry, login, flat platform | A 26.3 client stands in the world for 10 minutes |
+| 3 | Generated terrain and chunk streaming | Walking around works, with baseline numbers recorded |
+| 4 | Break and place, flash storage, multiplayer, chat | Two players build together and edits survive a power cut |
+| 5 | Optimisation passes | Targets below are met |
+| 6 | Optional: survival, mobs, 26.4.1 | |
+
+Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble later.
+
+Milestones 2 to 4 are built on the desktop version first, then moved to the board.
+
+## Performance targets
+
+| Metric | Target |
+|---|---|
+| Chunk size on the wire | 3 KB average or less |
+| Chunk generation and encoding | 10 ms or less |
+| Join to playable, view distance 4 (81 chunks) | 2 s or less |
+| Tick time, 4 players | under 50 ms at the 99th percentile |
+| Players at view distance 4 | 4, stretch goal 8 |
+| Stability | 24 hours with bots |
+
+## Risks
+
+| Risk | Response |
+|---|---|
+| Wi-Fi too slow or unstable on this chip | Milestone 1 passed, but the cause of the collapse at high power is unknown: keep it at 5 dBm |
+| `esp-radio` is a release candidate | Keep `Cargo.lock` and update the `esp-*` crates as a set. The installed Xtensa compiler (1.100) meets its minimum, and a trial build works |
+| Client rejects reduced registries or tags (sources disagree on what is required) | Start with the full set, remove entries one at a time |
+| Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
+| Flash wear and slow erases | Append-only log with batched writes |
+| No login check in offline mode | Keep it on the local network, add a name allowlist |
+
+## Sources
+
+- Protocol: [packets](https://minecraft.wiki/w/Java_Edition_protocol/Packets), [chunk format](https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format), [registries](https://minecraft.wiki/w/Java_Edition_protocol/Registries), [login FAQ](https://minecraft.wiki/w/Java_Edition_protocol/FAQ)
+- Rust on ESP32: [esp-hal releases](https://github.com/esp-rs/esp-hal/releases), [esp-radio](https://docs.espressif.com/projects/rust/esp-radio/1.0.0-rc.0/esp32/esp_radio/index.html), [Rust on ESP book](https://docs.espressif.com/projects/rust/book/), [ESP-IDF bindings](https://github.com/esp-rs/esp-idf), [ESP-IDF template](https://github.com/esp-rs/esp-idf-template)
+- Hardware: [memory types](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/memory-types.html), [Wi-Fi performance](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/wifi-driver/wifi-performance-and-power-save.html), [speed guide](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/performance/speed.html)
+- Rust Wi-Fi speed: [esp-hal #6698](https://github.com/esp-rs/esp-hal/issues/6698), [esp-hal #6790](https://github.com/esp-rs/esp-hal/issues/6790)
