@@ -5,6 +5,10 @@ edition = "2024"
 rust-version = "1.100"
 publish = false
 
+[features]
+# Shows the Wi-Fi driver's own log, which includes the network's name.
+driver-log = ["esp-radio/print-logs-from-driver"]
+
 [lib]
 bench = false
 test = false

@@ -9,6 +9,7 @@
 //! - `update <image>`: replaces the firmware with one made by `espflash save-image`.
 //!
 //! Protocol: on port 5001 the first byte picks a test: `D` the board sends a repeating pattern,
+//! `W` it loses Wi-Fi on purpose,
 //! `U` it receives, `E` it echoes, `P` it tries the transmit power in the next byte, `R` it restarts. Port 5002
 //! answers each connection with one line of status. Port 5003 takes updates.
 

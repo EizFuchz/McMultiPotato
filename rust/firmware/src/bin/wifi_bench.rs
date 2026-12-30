@@ -139,6 +139,7 @@ async fn run_test(socket: &mut TcpSocket<'_>) -> Result<(), Error> {
             socket.flush().await?;
         }
         b'R' => esp_hal::system::software_reset(),
+        b'W' => wifi::DROP_CONNECTION.signal(()),
         _ => {}
     }
     Ok(())

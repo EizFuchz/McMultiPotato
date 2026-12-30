@@ -3,10 +3,10 @@
 use core::sync::atomic::{AtomicI8, AtomicI32, AtomicU32, Ordering::Relaxed};
 
 use embassy_executor::Spawner;
-use embassy_futures::select::{Either3, select3};
-use embassy_net::{Runner, Stack, StackResources};
+use embassy_futures::select::{Either4, select4};
+use embassy_net::{ConfigV4, Runner, Stack, StackResources};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_hal::{peripherals::WIFI, rng::Rng};
 use esp_radio::wifi::{
     AuthenticationMethodConfig, Config, ControllerConfig, Interface, PowerSaveMode, WifiController,
@@ -32,6 +32,12 @@ const TRIAL: Duration = Duration::from_secs(30);
 pub static POWER: AtomicI8 = AtomicI8::new(0);
 /// Send a power limit here (8 to 84, in quarter dBm) to try it for [`TRIAL`].
 pub static TRY_POWER: Signal<CriticalSectionRawMutex, i8> = Signal::new();
+
+/// Signal this to lose the connection on purpose, to test what happens then.
+pub static DROP_CONNECTION: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// After this long without Wi-Fi, the address may belong to someone else.
+const ADDRESS_KEPT: Duration = Duration::from_secs(60);
 
 /// Most packets the driver holds for sending, at about 1.6 KB of heap each.
 const TX_BUFFERS: u16 = 16;
@@ -75,17 +81,45 @@ pub fn start<const SOCKETS: usize>(
 
     let rng = Rng::new();
     let seed = u64::from(rng.random()) << 32 | u64::from(rng.random());
+    #[cfg(feature = "driver-log")]
+    esp_radio::wifi_set_log_verbose();
+
     let config = embassy_net::Config::dhcpv4(Default::default());
     let (stack, runner) = embassy_net::new(interface, config, resources, seed);
 
     spawner.spawn(network(runner).unwrap());
     spawner.spawn(stay_connected(controller).unwrap());
+    spawner.spawn(keep_address(stack).unwrap());
     stack
 }
 
 #[embassy_executor::task]
 async fn network(mut runner: Runner<'static, Interface>) {
     runner.run().await
+}
+
+/// Keeps the address from DHCP through short losses of the connection.
+///
+/// With DHCP on, the network stack drops the address as soon as Wi-Fi is lost, and with it every
+/// open TCP connection. The lease is not renewed, so the router should reserve the address.
+#[embassy_executor::task]
+async fn keep_address(stack: Stack<'static>) {
+    loop {
+        stack.wait_config_up().await;
+        if let Some(config) = stack.config_v4() {
+            stack.set_config_v4(ConfigV4::Static(config));
+        }
+        loop {
+            stack.wait_link_down().await;
+            if with_timeout(ADDRESS_KEPT, stack.wait_link_up())
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+        stack.set_config_v4(ConfigV4::Dhcp(Default::default()));
+    }
 }
 
 #[embassy_executor::task]
@@ -103,11 +137,13 @@ async fn stay_connected(mut controller: WifiController<'static>) {
                     None => warn!("Wi-Fi connection lost, reason missed"),
                 }
             }
-            Err(e) => warn!("Wi-Fi did not connect: {e:?}"),
+            Err(e) => {
+                warn!("Wi-Fi did not connect: {e:?}");
+                Timer::after(Duration::from_secs(1)).await;
+            }
         }
         RSSI.store(0, Relaxed);
         FAILURES.fetch_add(1, Relaxed);
-        Timer::after(Duration::from_secs(1)).await;
     }
 }
 
@@ -119,15 +155,18 @@ async fn watch(controller: &mut WifiController<'static>) -> Option<DisconnectedI
         RSSI.store(controller.rssi().unwrap_or(0), Relaxed);
         let pause = Timer::after(Duration::from_secs(2));
         let lost = controller.wait_for_disconnect_async();
-        match select3(lost, pause, TRY_POWER.wait()).await {
-            Either3::First(result) => {
+        match select4(lost, pause, TRY_POWER.wait(), DROP_CONNECTION.wait()).await {
+            Either4::First(result) => {
                 info = result.ok();
                 break;
             }
-            Either3::Second(()) => {}
-            Either3::Third(power) => {
+            Either4::Second(()) => {}
+            Either4::Third(power) => {
                 set_power(controller, power);
                 trial_end = Some(Instant::now() + TRIAL);
+            }
+            Either4::Fourth(()) => {
+                let _ = controller.disconnect_async().await;
             }
         }
         if trial_end.is_some_and(|end| Instant::now() >= end) {
