@@ -4,6 +4,7 @@
 
 pub mod chunks;
 pub mod names;
+pub mod restart;
 pub mod status;
 pub mod storage;
 pub mod update;

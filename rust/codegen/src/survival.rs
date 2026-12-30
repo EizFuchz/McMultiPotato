@@ -291,6 +291,18 @@ impl<'a> Survival<'a> {
             .any(|name| *name == format!("minecraft:{block}"))
     }
 
+    /// How a block gets along with water and lava: the sides that let them through, one bit for
+    /// each, whether it can be waterlogged, and whether they wash it away.
+    pub fn fluids(&self, block: &str) -> Result<(u64, bool, bool)> {
+        let fact = &self.facts["fluids"][format!("minecraft:{block}")];
+        let (sides, holds, washed) = (fact[0].as_u64(), fact[1].as_bool(), fact[2].as_bool());
+        Ok(sides
+            .zip(holds)
+            .zip(washed)
+            .map(|((sides, holds), washed)| (sides, holds, washed))
+            .ok_or("no facts about fluids")?)
+    }
+
     /// The blocks that each picky plant can stand on. Those that only hang somewhere are left out.
     pub fn supports(&self) -> Result<BTreeMap<String, BTreeSet<String>>> {
         let supports = self.facts["supports"].as_object().ok_or("no supports")?;

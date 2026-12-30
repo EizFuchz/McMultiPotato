@@ -2,10 +2,15 @@
 //!
 //! The client sends the key, the image length and its CRC-32 (both little-endian), then the
 //! image. The board answers `ok` once the stored image has been read back correctly.
+//!
+//! A new version has to prove itself: it is only kept once it is on the network. If it crashes,
+//! hangs or can't connect, the bootloader goes back to the version before. This needs a bootloader
+//! that was built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. Others start the new version again.
 
 use embassy_net::{Stack, tcp::TcpSocket};
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Timer, with_timeout};
 use esp_bootloader_esp_idf::{
+    ota::OtaImageState,
     ota_updater::OtaUpdater,
     partitions::{FlashStorage, PARTITION_TABLE_MAX_LEN},
 };
@@ -15,6 +20,8 @@ use log::{info, warn};
 const PORT: u16 = 5003;
 const KEY: &[u8; 32] = include_bytes!("../../update-key.txt");
 const SECTOR: usize = 4096;
+/// How long a new version may take to get on the network.
+const TRIAL: Duration = Duration::from_secs(120);
 
 /// Memory used while updating.
 pub struct Buffers {
@@ -48,6 +55,13 @@ pub async fn serve(stack: Stack<'static>, flash: FLASH<'static>, buffers: &'stat
             return;
         }
     };
+    let is_on_trial = state(&mut flash, &mut buffers.table) == Some(OtaImageState::PendingVerify);
+    if is_on_trial && with_timeout(TRIAL, stack.wait_config_up()).await.is_err() {
+        warn!("This version can't connect, going back to the last one");
+        esp_hal::system::software_reset();
+    }
+    stack.wait_config_up().await;
+    keep_version(&mut flash, &mut buffers.table);
     let mut tx = [0; 64];
     loop {
         let mut socket = TcpSocket::new(stack, &mut buffers.rx, &mut tx);
@@ -124,7 +138,31 @@ async fn receive(
     }
     updater
         .activate_next_partition()
+        .and_then(|()| updater.set_current_ota_state(OtaImageState::New))
         .map_err(|_| "could not switch to the new image")
+}
+
+/// What the bootloader knows about the running version. Nothing on a board that was never updated
+/// over Wi-Fi.
+fn state(
+    flash: &mut FlashStorage<'_>,
+    table: &mut [u8; PARTITION_TABLE_MAX_LEN],
+) -> Option<OtaImageState> {
+    let mut updater = OtaUpdater::new(flash, table).ok()?;
+    updater.current_ota_state().ok()
+}
+
+/// Tells the bootloader that the running version works, so that it can receive the next one.
+fn keep_version(flash: &mut FlashStorage<'_>, table: &mut [u8; PARTITION_TABLE_MAX_LEN]) {
+    let (Some(OtaImageState::New | OtaImageState::PendingVerify), Ok(mut updater)) =
+        (state(flash, table), OtaUpdater::new(flash, table))
+    else {
+        return;
+    };
+    match updater.set_current_ota_state(OtaImageState::Valid) {
+        Ok(()) => info!("This version is kept"),
+        Err(e) => warn!("This version may be replaced by the last one: {e:?}"),
+    }
 }
 
 async fn read_exact(socket: &mut TcpSocket<'_>, mut out: &mut [u8]) -> Result<(), &'static str> {

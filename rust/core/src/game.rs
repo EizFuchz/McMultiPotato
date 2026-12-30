@@ -8,8 +8,9 @@ use crate::{
     body::{Body, Cause, MAX_AIR, Posture, pos},
     bytes::{Put, Writer},
     containers::{Containers, Kind, MAX_FURNACES, Opened, ender_chest},
-    edits::{Edits, Failed, Flash},
+    edits::{Chunk, Edits, Failed, Flash},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
+    flowing::{Area, Flow},
     generated::ids::{
         block::{
             AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, LAVA, SLIME_BLOCK, STONE, SWEET_BERRY_BUSH,
@@ -183,12 +184,40 @@ impl Player {
     }
 }
 
+/// The largest parts of a game. They need a place of their own from the beginning, because the stack
+/// of a small board has no space for them, not even for a moment.
+pub struct Parts {
+    news: News,
+    pile: Pile,
+    containers: Containers,
+    flow: Flow,
+    area: Area,
+}
+
+impl Parts {
+    pub const fn new() -> Self {
+        Self {
+            news: News::new(),
+            pile: Pile::new(),
+            containers: Containers::new(),
+            flow: Flow::new(),
+            area: Area::new(),
+        }
+    }
+}
+
+impl Default for Parts {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub struct Game<'a, F> {
     pub world: World<'a, F>,
     /// Where players appear: the block at their feet.
     pub spawn: (i32, i32, i32),
     pub players: [Option<Player>; MAX_PLAYERS],
-    pub news: News,
+    pub news: &'a mut News,
     pub pile: &'a mut Pile,
     pub falling: FallingBlocks,
     pub containers: &'a mut Containers,
@@ -198,6 +227,7 @@ pub struct Game<'a, F> {
     next_tick: Option<u64>,
     pub(crate) random: Random,
     pub(crate) growth: Growth,
+    pub flow: &'a mut Flow,
     last_id: i32,
     /// How often [`Game::tidy_up`] was called.
     rounds: usize,
@@ -207,22 +237,24 @@ pub struct Game<'a, F> {
 const ROUNDS: usize = 16;
 
 impl<'a, F: Flash> Game<'a, F> {
-    /// Both `pile` and `containers` must be new.
-    pub fn new(
-        seed: u32,
-        edits: Edits<'a, F>,
-        pile: &'a mut Pile,
-        containers: &'a mut Containers,
-    ) -> Self {
+    /// The `parts` must be new.
+    pub fn new(seed: u32, edits: Edits<'a, F>, parts: &'a mut Parts) -> Self {
+        let Parts {
+            news,
+            pile,
+            containers,
+            flow,
+            area,
+        } = parts;
         let terrain = Terrain::new(seed);
-        let mut world = World::new(terrain, edits);
+        let mut world = World::new(terrain, edits, area);
         // If that fails, the furnaces go on once someone opens them.
         let _ = containers.restore(&mut world);
         Self {
             spawn: world.terrain.spawn(),
             world,
             players: [const { None }; MAX_PLAYERS],
-            news: News::new(),
+            news,
             pile,
             falling: FallingBlocks::new(),
             containers,
@@ -230,6 +262,7 @@ impl<'a, F: Flash> Game<'a, F> {
             next_tick: None,
             random: Random::new(seed),
             growth: Growth::new(),
+            flow,
             last_id: 0,
             rounds: 0,
         }
@@ -323,7 +356,10 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Does small tasks that can wait. Call this every 500 ms.
     pub fn tidy_up(&mut self) -> Result<(), Failed> {
-        self.world.edits.tidy_up()?;
+        // That takes long, and so does water that flows.
+        if self.flow.is_idle() || self.rounds.is_multiple_of(4) {
+            self.world.edits.tidy_up()?;
+        }
         // Players leave without a word when the power goes out, so they are stored now and then.
         self.rounds += 1;
         if self.rounds.is_multiple_of(ROUNDS) {
@@ -411,7 +447,8 @@ impl<'a, F: Flash> Game<'a, F> {
     fn tick(&mut self) -> Result<(), Failed> {
         self.ticks = self.ticks.wrapping_add(1);
         self.pile.tick(&mut self.world);
-        let mut result = self.let_fall().and(self.burn()).and(self.grow());
+        let mut result = self.let_fall().and(self.burn());
+        result = result.and(self.flow()).and(self.grow());
         for slot in 0..MAX_PLAYERS {
             let Some(player) = &mut self.players[slot] else {
                 continue;
@@ -1106,17 +1143,22 @@ impl<'a, F: Flash> Game<'a, F> {
             if !breaks || except == Some(at) {
                 continue;
             }
-            let mut stacks = [Stack::default(); 8];
-            let mut count = 0;
-            mining::drops(old, tool, &mut self.random, |stack| {
-                if count < stacks.len() {
-                    stacks[count] = stack;
-                    count += 1;
-                }
-            });
-            for &stack in &stacks[..count] {
-                self.drop_from(at, stack);
+            self.drop_block(at, old, tool);
+        }
+    }
+
+    /// Lets the items that a block consists of pop out of a place.
+    pub(crate) fn drop_block(&mut self, at: Pos, state: u16, tool: u16) {
+        let mut stacks = [Stack::default(); 8];
+        let mut count = 0;
+        mining::drops(state, tool, &mut self.random, |stack| {
+            if count < stacks.len() {
+                stacks[count] = stack;
+                count += 1;
             }
+        });
+        for &stack in &stacks[..count] {
+            self.drop_from(at, stack);
         }
     }
 
@@ -1269,21 +1311,10 @@ impl<'a, F: Flash> Game<'a, F> {
             LAVA => LAVA_BUCKET,
             _ => return Ok(()),
         };
-        // Water comes back if there is enough of it around.
-        let sides = [
-            Direction::North,
-            Direction::South,
-            Direction::West,
-            Direction::East,
-        ];
-        let around = sides.map(|side| self.world.block(at.next(side)) == WATER);
-        let refills = liquid == WATER && around.iter().filter(|&&water| water).count() >= 2;
-        if !refills {
-            let mut draft = Draft::new(&mut self.world);
-            draft.remove(at);
-            let changes = draft.finish();
-            self.apply(&changes)?;
-        }
+        let mut draft = Draft::new(&mut self.world);
+        draft.remove(at);
+        let changes = draft.finish();
+        self.apply(&changes)?;
         let survival = |p: &Player| p.mode == Mode::Survival;
         if self.players[slot].as_ref().is_some_and(survival) {
             self.with_inventory(slot, |i, thrown| i.use_up(hand, full, thrown));
@@ -1339,7 +1370,7 @@ impl<'a, F: Flash> Game<'a, F> {
             }
         }
         changes.iter().for_each(|(at, _)| self.loosen(at));
-        Ok(())
+        changes.iter().try_for_each(|(at, _)| self.wake(at))
     }
 
     /// Shows the ores next to a block that was removed.
@@ -1370,6 +1401,39 @@ impl<'a, F: Flash> Game<'a, F> {
             p.i64(pack(at));
             p.varint(state.into());
         });
+    }
+}
+
+/// Shows everyone many blocks at once, which must all be in these chunks.
+pub(crate) fn show<I: Iterator<Item = (Pos, u16)>>(
+    news: &mut News,
+    chunks: impl Iterator<Item = Chunk>,
+    blocks: impl Fn() -> I,
+) {
+    /// As many as fit into one packet, with 4 bytes for each.
+    const MOST: usize = (LONGEST_NEWS - 24) / 4;
+    let height = |at: Pos| at.y >> 4;
+    for chunk in chunks {
+        let inside = || blocks().filter(|(at, _)| (at.x >> 4, at.z >> 4) == chunk);
+        let (from, to) = inside().fold((i32::MAX, i32::MIN), |(from, to), (at, _)| {
+            (from.min(height(at)), to.max(height(at)))
+        });
+        for y in from..=to {
+            let blocks = || inside().filter(|&(at, _)| height(at) == y);
+            let count = blocks().count();
+            for first in (0..count).step_by(MOST) {
+                news.publish(None, |p| {
+                    let bits = |value: i32, bits: u32| i64::from(value) & ((1 << bits) - 1);
+                    p.varint(clientbound::SECTION_BLOCKS_UPDATE);
+                    p.i64(bits(chunk.0, 22) << 42 | bits(chunk.1, 22) << 20 | bits(y, 20));
+                    p.varint((count - first).min(MOST) as i32);
+                    for (at, state) in blocks().skip(first).take(MOST) {
+                        let place = (at.x & 15) << 8 | (at.z & 15) << 4 | at.y & 15;
+                        p.varint(i32::from(state) << 12 | place);
+                    }
+                });
+            }
+        }
     }
 }
 

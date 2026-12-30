@@ -11,9 +11,9 @@ use embassy_net::{Stack, StackResources, tcp::TcpSocket};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_backtrace as _;
-use esp_hal::{clock::CpuClock, timer::timg::TimerGroup};
+use esp_hal::{clock::CpuClock, rtc_cntl::Rwdt, timer::timg::TimerGroup};
 use firmware::{
-    chunks, names,
+    chunks, names, restart,
     status::{self, write_all},
     storage::{self, WorldFlash},
     update, wifi,
@@ -21,10 +21,8 @@ use firmware::{
 use log::info;
 use mc_core::{
     cache::{Cached, Memory},
-    containers::Containers,
     edits::{Edits, Index},
-    game::{Game, MAX_PLAYERS},
-    loose::Pile,
+    game::{Game, MAX_PLAYERS, Parts},
     session::{Host, Output, SEND_BUFFER, Session},
     terrain::Terrain,
 };
@@ -35,8 +33,6 @@ esp_bootloader_esp_idf::esp_app_desc!();
 const PORT: u16 = 25565;
 /// Decides what the world looks like. Changing it also removes everything that was built.
 const SEED: u32 = 1;
-/// Heap for the Wi-Fi driver, on top of what the bootloader leaves behind.
-const EXTRA_HEAP_BYTES: usize = 4 * 1024;
 /// How often to look for news while a client sends nothing.
 const TICK: Duration = Duration::from_millis(50);
 
@@ -66,9 +62,9 @@ impl Buffers {
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    let watchdog = restart::if_it_hangs(peripherals.RTC_TIMER);
     esp_log::init_uart!(peripherals);
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE);
-    esp_alloc::heap_allocator!(size: EXTRA_HEAP_BYTES);
     esp_rtos::start(TimerGroup::new(peripherals.TIMG0).timer0);
 
     static RESOURCES: StaticCell<StackResources<{ MAX_PLAYERS + 4 }>> = StaticCell::new();
@@ -93,12 +89,11 @@ async fn main(spawner: Spawner) -> ! {
     info!("World opened in {time} ms, {used} of {size} pages used");
 
     // These are large, so they must not be on the stack even for a moment.
-    static PILE: ConstStaticCell<Pile> = ConstStaticCell::new(Pile::new());
-    static CONTAINERS: ConstStaticCell<Containers> = ConstStaticCell::new(Containers::new());
+    static PARTS: ConstStaticCell<Parts> = ConstStaticCell::new(Parts::new());
     static BUFFER: ConstStaticCell<[u8; SEND_BUFFER]> = ConstStaticCell::new([0; _]);
     static SHARED: StaticCell<SharedMutex> = StaticCell::new();
     let shared = SHARED.init(Mutex::new(Shared {
-        game: Game::new(SEED, edits, PILE.take(), CONTAINERS.take()),
+        game: Game::new(SEED, edits, PARTS.take()),
         buffer: BUFFER.take(),
     }));
     chunks::start(peripherals.CPU_CTRL, Terrain::new(SEED));
@@ -110,7 +105,7 @@ async fn main(spawner: Spawner) -> ! {
     }
 
     spawner.spawn(tidy_up(shared).unwrap());
-    spawner.spawn(measure_delays(shared).unwrap());
+    spawner.spawn(measure_delays(shared, watchdog).unwrap());
 
     static UPDATE: ConstStaticCell<update::Buffers> = ConstStaticCell::new(update::Buffers::new());
     spawner.spawn(update::serve(stack, peripherals.FLASH, UPDATE.take()).unwrap());
@@ -132,9 +127,10 @@ async fn tidy_up(shared: &'static SharedMutex) {
     }
 }
 
-/// Measures how late things happen that are due in every tick, for the statistics.
+/// Measures how late things happen that are due in every tick, for the statistics. As long as that
+/// works, nothing hangs.
 #[embassy_executor::task]
-async fn measure_delays(shared: &'static SharedMutex) {
+async fn measure_delays(shared: &'static SharedMutex, mut watchdog: Rwdt) {
     Timer::after_secs(3).await; // Wi-Fi blocks everything while it starts
     let mut due = Instant::now();
     loop {
@@ -142,6 +138,7 @@ async fn measure_delays(shared: &'static SharedMutex) {
         Timer::at(due).await;
         drop(shared.lock().await);
         status::count_tick(due.elapsed());
+        watchdog.feed();
     }
 }
 

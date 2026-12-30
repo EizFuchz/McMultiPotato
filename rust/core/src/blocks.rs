@@ -42,6 +42,13 @@ pub mod flags {
     pub const LOG: u16 = 1024;
     /// No light from above gets through. See [`gives_shade`](super::gives_shade).
     pub const SHADE: u16 = 2048;
+    /// Water and lava wash it away.
+    pub const WASHED: u16 = 4096;
+    /// Water doesn't get out through any side when it is waterlogged. See
+    /// [`open_sides`](super::open_sides).
+    pub const SEALED: u16 = 8192;
+    pub const SEALED_BELOW: u16 = 16384;
+    pub const SEALED_BACK: u16 = 32768;
 }
 
 /// How the direction of a new block is found.
@@ -492,18 +499,11 @@ impl<'a, W: Blocks> Draft<'a, W> {
         self.settle();
     }
 
-    /// Leaves air, or water if there is water around.
+    /// Leaves air, or the water that was in the block.
     fn clear(&mut self, at: Pos) {
         let state = self.block(at);
         let wet = Block::of(state).get(state, Property::Waterlogged) == Some(TRUE);
-        let flooded = |draft: &mut Self| {
-            let around = [Up, North, South, West, East];
-            state != WATER
-                && around
-                    .iter()
-                    .any(|&side| draft.block(at.next(side)) == WATER)
-        };
-        let empty = if wet || flooded(self) { WATER } else { AIR };
+        let empty = if wet { WATER } else { AIR };
         self.set(at, empty);
     }
 
@@ -576,7 +576,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
         let block = Block::of(state); // a sign or torch at a wall is a different block
         let water = if old == WATER { TRUE } else { FALSE };
         let state = block.with(state, Property::Waterlogged, water);
-        let state = hardened(state).filter(|_| old == WATER).unwrap_or(state);
+        let state = hardened(state).filter(|_| is_wet(old)).unwrap_or(state);
 
         let below = self.block(at.next(Down));
         let stands = |below: u16| Block::of(below).has(flags::SOLID) || Block::of(below).is(block);
@@ -908,6 +908,44 @@ pub fn gives_shade(state: u16) -> bool {
         Rule::Stairs => block.get(state, Property::Half) == Some(1),
         _ => block.has(flags::SHADE),
     }
+}
+
+/// The sides through which water can get into a block and out of it, one bit for each direction.
+pub fn open_sides(state: u16) -> u8 {
+    const ALL: u8 = 0b11_1111;
+    let block = Block::of(state);
+    let get = |property| block.get(state, property);
+    let facing = block.facing(state);
+    let is_upper = get(Property::Half) == Some(0);
+    let end = if is_upper { Up } else { Down };
+    let closed = match block.rule {
+        _ if block.has(flags::SEALED) => return 0,
+        Rule::Stairs => {
+            let front = facing.unwrap_or(North);
+            // Outer corners have no side that is closed.
+            let (back, side) = match get(Property::Stairs) {
+                Some(1) => (Some(front), Some(front.clockwise().opposite())),
+                Some(2) => (Some(front), Some(front.clockwise())),
+                Some(0) => (Some(front), None),
+                _ => (None, None),
+            };
+            [Some(end), back, side]
+        }
+        Rule::Trapdoor if get(Property::Open) == Some(TRUE) => {
+            [facing.map(Direction::opposite), None, None]
+        }
+        Rule::Trapdoor => [Some(end), None, None],
+        _ => match get(Property::Slab) {
+            Some(0) => [Some(Up), None, None],
+            Some(1) => [Some(Down), None, None],
+            Some(_) => return 0,
+            None if block.has(flags::SEALED_BELOW) => [Some(Down), None, None],
+            None if block.has(flags::SEALED_BACK) => [facing.map(Direction::opposite), None, None],
+            None => [None; 3],
+        },
+    };
+    let bits = closed.into_iter().flatten();
+    bits.fold(ALL, |open, side| open & !(1 << side as u8))
 }
 
 /// How bright a block is, from 0 to 15.

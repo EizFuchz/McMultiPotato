@@ -3,28 +3,32 @@
 use crate::{
     blocks::{Blocks, Pos, gives_shade, light},
     edits::{Chunk, Edits, Failed, Flash, place, position},
+    flowing::Area,
     generated::ids::block::AIR,
     terrain::{MIN_Y, Terrain},
 };
 
 /// A column with its trees takes this many times as long as one without.
-const PILLAR: u32 = 3;
+pub(crate) const PILLAR: u32 = 3;
 
 pub struct World<'a, F> {
     pub terrain: Terrain,
     /// Only [`World::set`] and [`World::fill`] may change blocks here.
     pub edits: Edits<'a, F>,
-    recent: Recent,
+    pub(crate) recent: Recent,
+    /// Where water and lava flow at the moment.
+    pub(crate) area: &'a mut Area,
     /// Counts the columns of the generated world that were worked out.
     pub columns: u32,
 }
 
 impl<'a, F: Flash> World<'a, F> {
-    pub fn new(terrain: Terrain, edits: Edits<'a, F>) -> Self {
+    pub fn new(terrain: Terrain, edits: Edits<'a, F>, area: &'a mut Area) -> Self {
         Self {
             terrain,
             edits,
             recent: Recent::new(),
+            area,
             columns: 0,
         }
     }
@@ -39,21 +43,15 @@ impl<'a, F: Flash> World<'a, F> {
     pub fn set(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
         self.edits.set(at.x, at.y, at.z, state)?;
         self.recent.put(at, state);
+        self.area.note(at, state);
         Ok(())
     }
 
     /// Stores many blocks at once. Those with the number `n` in the box get the state `n - 1`.
     pub fn fill(&mut self, grid: &Grid, states: &[u16]) -> Result<(), Failed> {
         let changes = || (grid.iter()).map(|(at, number)| (at, states[usize::from(number) - 1]));
-        for chunk in grid.chunks() {
-            let inside = changes().filter(|(at, _)| (at.x >> 4, at.z >> 4) == chunk);
-            let stored = inside.map(|(at, state)| (position(at.x, at.y, at.z), state));
-            if let Err(error) = self.edits.set_all(chunk, stored) {
-                self.recent = Recent::new(); // some of it may be stored
-                return Err(error);
-            }
-        }
-        changes().for_each(|(at, state)| self.recent.put(at, state));
+        store(&mut self.edits, &mut self.recent, grid.chunks(), changes)?;
+        changes().for_each(|(at, state)| self.area.note(at, state));
         Ok(())
     }
 
@@ -162,13 +160,32 @@ impl<'a, F: Flash> World<'a, F> {
     }
 }
 
-fn pos_of(chunk: Chunk, position: u32) -> Pos {
+/// Stores many blocks at once, which must all be in these chunks.
+pub(crate) fn store<F: Flash, I: Iterator<Item = (Pos, u16)>>(
+    edits: &mut Edits<'_, F>,
+    recent: &mut Recent,
+    chunks: impl Iterator<Item = Chunk>,
+    changes: impl Fn() -> I,
+) -> Result<(), Failed> {
+    for chunk in chunks {
+        let inside = changes().filter(|(at, _)| (at.x >> 4, at.z >> 4) == chunk);
+        let stored = inside.map(|(at, state)| (position(at.x, at.y, at.z), state));
+        if let Err(error) = edits.set_all(chunk, stored) {
+            *recent = Recent::new(); // some of it may be stored
+            return Err(error);
+        }
+    }
+    changes().for_each(|(at, state)| recent.put(at, state));
+    Ok(())
+}
+
+pub(crate) fn pos_of(chunk: Chunk, position: u32) -> Pos {
     let (x, y, z) = place(chunk, position);
     Pos { x, y, z }
 }
 
 /// All chunks that a box reaches into.
-fn chunks(corner: Pos, size: [i32; 3]) -> impl Iterator<Item = Chunk> {
+pub(crate) fn chunks(corner: Pos, size: [i32; 3]) -> impl Iterator<Item = Chunk> {
     let x = corner.x >> 4..=(corner.x + size[0] - 1) >> 4;
     let z = corner.z >> 4..=(corner.z + size[2] - 1) >> 4;
     x.flat_map(move |x| z.clone().map(move |z| (x, z)))
@@ -274,7 +291,7 @@ impl Grid {
 ///
 /// One action looks at the same few blocks several times, and looking one up means searching
 /// everything that was ever changed in its chunk.
-struct Recent {
+pub(crate) struct Recent {
     places: [Pos; RECENT],
     states: [u16; RECENT],
 }

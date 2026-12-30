@@ -17,10 +17,8 @@ use std::{
 use mc_core::{
     bytes::Writer,
     chunk::{self, Scratch},
-    containers::Containers,
     edits::{Edits, Index},
-    game::Game,
-    loose::Pile,
+    game::{Game, Parts},
     session::{Host, Output, SEND_BUFFER, Session},
 };
 use storage::FileFlash;
@@ -50,10 +48,9 @@ fn main() -> io::Result<()> {
     let (used, size) = edits.usage();
     println!("World {seed} is in {file}, {used} of {size} pages used");
 
-    let pile = Box::leak(Box::new(Pile::new()));
-    let containers = Box::leak(Box::new(Containers::new()));
+    let parts = Box::leak(Box::new(Parts::new()));
     let server: &Server = Box::leak(Box::new(Server {
-        game: Mutex::new(Game::new(seed, edits, pile, containers)),
+        game: Mutex::new(Game::new(seed, edits, parts)),
         begin: Instant::now(),
     }));
     thread::spawn(|| {

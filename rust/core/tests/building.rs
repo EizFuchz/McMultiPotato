@@ -318,20 +318,22 @@ fn digging_under_water_and_plants() {
         let mut columns = near.map(|(x, z)| (x, i32::from(terrain.column(x, z).ground), z));
         columns.find(|&(x, y, z)| (1..=depth).all(|i| terrain.block(x, y + i, z) == wanted))
     };
-    let mut dig = |(x, y, z): At| {
+    let mut dig = |(x, y, z): At, ticks| {
         client.stand(
             [f64::from(x) + 0.5, f64::from(y) + 1.0, f64::from(z) + 0.5],
             0.0,
             90.0,
         );
         client.dig((x, y, z));
-        client.read();
+        client.wait(ticks);
         look(&game, (x, y, z))
     };
     let sea = find(block::WATER, 5).unwrap();
-    assert_eq!(dig(sea), block::WATER);
+    assert_eq!(dig(sea, 1), block::AIR);
+    // It takes a moment until the water flows in.
+    assert_eq!(dig(sea, 5), block::WATER + 8);
     let meadow = find(block::SHORT_GRASS, 1).unwrap();
-    assert_eq!(dig(meadow), block::AIR);
+    assert_eq!(dig(meadow, 1), block::AIR);
     assert_eq!(look(&game, step(meadow, UP)), block::AIR);
 }
 

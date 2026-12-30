@@ -301,6 +301,13 @@ pub fn blocks(
         let is_air = ["air", "cave_air", "void_air"].contains(&name);
         flag("GIVES_WAY", gives_way.contains(name) || is_air);
         flag("LOG", logs.contains(name));
+        const ALL_BUT_BELOW: u64 = 0b11_1110;
+        const ALL_BUT_BACK: u64 = 0b11_0111;
+        let (sides, holds, washed) = survival.fluids(name)?;
+        flag("WASHED", washed && !is_air);
+        flag("SEALED", holds && sides == 0);
+        flag("SEALED_BELOW", (holds || washed) && sides == ALL_BUT_BELOW);
+        flag("SEALED_BACK", holds && sides == ALL_BUT_BACK);
         let (breaking, needs_tool) = survival.block(number, block)?;
         if needs_tool {
             flags.push("NEEDS_TOOL");

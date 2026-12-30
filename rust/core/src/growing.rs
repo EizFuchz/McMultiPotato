@@ -9,7 +9,7 @@ use crate::{
     blocks::{Block, Blocks, Direction, Draft, Pos, Property, Rule, flags, gives_shade, is_wet},
     bytes::Put,
     edits::{Failed, Flash, PLACES, place},
-    game::Game,
+    game::{Game, show},
     generated::ids::{block::*, item, packet::play::clientbound},
     inventory::Stack,
     mining::Random,
@@ -22,6 +22,8 @@ const TURN: u32 = 4096 / 3;
 /// How much [`effort`](World::effort) there may be per tick. When there is more to do, everything
 /// takes longer.
 const EFFORT: u32 = 256;
+/// How much of it is needed for every stored change, without looking up the ground.
+const CHANGE: u32 = 1;
 /// Plants need this much light to grow.
 const LIGHT: u8 = 9;
 
@@ -318,6 +320,9 @@ impl<F: Flash> Game<'_, F> {
         let (_, pages) = self.world.edits.usage();
         // Many pages in a row may need more time than others. Empty ones make up for that later.
         self.growth.owed = (self.growth.owed + pages).min(pages / 4 * TURN);
+        // What is stored one after the other is often the same. These are a state, whether it has
+        // turns and whether it smothers grass.
+        let mut last_kind = (AIR, has_turns(AIR), smothers(AIR));
         let mut is_first = true;
         let mut end = self.world.effort().wrapping_add(EFFORT);
         let mut result = Ok(());
@@ -339,8 +344,13 @@ impl<F: Flash> Game<'_, F> {
                     let (x, y, z) = place(chunk, position);
                     let at = Pos { x, y, z };
                     let last = self.world.edits.last;
-                    let ground = self.ground_below(at, state);
-                    if has_turns(state) || ground.is_some() {
+                    self.world.columns = self.world.columns.wrapping_add(CHANGE);
+                    if state != last_kind.0 {
+                        last_kind = (state, has_turns(state), smothers(state));
+                    }
+                    let (_, has_turns, smothers) = last_kind;
+                    let ground = self.ground_below(at, smothers);
+                    if has_turns || ground.is_some() {
                         let known = match &mut known {
                             Some(known) => known,
                             None => {
@@ -613,7 +623,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// What a changed block does to the ground of the generated world below it, if anything.
-    fn ground_below(&mut self, at: Pos, state: u16) -> Option<Ground> {
+    fn ground_below(&mut self, at: Pos, smothers: bool) -> Option<Ground> {
         let below = at.y - 1;
         let column = self.world.terrain.column(at.x, at.z);
         self.world.columns = self.world.columns.wrapping_add(1);
@@ -621,7 +631,7 @@ impl<F: Flash> Game<'_, F> {
         let look = column.kind.look();
         let is_grass = below == ground && Block::of(look.top).default == GRASS_BLOCK;
         let is_dirt = (ground - FILLER..ground).contains(&below) && look.filler == DIRT;
-        match smothers(state) {
+        match smothers {
             true => is_grass.then_some(Ground::Smothered),
             false => is_dirt.then_some(Ground::Bare),
         }
@@ -754,26 +764,8 @@ impl<F: Flash> Game<'_, F> {
 
     /// Shows everyone many blocks that were stored with [`World::fill`].
     fn show_all(&mut self, grid: &Grid, states: &[u16]) {
-        let section = |at: Pos| (at.x >> 4, at.y >> 4, at.z >> 4);
-        for (x, z) in grid.chunks() {
-            for y in grid.corner.y >> 4..=(grid.corner.y + grid.size[1] - 1) >> 4 {
-                let blocks = || grid.iter().filter(|&(at, _)| section(at) == (x, y, z));
-                let count = blocks().count();
-                if count == 0 {
-                    continue;
-                }
-                self.news.publish(None, |p| {
-                    let bits = |value: i32, bits: u32| i64::from(value) & ((1 << bits) - 1);
-                    p.varint(clientbound::SECTION_BLOCKS_UPDATE);
-                    p.i64(bits(x, 22) << 42 | bits(z, 22) << 20 | bits(y, 20));
-                    p.varint(count as i32);
-                    for (at, number) in blocks() {
-                        let place = (at.x & 15) << 8 | (at.z & 15) << 4 | at.y & 15;
-                        p.varint(i32::from(states[usize::from(number) - 1]) << 12 | place);
-                    }
-                });
-            }
-        }
+        let blocks = || (grid.iter()).map(|(at, number)| (at, states[usize::from(number) - 1]));
+        show(self.news, grid.chunks(), blocks);
     }
 
     /// Lets a player's fall end on farmland, which may turn it into dirt.

@@ -4,8 +4,9 @@
 //! client the place where they come to rest.
 
 use crate::{
-    blocks::{Block, Blocks, Direction, Pos, flags, is_wet},
+    blocks::{Block, Blocks, Pos, flags},
     body::pos,
+    flowing::current,
     inventory::Stack,
 };
 
@@ -13,6 +14,9 @@ use crate::{
 pub const MAX_LOOSE: usize = 64;
 /// Items disappear after 5 minutes.
 const LIFETIME: u16 = 6000;
+/// As long as an item moves, the clients get its place after this many ticks.
+const CORRECTED: u16 = 20;
+const HEIGHT: f64 = 0.25;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Loose {
@@ -51,19 +55,52 @@ impl Loose {
 
     /// Whether a player who stands somewhere reaches it.
     pub fn is_near(&self, player: &[f64; 3]) -> bool {
-        const HALF: f64 = 0.125;
+        const HALF: f64 = HEIGHT / 2.0;
         let beside = |i: usize| (self.at[i] - player[i]).abs() < 1.3 + HALF;
         let height = self.at[1] - player[1];
         beside(0) && beside(2) && height > -0.5 - 2.0 * HALF && height < 1.8 + 0.5
     }
 
     /// Moves it for one tick. Returns whether it came to rest.
-    fn fall(&mut self, world: &mut impl Blocks) -> bool {
+    fn go(&mut self, world: &mut impl Blocks) -> bool {
         const GRAVITY: f32 = 0.04;
         const DRAG: f32 = 0.98;
         const FRICTION: f32 = 0.6 * DRAG;
-        let mut is_solid = |at: [f64; 3]| Block::of(world.block(pos(at))).has(flags::SOLID);
+        let start = self.at;
+        let mut depth = 0.0;
+        let current = current(world, pos(self.at));
+        if let Some(current) = &current {
+            depth = (f64::from(pos(self.at).y) - self.at[1]) as f32 + current.height;
+        }
+        match current {
+            Some(current) if depth > 0.0 => {
+                let (most, slower): (f32, f32) = if current.is_lava {
+                    (0.007 / 3.0, 0.95)
+                } else {
+                    (0.014, 0.99)
+                };
+                // The original pulls before and after everything has moved.
+                for _ in 0..self.age.min(2) {
+                    const LEAST: f32 = 0.0045;
+                    let is_slow = self.speed[0].abs() < 0.003 && self.speed[2].abs() < 0.003;
+                    let pull = if is_slow { most.max(LEAST) } else { most };
+                    let speed = self.speed.iter_mut().zip(current.pull);
+                    speed.for_each(|(speed, way)| *speed += way * pull);
+                }
+                if depth > 0.1 {
+                    self.speed[0] *= slower;
+                    self.speed[2] *= slower;
+                    if self.speed[1] < 0.06 {
+                        self.speed[1] += 0.0005;
+                    }
+                } else {
+                    self.speed[1] -= GRAVITY;
+                }
+            }
+            _ => self.speed[1] -= GRAVITY,
+        }
 
+        let mut is_solid = |at: [f64; 3]| Block::of(world.block(pos(at))).has(flags::SOLID);
         for i in [0, 2] {
             let mut next = self.at;
             next[i] += f64::from(self.speed[i]);
@@ -73,7 +110,6 @@ impl Loose {
                 self.at = next;
             }
         }
-        self.speed[1] -= GRAVITY;
         let next = self.at[1] + f64::from(self.speed[1]);
         let mut landed = false;
         if self.speed[1] <= 0.0 {
@@ -90,26 +126,20 @@ impl Loose {
                 self.speed[1] = 0.0;
                 landed = true;
             }
+        } else if is_solid([self.at[0], next + HEIGHT, self.at[2]]) {
+            self.speed[1] = 0.0;
+            landed = true; // there is a block above it in the water
         }
         if !landed {
             self.at[1] = next;
         }
         let slower = if landed { FRICTION } else { DRAG };
         self.speed = self.speed.map(|speed| speed * slower);
-        landed && self.speed[0].abs() < 0.01 && self.speed[2].abs() < 0.01
-    }
-
-    /// Items in water rise to the surface. Returns whether it is there.
-    fn float(&mut self, world: &mut impl Blocks) -> bool {
-        let above = pos(self.at).next(Direction::Up);
-        let surface = f64::from(above.y) - 0.2;
-        self.speed = [0.0; 3];
-        if is_wet(world.block(above)) {
-            self.at[1] += 0.05;
-            return false;
-        }
-        self.at[1] = (self.at[1] + 0.05).min(surface);
-        self.at[1] >= surface
+        // In the water it goes up and down a little for ever, but nobody has to know that.
+        let floats = depth > 0.0 && depth < 0.2 && self.speed[1].abs() < 0.05;
+        let is_still =
+            |i: usize| (self.at[i] - start[i]).abs() < 0.001 && self.speed[i].abs() < 0.01;
+        (landed || floats) && is_still(0) && is_still(2)
     }
 }
 
@@ -159,16 +189,13 @@ impl Pile {
             if item.resting {
                 continue;
             }
-            let rests = if is_wet(world.block(pos(item.at))) {
-                item.float(world)
-            } else {
-                item.fall(world)
-            };
-            if rests {
+            if item.go(world) {
                 item.resting = true;
                 item.speed = [0.0; 3];
                 item.revision = item.revision.wrapping_add(1);
                 self.join(i);
+            } else if item.age.is_multiple_of(CORRECTED) {
+                item.revision = item.revision.wrapping_add(1);
             }
         }
     }
@@ -201,7 +228,7 @@ impl Pile {
         for item in self.items.iter_mut().flatten() {
             let at = pos(item.at);
             let beside = |a: i32, b: i32| (a - b).abs() <= 1;
-            if at.x == changed.x && at.z == changed.z && beside(at.y, changed.y) {
+            if beside(at.x, changed.x) && beside(at.y, changed.y) && beside(at.z, changed.z) {
                 item.resting = false;
             }
         }

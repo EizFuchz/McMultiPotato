@@ -6,11 +6,9 @@ use std::{cell::RefCell, collections::BTreeMap, net::Ipv4Addr, rc::Rc};
 use mc_core::{
     bytes::{Put, Reader, Writer},
     chunk::{self, Scratch},
-    containers::Containers,
     edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
-    game::Game,
+    game::{Game, Parts},
     generated::ids::{COMPRESSION_THRESHOLD, PROTOCOL, block, packet},
-    loose::Pile,
     session::{Host, Output, SEND_BUFFER, Session},
 };
 
@@ -65,9 +63,8 @@ pub type SharedGame = Rc<RefCell<Game<'static, Ram>>>;
 pub fn start(flash: &Ram) -> SharedGame {
     let index = Box::leak(Box::new(Index::new()));
     let edits = Edits::open(flash.clone(), Ram::SECTORS, 1, index).unwrap();
-    let pile = Box::leak(Box::new(Pile::new()));
-    let containers = Box::leak(Box::new(Containers::new()));
-    Rc::new(RefCell::new(Game::new(1, edits, pile, containers)))
+    let parts = Box::leak(Box::new(Parts::new()));
+    Rc::new(RefCell::new(Game::new(1, edits, parts)))
 }
 
 pub struct TestClient {

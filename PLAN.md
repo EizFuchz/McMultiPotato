@@ -13,7 +13,49 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
 - **Milestone 6: survival mode has started** (2026-12-30). The first part works with a real 26.3 client and with simulated players on the board, see below.
-- **Next:** flowing water and lava, if the board copes. Milestone 7 is deferred and may never be built.
+- **Next:** trying chests, farming and flowing water with a real client, then mobs and fighting. Milestone 7 is deferred and may never be built.
+
+### Milestone 6: flowing water and lava
+
+Tested with the original game's code on the PC, and with simulated players on the PC and on the board, not yet with a real client.
+
+- **Water and lava flow** like in the original game: as far, as fast, to the nearest way down, and away again when the source is gone. Two sources of water make a third one, also in fences, slabs and stairs.
+- **Lava and water** turn into obsidian, cobblestone and stone, and concrete powder hardens. Plants, torches and the like are washed away and drop their items.
+- **Items drift** with the current and float.
+
+What is missing: basalt, bubble columns, and lava that sets things on fire. When a lot flows at once, it gets slower instead of holding up the game.
+
+| Check | Result |
+|---|---|
+| 400 small random worlds with water and lava, compared with the original game's code | with one block at a time in the original order, 2 of 794 end differently, by one block each. The server takes blocks that lie close together first, and then 20 of 794 end differently, by a few blocks |
+| Which sides of 35,723 blocks let water through, compared in the same way | only scaffolding is different |
+| Items in six currents, compared in the same way | at most 0.7 blocks apart on the way, and 0.4 at the end |
+| One or two players who pour out water and lava and take it up again, on the board | water has spread after 1.8 to 2.2 seconds (1.75 in the original game), and lava after 4.5 |
+| Four players who do that and build all the time, on the board | water after 1.9 to 2.6 seconds; 99% of ticks at most 48 ms late, the latest 82 ms |
+| Four waterfalls from 25 blocks above natural ground, on the board | as fast as on the PC, 99% of ticks at most 14 ms late |
+| One step of a puddle, on the board | at most 9 to 12 ms to work it out, and 3 to 7 ms to store and send it |
+| One bucket of water on flat ground | 22 writes to the flash memory, and 31 when it dries, 5 pages in all |
+| A world from v0.4.2 | works in both directions |
+| Stack of the first core, and heap | 2 of 17 KB and 24 of 99 KB never used |
+| Size of the firmware | 1,112 of the 1,280 KB it can have |
+
+- **One small area at a time** (`rust/core/src/flowing.rs`): each block that flows looks at many others around it, and looking one up in the storage can take 0.1 ms. So the server notes what matters about 32 × 4 × 32 blocks in one byte each, lets everything flow there that is due, and stores and sends it as one change. When the area moves, it keeps what still lies inside. With 16 × 16 blocks, one puddle needed nine areas for each step.
+- **Up to 384 blocks can wait** in 4 bytes each. If there are more, or after a restart, the server looks through the stored changes near players for water that isn't done.
+- **Measuring on the board changed a lot.** The first version needed up to 61 ms for one step of a single puddle, longer than a tick. Water looks for the nearest way down, and that search followed every path on its own. Now it looks at each place once and notes from which sides it can be reached, with the same result in 35,905 searches. The table with all 1,286 kinds of blocks is in the slow flash memory, so air, water and lava no longer need it, and neither does a block of the same kind as the one before.
+- **At most about 15 ms per tick** go to flowing. The rest waits for the next tick, and packing the storage waits as well while something flows.
+- **Large parts of the game have their own place in memory.** They used to be put together on the stack, which was too small once the area for flowing came in, and a test version didn't start.
+
+### Updates that can't start
+
+An update that crashed right at the start left the board in a loop until someone held BOOT. Now a new version has to reach the network before it counts. If it restarts earlier, the bootloader goes back to the version before. This needs a bootloader that was built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`; the one that `espflash` brings along doesn't do it. So far only one of the boards has it.
+
+Crashes used to stop the board until someone unplugged it. Now it restarts at once, and a watchdog restarts it after 20 seconds if the server hangs. What was built is safe either way.
+
+| New version, tried on the board | The version before is back on the network |
+|---|---|
+| Crashes when it starts | 2 seconds later |
+| Hangs when it starts | 22 seconds later |
+| Can't connect to the network | after the 2 minutes it gets for that (tried with 15 seconds) |
 
 ### Milestone 6: farming
 
@@ -41,7 +83,7 @@ What is missing: only blocks that somebody placed or changed grow, not the plant
 
 - **The server doesn't pick random blocks** (`rust/core/src/growing.rs`). The original game picks three in each cube of 16 blocks in every tick, thousands of times per tick for four players. Here, only changed blocks can grow, and those are exactly what the storage holds. So the server goes through the storage from start to end, once every 1,365 ticks: the time the original game needs on average until it picks the same block again. Most of these blocks are stone or planks and cost almost nothing.
 - **Whole pages at once**: whether a change still counts, and what is above and below it, takes one look through its chunk for all 58 changes on a page. One after the other, a chunk with 1,280 changes took up to 25 ms per tick.
-- **A limit per tick, and catching up later**: growing may read about 32 pages per tick. Changed chunks often lie close together in the flash memory, and the empty part after them makes up for the time.
+- **A limit per tick, and catching up later**: growing gets about 3 ms per tick, and took at most 7 ms with four players. Changed chunks often lie close together in the flash memory, and the empty part after them makes up for the time.
 - **Sugar cane and cactuses count to 2 instead of 16** before they grow, with a chance that gives the same speed. Each step is a write to the flash memory, so this spares it.
 - **A tree is stored and sent as one change**, not block by block.
 

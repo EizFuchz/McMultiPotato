@@ -12,14 +12,18 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.server.WorldLoader;
 import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.SpreadingSnowyBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.material.FlowingFluid;
 
 /** Writes the facts about blocks and items that the official server's reports leave out. */
 public class Facts {
@@ -31,7 +35,7 @@ public class Facts {
 
         StringJoiner hardness = new StringJoiner(",\n"), tools = new StringJoiner(",\n");
         StringJoiner heights = new StringJoiner(",\n"), conductors = new StringJoiner(",\n");
-        StringJoiner supports = new StringJoiner(",\n"), shades = new StringJoiner(",\n");
+        StringJoiner supports = new StringJoiner(",\n"), shades = new StringJoiner(",\n"), fluids = new StringJoiner(",\n");
         for (var block : BuiltInRegistries.BLOCK) {
             var name = BuiltInRegistries.BLOCK.getKey(block);
             hardness.add("\"" + name + "\": " + block.defaultDestroyTime());
@@ -39,6 +43,7 @@ public class Facts {
             heights.add("\"" + name + "\": " + (shape.isEmpty() ? 0 : shape.max(Direction.Axis.Y)));
             if (block.defaultBlockState().isRedstoneConductor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) conductors.add("\"" + name + "\"");
             if (block.defaultBlockState().requiresCorrectToolForDrops()) tools.add("\"" + name + "\"");
+            fluids.add("\"" + name + "\": [" + openSides(block) + ", " + (block instanceof LiquidBlockContainer) + ", " + isWashedAway(block) + "]");
             if (givesShade(block)) shades.add("\"" + name + "\"");
             if (isPicky(block)) supports.add("\"" + name + "\": [" + supportsOf(block) + "]");
         }
@@ -51,7 +56,7 @@ public class Facts {
         }
         out.println("{\"hardness\": {\n" + hardness + "},\n\"heights\": {\n" + heights + "},\n\"needs_tool\": [\n" + tools
             + "],\n\"conductors\": [\n" + conductors + "],\n\"crafting_leftovers\": {\n" + leftovers
-            + "},\n\"shades\": [\n" + shades + "],\n\"supports\": {\n" + supports + "},\n\"lights\": [\n" + lights() + "]}");
+            + "},\n\"shades\": [\n" + shades + "],\n\"fluids\": {\n" + fluids + "},\n\"supports\": {\n" + supports + "},\n\"lights\": [\n" + lights() + "]}");
         out.close();
         System.exit(0);
     }
@@ -98,6 +103,24 @@ public class Facts {
         below = block.defaultBlockState().trySetValue(BlockStateProperties.WATERLOGGED, false);
         beside = Blocks.AIR.defaultBlockState();
         return !(boolean) canStayAlive.invoke(null, Blocks.GRASS_BLOCK.defaultBlockState(), world, PLACE.below(2));
+    }
+
+    /** The sides through which water can get into a block and out of it, one bit for each. */
+    static int openSides(Block block) throws Exception {
+        var canPass = FlowingFluid.class.getDeclaredMethod("canPassThroughWall", Direction.class, BlockGetter.class, BlockPos.class,
+            BlockState.class, BlockPos.class, BlockState.class);
+        canPass.setAccessible(true);
+        int sides = 0;
+        for (var side : Direction.values()) {
+            var passes = (boolean) canPass.invoke(null, side, EmptyBlockGetter.INSTANCE, PLACE, block.defaultBlockState(), PLACE.relative(side),
+                Blocks.AIR.defaultBlockState());
+            if (passes) sides |= 1 << side.ordinal();
+        }
+        return sides;
+    }
+
+    static boolean isWashedAway(Block block) {
+        return !(block instanceof LiquidBlockContainer) && block.defaultBlockState().is(BlockTags.WASHED_AWAY_BY_FLUIDS);
     }
 
     static boolean canStay(Block block, Block support) {
