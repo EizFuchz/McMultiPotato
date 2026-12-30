@@ -9,7 +9,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 2: done** (2026-12-30). A real 26.3 client stayed in the world for over 20 minutes on the PC version and for 10 minutes on the board.
 - **Milestone 3: done** (2026-12-30). A real 26.3 client walked around the generated world on the PC version and on the board.
 - **Milestone 4: done** (2026-12-30). A real 26.3 client built on the board together with a simulated second player, and everything was still there after the board was unplugged. Two people at once have not been tested yet.
-- **Next:** milestone 5, optimisation.
+- **Milestone 5: in progress.** All speed targets are met. The 24-hour test with four simulated players started on 2026-12-30.
 
 First measurement on the board: 741 ns to encode, decode and check one VarInt (100,000 rounds, mostly 5-byte values, flash at 40 MHz DIO).
 
@@ -17,8 +17,9 @@ First measurement on the board: 741 ns to encode, decode and check one VarInt (1
 |---|---|
 | Test the shared code on the PC | `cargo test` in `rust/` |
 | Run the server on the PC, then join `localhost` with Minecraft 26.3 | `cargo run --release -p desktop` in `rust/` |
-| Build the firmware (`server` and `wifi_bench`) | `cargo build --release` in `rust/firmware/` |
+| Build the firmware (`server`, `chunk_bench` and `wifi_bench`) | `cargo build --release` in `rust/firmware/` |
 | Flash and show the log (hold BOOT) | `cargo run --release --bin server` in `rust/firmware/` |
+| Flash the chunk speed test and show its results (hold BOOT) | `cargo run --release --bin chunk_bench` in `rust/firmware/` |
 | Wi-Fi speed test, about 35 seconds | `cargo run --release -p wifi-bench -- 10.42.42.34 speed` in `rust/` |
 | Wi-Fi stability test, 1 hour | `cargo run --release -p wifi-bench -- 10.42.42.34 soak 60` in `rust/` |
 | Compare transmit power levels, about 75 seconds | `cargo run --release -p wifi-bench -- 10.42.42.34 power` in `rust/` |
@@ -46,7 +47,7 @@ What made the difference, starting from 54 kB/s with frequent timeouts:
 
 1. **Less transmit power.** From 12 dBm up, speed collapses within seconds and stays low until a restart, with ESP-IDF too. The cause is unknown; it is specific to this board or its surroundings. Between 3 and 7 dBm the speed is the same, so the firmware uses 5 dBm.
 2. **A better position.** Moving the board closer to the access point, with a new cable and USB port, raised the speed from about 300 to 400 kB/s.
-3. **Network code in instruction RAM** (`rust/firmware/ld/rwtext_hook.x`). In three alternating runs each, this averaged 760 kB/s with 1 stream and 739 with 4, against 413 and 398 from flash. It uses 49 KB of instruction RAM, which could not hold data for the server anyway. About 10 KB is left for other hot code, such as the chunk encoder.
+3. **Network code in instruction RAM** (`rust/firmware/ld/rwtext_hook.x`). In three alternating runs each, this averaged 760 kB/s with 1 stream and 739 with 4, against 413 and 398 from flash. It uses 49 KB of instruction RAM, which could not hold data for the server anyway. Since milestone 5, the busiest parts of the chunk code are there too, and about 1 KB is left.
 
 4. **Limits on Wi-Fi buffers** (`rust/firmware/src/wifi.rs`). By default the driver may hold 32 packets each way, and the heap peaked at 115 of 117 KB during the 1-hour run. Three alternating runs each:
 
@@ -113,6 +114,32 @@ Measured with two simulated players on the second board.
 - **Stored changes follow their chunk as normal block changes**, so the client works out light and shadows itself.
 - **Blocks follow their surroundings**: stairs, slabs, doors, beds, torches, fences and more. The rules come from tables made from the official server's reports. Falling blocks, flowing water and redstone are not included.
 - **Players are not protected from each other.** Everyone can change everything within reach.
+
+### Milestone 5 results so far (2026-12-30)
+
+| Check | v0.3.0 | Now | Target |
+|---|---|---|---|
+| Working out and compressing a chunk, average of 200 | 9.5 ms | 3.7 ms | 10 ms |
+| Chunk size with light, average of 40,000 | 841 bytes | 789 bytes | 3 KB |
+| Join with 121 chunks (5 chunks far) | 1.5 s | 0.6 s | 2 s for 81 chunks |
+| Join with 289 chunks (8 chunks far) | not possible | 1.3 s | none |
+| Four players joining at once | 2.4 s for 121 chunks each | 2.9 to 4.5 s for 289 each | none |
+| How late ticks are at the 99th percentile, 4 players flying and building | 50 ms (before using the second core) | 2 ms, 7.5 ms at worst | 50 ms |
+| Until a change is confirmed, during the same test | 13 ms (median), 209 ms (99%) | 10 ms (median), 167 ms (99%) | none |
+| Peak use of the 117 KB Wi-Fi heap | 72 KB | 73 KB | fits |
+| Resets in the middle of building, on the board | 8 of 8 without a lost confirmed change | 4 of 4 | none lost |
+| 24 hours with four simulated players | not tested | running | no failure |
+
+- **Loading code from flash was the real cost.** Flash delivers about 10 MB/s, so large unrolled code takes longer to load than to run. Small loops in instruction RAM won, and most of the speed came from doing less: noise for a whole chunk at once, layers as differences, and the compressor finding repetitions in whole words.
+- **The landscape is the same as before**, checked with 40,000 chunks, so existing worlds still fit what was built in them.
+- **The second core only works out chunks.** Wi-Fi, connections and the game stay on the first one, so a chunk no longer holds up anyone's actions.
+- **Players see 8 chunks far instead of 5**, and up to 4 batches of chunks can be on their way at once, as with the official server.
+- **Building stays fast in places that change a lot.** Every block that is looked up reads all stored pages of its chunk, and one action looks at about ten blocks. Outdated pages were only cleaned up when space ran out, so a chunk that kept changing would have become slower and slower: in a simulation, one lookup read over 860 pages, and now at most 34. Chunks are now packed while they grow, and the last 32 pages that were read stay in RAM (8 KB). Two players sending as fast as they can went from 90 to 180 changes per second.
+- **The board announces its name**, `multipotato-<last number of its address>.local`. This removes a wait of several seconds before joining by address, because the router then knows the name when Windows asks for it. Joining by that name works too, but Windows takes 1 to 3 seconds to look it up. Neither has been tried with a real client yet.
+- **Wi-Fi speed did not suffer:** 1,039 kB/s with 1 stream, 2,078 with 4, and 366 receiving.
+- **Stacks have space left.** At most 8 of 19 KB are used on the first core, and 6 of 12 KB on the second.
+
+**Not tried:** 8 players (the stretch goal), which needs smaller network buffers for each of them, and 80 MHz flash, which needs a flash with BOOT held.
 
 ## Goal
 
@@ -194,7 +221,7 @@ rust/
   bench/     measurements, with an ESP-IDF version of the test firmware; bot clients later
 ```
 
-- **Core 0:** Wi-Fi and TCP. **Core 1:** game tick and chunk encoding.
+- **Core 0:** Wi-Fi, TCP and the game. **Core 1:** working out chunks.
 - No heap use in `core`; every buffer has a fixed size.
 - Wi-Fi details live in a file that Git ignores.
 
@@ -204,11 +231,11 @@ rust/
 |---|---|
 | Wi-Fi driver heap (worst case with the limits from milestone 1) | 100 |
 | TCP buffers, 4 players at 10 KB | 40 |
-| World edits | 17 |
+| World edits, with the last pages read | 25 |
 | Task stacks | 32 |
 | Chunk encoder and output buffer | 12 |
 | Players and entities | 4 |
-| **Total** | **205** |
+| **Total** | **213** |
 
 A minimal Rust build with the Wi-Fi library leaves about 261 KB for all of this (165 KB main RAM plus 96 KB reclaimed from the bootloader), read from the compiled program. Milestone 1 confirmed it on the board: Wi-Fi ran at full speed with 4 players' TCP buffers and 84 KB reserved for the rest, including 20 KB spare.
 

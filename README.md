@@ -37,6 +37,8 @@ Needs an original ESP32 with 4 MB of flash, the `esp` Rust toolchain from [espup
 2. Create `rust/update-key.txt` with exactly 32 random letters and digits, without a line break. It lets your PC replace the firmware over Wi-Fi.
 3. In `rust/firmware/`, hold BOOT on the board and run `cargo run --release --bin server`. The log shows the address to join.
 
+The board also announces a name in the local network: `multipotato-<last number of its address>.local`, for example `multipotato-34.local`. Joining by address is a little faster.
+
 `wifi-bench` needs the update key too, and so does running all tests at once with `cargo test`.
 
 Git ignores both files. **Compiled firmware contains your Wi-Fi password and the update key, so don't share it.**
@@ -46,7 +48,7 @@ Git ignores both files. **Compiled firmware contains your Wi-Fi password and the
 | Folder | Contents |
 |---|---|
 | `rust/core` | Protocol, terrain, building, storage and connections, independent of the hardware |
-| `rust/firmware` | The ESP32 programs: `server`, and `wifi_bench` for measurements |
+| `rust/firmware` | The ESP32 programs: `server`, and `chunk_bench` and `wifi_bench` for measurements |
 | `rust/desktop` | The same server for a PC |
 | `rust/bench` | `wifi-bench`: Wi-Fi tests, and firmware updates over Wi-Fi |
 | `rust/codegen` | Makes the ID lists and login data from the official server's reports |
