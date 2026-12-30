@@ -12,12 +12,12 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 5: released as v0.4.0** (2026-12-30). All speed targets are met. The 24-hour test with four simulated players started on the same day and was still running at the release.
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
-- **Milestone 6: survival mode has started** (2026-12-30). The first part works with a real 26.3 client and with simulated players on the board, see below.
-- **Next:** trying chests, farming and flowing water with a real client, then mobs and fighting. Milestone 7 is deferred and may never be built.
+- **Milestone 6: the first parts of survival mode are released as v0.5.0** (2026-12-30): mining, crafting, chests, furnaces, farming, and flowing water and lava. All of it works with a real 26.3 client on the board, see below.
+- **Next:** mobs and fighting. Milestone 7 is deferred and may never be built.
 
 ### Milestone 6: flowing water and lava
 
-Tested with the original game's code on the PC, and with simulated players on the PC and on the board, not yet with a real client.
+Works with a real 26.3 client on the board. Also tested with the original game's code on the PC, and with simulated players on the PC and on the board.
 
 - **Water and lava flow** like in the original game: as far, as fast, to the nearest way down, and away again when the source is gone. Two sources of water make a third one, also in fences, slabs and stairs.
 - **Lava and water** turn into obsidian, cobblestone and stone, and concrete powder hardens. Plants, torches and the like are washed away and drop their items.
@@ -59,7 +59,7 @@ Crashes used to stop the board until someone unplugged it. Now it restarts at on
 
 ### Milestone 6: farming
 
-Tested with simulated players on the PC and on the board, not yet with a real client.
+Works with a real 26.3 client on the board. Also tested with simulated players on the PC and on the board.
 
 - **Crops grow**: wheat, carrots, potatoes, beetroot, melons, pumpkins, nether wart, cocoa, sweet berries, sugar cane and cactuses. They need light, and grow at the speed of the original game, depending on the farmland and the plants around them.
 - **Farmland** gets wet from water within 4 blocks and dries out without it. Jumping on it tramples it. Grass spreads to dirt, and dies under blocks.
@@ -89,7 +89,7 @@ What is missing: only blocks that somebody placed or changed grow, not the plant
 
 ### Milestone 6: chests, barrels and furnaces
 
-Tested with simulated players on the PC and on the board, not yet with a real client.
+Works with a real 26.3 client on the board. Also tested with simulated players on the PC and on the board.
 
 - **Chests, double chests, barrels and ender chests** keep what is in them. Several players can use the same one at once. Lids move and make their sounds, and whatever is inside falls out when the block is broken.
 - **Furnaces, blast furnaces and smokers** know all 163 recipes, all fuels, and the original times. They go on where they were after a restart or a power cut, but lose what happened in the last 48 seconds at most, never items.
