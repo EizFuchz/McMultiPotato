@@ -1,6 +1,6 @@
 [package]
 name = "firmware"
-version = "0.3.0"
+version = "0.4.0-dev"
 edition = "2024"
 rust-version = "1.100"
 publish = false
@@ -15,6 +15,11 @@ test = false
 
 [[bin]]
 name = "server"
+bench = false
+test = false
+
+[[bin]]
+name = "chunk_bench"
 bench = false
 test = false
 
