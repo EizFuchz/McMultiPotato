@@ -9,7 +9,13 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 2: done** (2026-12-30). A real 26.3 client stayed in the world for over 20 minutes on the PC version and for 10 minutes on the board.
 - **Milestone 3: done** (2026-12-30). A real 26.3 client walked around the generated world on the PC version and on the board.
 - **Milestone 4: done** (2026-12-30). A real 26.3 client built on the board together with a simulated second player, and everything was still there after the board was unplugged. Two people at once have not been tested yet.
-- **Milestone 5: in progress.** All speed targets are met. The 24-hour test with four simulated players started on 2026-12-30.
+- **Milestone 5: released as v0.4.0** (2026-12-30). All speed targets are met. The 24-hour test with four simulated players started on the same day and was still running at the release.
+- **Next:** the known problems below, then milestone 6 or 7.
+
+### Known problems
+
+- **Players always start at the spawn point.** Their position is not kept when they leave.
+- **Holes that were dug stay dark after rejoining.** Daylight only reaches them once a block next to them changes. Torches light them correctly. The likely reason is that chunks are sent with the light of the untouched world, and stored changes follow as block changes.
 
 First measurement on the board: 741 ns to encode, decode and check one VarInt (100,000 rounds, mostly 5-byte values, flash at 40 MHz DIO).
 
@@ -115,7 +121,7 @@ Measured with two simulated players on the second board.
 - **Blocks follow their surroundings**: stairs, slabs, doors, beds, torches, fences and more. The rules come from tables made from the official server's reports. Falling blocks, flowing water and redstone are not included.
 - **Players are not protected from each other.** Everyone can change everything within reach.
 
-### Milestone 5 results so far (2026-12-30)
+### Milestone 5 results (2026-12-30)
 
 | Check | v0.3.0 | Now | Target |
 |---|---|---|---|
@@ -135,7 +141,7 @@ Measured with two simulated players on the second board.
 - **The second core only works out chunks.** Wi-Fi, connections and the game stay on the first one, so a chunk no longer holds up anyone's actions.
 - **Players see 8 chunks far instead of 5**, and up to 4 batches of chunks can be on their way at once, as with the official server.
 - **Building stays fast in places that change a lot.** Every block that is looked up reads all stored pages of its chunk, and one action looks at about ten blocks. Outdated pages were only cleaned up when space ran out, so a chunk that kept changing would have become slower and slower: in a simulation, one lookup read over 860 pages, and now at most 34. Chunks are now packed while they grow, and the last 32 pages that were read stay in RAM (8 KB). Two players sending as fast as they can went from 90 to 180 changes per second.
-- **The board announces its name**, `multipotato-<last number of its address>.local`. This removes a wait of several seconds before joining by address, because the router then knows the name when Windows asks for it. Joining by that name works too, but Windows takes 1 to 3 seconds to look it up. Neither has been tried with a real client yet.
+- **The board announces its name**, `multipotato-<last number of its address>.local`. This removes a wait of several seconds before joining by address, because the router then knows the name when Windows asks for it. Joining by that name works too, but Windows takes 1 to 3 seconds to look it up. The name has not been tried with a real client yet.
 - **Wi-Fi speed did not suffer:** 1,039 kB/s with 1 stream, 2,078 with 4, and 366 receiving.
 - **Stacks have space left.** At most 8 of 19 KB are used on the first core, and 6 of 12 KB on the second.
 
@@ -145,7 +151,7 @@ Measured with two simulated players on the second board.
 
 An unmodified Minecraft Java client joins a server running entirely on the ESP32, and several players walk around and build in a persistent, generated world at 20 ticks per second.
 
-This stays the goal for the current board. An ESP32-S31 (16 MB of extra RAM on Espressif's board) may be added later, possibly to attempt full parity there. That is one more reason to keep `core` free of hardware code.
+This stays the goal for the current board. An ESP32-S31 (16 MB of extra RAM on Espressif's board) may be added later, possibly to attempt full parity there. An SDIO SD card hat for it is ordered, for storage and backups. That is one more reason to keep `core` free of hardware code.
 
 **Not goals on this board:** vanilla parity, redstone, the Nether or End, online-mode authentication, exposure to the internet.
 
