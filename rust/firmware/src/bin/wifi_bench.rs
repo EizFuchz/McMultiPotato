@@ -61,10 +61,7 @@ async fn main(spawner: Spawner) -> ! {
     esp_alloc::heap_allocator!(size: EXTRA_HEAP_BYTES);
     esp_rtos::start(TimerGroup::new(peripherals.TIMG0).timer0);
 
-    // An update borrows part of the reserved RAM, because no game runs during one.
-    static UPDATE: ConstStaticCell<update::Buffers> = ConstStaticCell::new(update::Buffers::new());
-    const REST_BYTES: usize = RESERVED_BYTES - size_of::<update::Buffers>();
-    static RESERVED: ConstStaticCell<[u8; REST_BYTES]> = ConstStaticCell::new([0; REST_BYTES]);
+    static RESERVED: ConstStaticCell<[u8; RESERVED_BYTES]> = ConstStaticCell::new([0; _]);
     black_box(RESERVED.take()).fill(0xA5);
 
     static RESOURCES: StaticCell<StackResources<{ PLAYERS + 3 }>> = StaticCell::new();
@@ -86,7 +83,7 @@ async fn main(spawner: Spawner) -> ! {
         spawner.spawn(serve_streams(stack, buffers).unwrap());
     }
 
-    spawner.spawn(update::serve(stack, peripherals.FLASH, UPDATE.take()).unwrap());
+    spawner.spawn(update::serve(stack, peripherals.FLASH).unwrap());
 
     stack.wait_config_up().await;
     if let Some(config) = stack.config_v4() {

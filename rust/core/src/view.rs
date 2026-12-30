@@ -1,24 +1,10 @@
 //! Where players look.
 
-use crate::blocks::{Blocks, Pos};
-use crate::body::pos;
-
-/// The sine of an angle in degrees, to about three digits. There is no exact one without `std`.
-fn sin(degrees: f32) -> f32 {
-    let turns = degrees.clamp(-1e6, 1e6) / 360.0;
-    let part = turns - turns as i32 as f32; // -1 to 1
-    let x = match part {
-        0.5.. => part - 1.0,
-        ..-0.5 => part + 1.0,
-        _ => part,
-    } * 360.0;
-    let arch = x.abs() * (180.0 - x.abs());
-    (4.0 * arch / (40_500.0 - arch)).copysign(x)
-}
-
-fn cos(degrees: f32) -> f32 {
-    sin(degrees + 90.0)
-}
+use crate::{
+    blocks::{Blocks, Pos},
+    body::pos,
+    math::{cos, sin},
+};
 
 /// The direction of a look, with length 1.
 pub fn direction(yaw: f32, pitch: f32) -> [f32; 3] {
@@ -50,11 +36,6 @@ mod tests {
 
     #[test]
     fn directions_are_nearly_exact() {
-        extern crate std;
-        for degrees in -800..800 {
-            let exact = std::primitive::f64::to_radians(degrees.into()).sin();
-            assert!((f64::from(sin(degrees as f32)) - exact).abs() < 0.0017);
-        }
         let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 0.01);
         assert!(near(direction(0.0, 0.0), [0.0, 0.0, 1.0]), "south");
         assert!(near(direction(90.0, 0.0), [-1.0, 0.0, 0.0]), "west");

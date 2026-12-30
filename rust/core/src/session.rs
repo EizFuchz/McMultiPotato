@@ -25,7 +25,7 @@ use crate::{
     },
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
-    others::{Items, KnownFalling, Others, list_player},
+    others::{Items, KnownFalling, KnownMobs, Others, list_player},
     varint,
     world::World,
 };
@@ -154,6 +154,7 @@ impl Session {
         game: &mut Game<F>,
         buffer: &mut [u8; SEND_BUFFER],
     ) -> Output {
+        self.client.pass_time(now, game);
         let mut out = Writer::new(buffer);
         let output = self.client.send(now, game, &mut out);
         if out.overflowed() {
@@ -280,6 +281,7 @@ struct Play {
     failed: Option<Failed>,
     items: Items,
     falling: KnownFalling,
+    mobs: KnownMobs,
     shown: Shown,
     /// The player came back to life, and the client doesn't know yet.
     respawned: bool,
@@ -382,6 +384,18 @@ impl Client {
         Some(())
     }
 
+    /// Lets game time pass. That is separate because it needs a lot of the stack, and so does
+    /// everything that is sent.
+    fn pass_time<F: Flash>(&mut self, now: u64, game: &mut Game<F>) {
+        if let State::Play(play) = &mut self.state
+            && play.is_current(game)
+            && let Err(failed) = game.advance(now)
+        {
+            play.failed = Some(failed);
+        }
+    }
+
+    #[inline(never)]
     fn send<F: Flash>(&mut self, now: u64, game: &mut Game<F>, out: &mut Writer) -> Output {
         if self.closing {
             return Output::Close;
@@ -625,6 +639,7 @@ impl Play {
             failed: None,
             items: Items::new(),
             falling: KnownFalling::new(),
+            mobs: KnownMobs::new(),
             shown: Shown::new(player.map_or(Mode::Creative, |player| player.mode)),
             respawned: false,
             teleports: 1,
@@ -794,7 +809,25 @@ impl Play {
                     self.new_selection = true;
                 }
             }
+            ATTACK => {
+                let result = game.attack(self.slot, packet.varint()?);
+                self.failed = result.err().or(self.failed.take());
+            }
+            INTERACT => {
+                let entity = packet.varint()?;
+                let other_hand = packet.varint()? != 0;
+                let result = game.interact(self.slot, entity, other_hand);
+                self.failed = result.err().or(self.failed.take());
+            }
+            PICK_ITEM_FROM_ENTITY => {
+                let entity = u16::try_from(packet.varint()?).ok()?;
+                if let Some(mob) = game.mobs.get(entity) {
+                    (player.inventory).pick(mob.species.egg().into(), creative);
+                    self.new_selection = true;
+                }
+            }
             PUNCH => {
+                player.has_swung(game.ticks);
                 let entity = self.id;
                 game.news.publish(Some(self.slot), |p| {
                     const WHACK: i32 = 1;
@@ -876,9 +909,6 @@ impl Play {
         // The first one waits a full interval too. The client answers these right away, even in the
         // moment after joining when it can't send yet, and then it gives up the connection.
         let last = *self.last_keep_alive.get_or_insert(now);
-        if let Err(failed) = game.advance(now) {
-            self.failed = Some(failed);
-        }
         if now >= last + KEEP_ALIVE_MS {
             self.last_keep_alive = Some(now);
             out.packet(true, |p| {
@@ -931,6 +961,7 @@ impl Play {
                 dx.abs().max(dz.abs()) <= VIEW_DISTANCE
             };
             self.others.send(self.slot, &game.players, is_visible, out);
+            self.mobs.send(game.mobs, is_visible, out);
             if let Some(player) = &game.players[self.slot] {
                 self.items.send(&player.at, game.pile, out);
             }

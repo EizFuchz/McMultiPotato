@@ -13,6 +13,12 @@ pub struct Item {
     /// Where it is worn, as a slot of the inventory. 0 for nowhere.
     pub slot: u8,
     pub tool: u8,
+    /// How much more a hit with it hurts than one with the bare hand, in tenths.
+    pub damage: u8,
+    /// How many hits at full strength are possible in 10 seconds.
+    pub pace: u8,
+    /// How much it wears out with each hit.
+    pub hit_wear: u8,
     /// What stays in the crafting grid, such as the bucket after using the milk. 0 for nothing.
     pub leftover: u16,
     /// For how many ticks it keeps a furnace burning.

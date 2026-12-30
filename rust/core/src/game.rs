@@ -20,13 +20,16 @@ use crate::{
         packet::play::clientbound,
     },
     growing::{Growth, is_near},
+    herds::Species,
     inventory::{self, Inventory, OTHER_HAND, Stack, Thrown},
     items::{Item, Way},
     loose::{Loose, Pile},
     mining::{self, Random},
+    mobs::Mobs,
     places::{self, Condition, Place},
     terrain::Terrain,
     view,
+    walking::Ground,
     world::World,
 };
 
@@ -102,6 +105,8 @@ pub struct Player {
     pub has_new_window: bool,
     digging: Option<Digging>,
     eating: Option<Eating>,
+    /// The item in the main hand, and the tick since when it can be used for a blow.
+    weapon: (u16, u32),
 }
 
 impl Player {
@@ -132,6 +137,22 @@ impl Player {
     pub fn flags(&self) -> u8 {
         let burns = self.body.fire > 0;
         u8::from(burns) | u8::from(self.sneaking) << 1 | u8::from(self.sprinting) << 3
+    }
+
+    /// How hard the player can hit at the moment, from 0 to 1. It takes a while after each blow.
+    pub(crate) fn strength(&self, ticks: u32) -> f32 {
+        let item = Item::of(self.inventory.held().item);
+        let ticks = ticks.wrapping_sub(self.weapon.1).min(1000) as f32;
+        ((ticks + 0.5) * f32::from(item.pace) / 200.0).min(1.0)
+    }
+
+    /// Notes that the player has hit something, or just the air.
+    pub(crate) fn has_swung(&mut self, ticks: u32) {
+        self.weapon.1 = ticks;
+    }
+
+    pub(crate) fn is_falling(&self) -> bool {
+        !self.body.on_ground && !self.flying && self.body.peak > self.at[1]
     }
 
     fn posture(&self) -> Posture {
@@ -192,6 +213,8 @@ pub struct Parts {
     containers: Containers,
     flow: Flow,
     area: Area,
+    ground: Ground,
+    mobs: Mobs,
 }
 
 impl Parts {
@@ -202,6 +225,8 @@ impl Parts {
             containers: Containers::new(),
             flow: Flow::new(),
             area: Area::new(),
+            ground: Ground::new(),
+            mobs: Mobs::new(),
         }
     }
 }
@@ -220,6 +245,7 @@ pub struct Game<'a, F> {
     pub news: &'a mut News,
     pub pile: &'a mut Pile,
     pub falling: FallingBlocks,
+    pub mobs: &'a mut Mobs,
     pub containers: &'a mut Containers,
     /// Counts steps of 50 ms.
     pub ticks: u32,
@@ -245,9 +271,11 @@ impl<'a, F: Flash> Game<'a, F> {
             containers,
             flow,
             area,
+            ground,
+            mobs,
         } = parts;
         let terrain = Terrain::new(seed);
-        let mut world = World::new(terrain, edits, area);
+        let mut world = World::new(terrain, edits, area, ground);
         // If that fails, the furnaces go on once someone opens them.
         let _ = containers.restore(&mut world);
         Self {
@@ -257,6 +285,7 @@ impl<'a, F: Flash> Game<'a, F> {
             news,
             pile,
             falling: FallingBlocks::new(),
+            mobs,
             containers,
             ticks: 0,
             next_tick: None,
@@ -325,20 +354,23 @@ impl<'a, F: Flash> Game<'a, F> {
             has_new_window: false,
             digging: None,
             eating: None,
+            weapon: (0, 0),
         });
         self.say(&[name.as_str(), " joined the game"]);
         Some(slot)
     }
 
     /// A number for a new entity that no other one has.
-    fn new_id(&mut self) -> i32 {
+    pub(crate) fn new_id(&mut self) -> i32 {
         loop {
             self.last_id = self.last_id % i32::from(u16::MAX) + 1;
             let id = self.last_id;
             let players = self.players.iter().flatten().map(|player| player.id);
             let items = self.pile.items().iter().flatten().map(|item| item.id);
             let blocks = self.falling.get().iter().flatten().map(|b| b.id.into());
-            if !players.chain(items).chain(blocks).any(|used| used == id) {
+            let mobs = self.mobs.list().iter().flatten().map(|mob| mob.id.into());
+            let mut used = players.chain(items).chain(blocks).chain(mobs);
+            if !used.any(|used| used == id) {
                 return id;
             }
         }
@@ -352,6 +384,14 @@ impl<'a, F: Flash> Game<'a, F> {
             y += 1;
         }
         (x, y, z)
+    }
+
+    /// Makes space for changes if there is hardly any. Call this every 100 ms.
+    pub fn make_space(&mut self) -> Result<(), Failed> {
+        match self.world.edits.is_short() {
+            true => self.world.edits.tidy_up(),
+            false => Ok(()),
+        }
     }
 
     /// Does small tasks that can wait. Call this every 500 ms.
@@ -371,11 +411,15 @@ impl<'a, F: Flash> Game<'a, F> {
             self.containers
                 .save_furnace(&mut self.world.edits, furnace)?;
         }
+        if self.rounds % EVERY == 3 {
+            self.store_next_mob()?;
+        }
         Ok(())
     }
 
     /// Stores how a player is doing, and what they have open. Both at the same time, because items
     /// may have moved from one to the other.
+    #[inline(never)]
     fn save(&mut self, slot: usize) -> Result<(), Failed> {
         let Some(player) = &self.players[slot] else {
             return Ok(());
@@ -427,6 +471,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Lets time pass. All connections call this, and it does each step of 50 ms once.
+    #[inline(never)]
     pub fn advance(&mut self, now: u64) -> Result<(), Failed> {
         const TICK_MS: u64 = 50;
         /// After a longer pause, the time in between is skipped.
@@ -449,6 +494,7 @@ impl<'a, F: Flash> Game<'a, F> {
         self.pile.tick(&mut self.world);
         let mut result = self.let_fall().and(self.burn());
         result = result.and(self.flow()).and(self.grow());
+        result = result.and(self.live_on());
         for slot in 0..MAX_PLAYERS {
             let Some(player) = &mut self.players[slot] else {
                 continue;
@@ -464,6 +510,10 @@ impl<'a, F: Flash> Game<'a, F> {
             let Some(player) = &mut self.players[slot] else {
                 continue;
             };
+            let held = player.inventory.held().item;
+            if player.weapon.0 != held {
+                player.weapon = (held, self.ticks);
+            }
             let news = &mut self.news;
             let Player { inventory, id, .. } = player;
             self.pile.collect(&player.at, |item| {
@@ -607,6 +657,7 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Shows a player what others changed in the block that is open. Closes the window if the block
     /// is gone or too far away.
+    #[inline(never)]
     fn look_into(&mut self, slot: usize) -> Result<(), Failed> {
         let Some(player) = &mut self.players[slot] else {
             return Ok(());
@@ -652,6 +703,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Lets one tick pass for all furnaces that are near enough to a player.
+    #[inline(never)]
     fn burn(&mut self) -> Result<(), Failed> {
         let chunks = self.chunks_of_players();
         let is_near = |at: Pos| is_near(&chunks, (at.x >> 4, at.z >> 4));
@@ -697,6 +749,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Lets one tick pass for sand and the like.
+    #[inline(never)]
     fn let_fall(&mut self) -> Result<(), Failed> {
         let mut result = Ok(());
         for place in 0..MAX_FALLING {
@@ -816,6 +869,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Hunger, and everything around the player that hurts.
+    #[inline(never)]
     fn live(&mut self, slot: usize) {
         let Some(player) = &mut self.players[slot] else {
             return;
@@ -1058,6 +1112,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Continues to break a block for one tick.
+    #[inline(never)]
     fn dig_on(&mut self, slot: usize) -> Result<(), Failed> {
         let Some(player) = &mut self.players[slot] else {
             return Ok(());
@@ -1120,7 +1175,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Wears out the item in a player's hand.
-    fn wear(&mut self, slot: usize, hand: usize, amount: u8) {
+    pub(crate) fn wear(&mut self, slot: usize, hand: usize, amount: u8) {
         let Some(player) = &mut self.players[slot] else {
             return;
         };
@@ -1214,6 +1269,14 @@ impl<'a, F: Flash> Game<'a, F> {
             return Ok(());
         }
         if interacts && self.pick_berries(at)? {
+            return Ok(());
+        }
+        if let Some(species) = Species::from_egg(item) {
+            let is_free = !Block::of(self.world.block(at)).has(flags::SOLID);
+            let place = if is_free { at } else { at.next(face) };
+            if self.hatch(slot, species, place)? && survival {
+                self.with_inventory(slot, |i, thrown| i.use_up(hand, 0, thrown));
+            }
             return Ok(());
         }
         let change = (Item::of(item).tool()).change_of(Block::of(self.world.block(at)));
@@ -1330,6 +1393,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Finishes eating if it is time.
+    #[inline(never)]
     fn eat(&mut self, slot: usize) {
         let Some(player) = &mut self.players[slot] else {
             return;
@@ -1390,6 +1454,7 @@ impl<'a, F: Flash> Game<'a, F> {
     fn set(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
         self.world.set(at, state)?;
         self.pile.wake(at);
+        self.mobs.wake(at);
         self.show(at, state);
         Ok(())
     }

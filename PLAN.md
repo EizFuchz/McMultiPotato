@@ -13,7 +13,39 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
 - **Milestone 6: the first parts of survival mode are released as v0.5.0** (2026-12-30): mining, crafting, chests, furnaces, farming, and flowing water and lava. All of it works with a real 26.3 client on the board, see below.
-- **Next:** mobs and fighting. Milestone 7 is deferred and may never be built.
+- **Animals** (2026-12-30) are built and work with simulated players on the board. They still have to be tried with a real client, see below.
+- **Next:** fighting, then monsters. Milestone 7 is deferred and may never be built.
+
+### Animals
+
+Tested with simulated players on the PC and on the board. The original game's code understands everything that the server sends about animals. Not tried with a real client yet.
+
+- **Cows, pigs, sheep and chickens** live in herds of up to four on grass. They wander around, look at players, swim, jump up one block, and stay behind fences.
+- **They can be hit.** Weapons, the time since the last blow, critical hits and running count as in the original game. The animals are thrown back, flee, and drop meat, leather, wool or feathers, cooked if they burn.
+- **They follow players who hold their food.** Two that were fed have a young one, which follows its parents and grows up after 20 minutes, or sooner with food.
+- **Sheep** can be shorn and dyed, and eat grass to grow new wool. **Cows** give milk, and **chickens** lay eggs. Large animals trample fields.
+- **Spawn eggs** work, on the ground and on a grown animal of the same kind.
+- **Cold and warm places** have their own kinds of cows, pigs and chickens, and sheep in other colours.
+
+What is missing: other animals, leads, name tags, and saddles. Eggs can't be thrown. There are at most 40 animals around all players together, which is one constant (`MAX_MOBS`) that a bigger board can raise.
+
+| Check | Result |
+|---|---|
+| Speed of a walking cow | 0.0863 blocks per tick, the same as the original game's formula gives |
+| 40 animals on the board | on average 5.5 ms of the 50 ms per tick, at most 11.6 ms |
+| Two players with 40 animals, on the board | 99% of ticks at most 30 ms late, the latest 79 ms |
+| The same while two more players mine, and pour out water and lava | 99% at most 20 ms late, the latest 75 ms |
+| Four players who fly and build where animals live, on the board | 99% at most 25 ms late, the latest 43 ms |
+| What two players see of the same animals | exactly the same positions |
+| Deepest calls on the first core | need 15.8 of the 18.2 KB of stack |
+| Size of the firmware | 1,189 of the 1,280 KB it can have |
+
+- **Herds follow from the seed** (`rust/core/src/herds.rs`), just like the landscape. So animals that nobody has touched need no storage: they are back at their place when someone returns. Only those that players had something to do with are stored, with 12 bytes each, for regions of 2 × 2 chunks. An animal that moves to another region is written there before it is removed from the old one, so a power cut can't lose it.
+- **The ground is remembered in one byte per block** (`rust/core/src/walking.rs`): how high one stands on it, and whether it is water, lava, grass, or something that hurts. Animals look at the same few blocks all the time, and the storage would be far too slow for that.
+- **One animal at a time looks for a way**, spread over several ticks, with at most 255 places like in the original game. Animals that stand still cost almost nothing.
+- **Numbers with 32 bits instead of 64.** The board has hardware for the short ones only, so positions are split into a block and a place inside of it.
+- **The stack was too small in rare cases, also in v0.5.0.** A script now adds up the deepest chain of calls in the finished firmware. In v0.5.0, one needs 23.7 KB of the 17.5 KB there are: if the storage has hardly any free pages left when a player uses bone meal and that breaks an open chest, the server packs the storage right there. That never happened in a test, but it could crash the board. Now only a task in the background does that work, and no chain needs more than 16 KB.
+- **The updater borrows its memory** from the Wi-Fi heap while an update runs. That left 14 KB for the animals.
 
 ### Milestone 6: flowing water and lava
 
@@ -47,7 +79,7 @@ What is missing: basalt, bubble columns, and lava that sets things on fire. When
 
 ### Updates that can't start
 
-An update that crashed right at the start left the board in a loop until someone held BOOT. Now a new version has to reach the network before it counts. If it restarts earlier, the bootloader goes back to the version before. This needs a bootloader that was built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`; the one that `espflash` brings along doesn't do it. So far only one of the boards has it.
+An update that crashed right at the start left the board in a loop until someone held BOOT. Now a new version has to reach the network before it counts. If it restarts earlier, the bootloader goes back to the version before. This needs a bootloader that was built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`; the one that `espflash` brings along doesn't do it. So far two of the three boards have it.
 
 Crashes used to stop the board until someone unplugged it. Now it restarts at once, and a watchdog restarts it after 20 seconds if the server hangs. What was built is safe either way.
 
@@ -123,7 +155,7 @@ Every player has a game mode of their own. New players and existing worlds start
 - **Placing uses things up.** Buckets can be filled and emptied, and right-clicking puts armour on. Armour does not protect from anything yet.
 - **`/kill`** helps whoever is stuck.
 
-What is missing: mobs, fighting, experience, enchantments, and water and lava that flow. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
+What is missing: monsters, armour that protects, experience, and enchantments. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
 
 | Check | Result |
 |---|---|
@@ -386,8 +418,8 @@ rust/
 | World edits, with the last pages read | 25 |
 | Task stacks | 32 |
 | Chunk encoder and output buffer | 12 |
-| Players and entities | 9 |
-| **Total** | **218** |
+| Players and entities | 25 |
+| **Total** | **234** |
 
 A minimal Rust build with the Wi-Fi library leaves about 261 KB for all of this (165 KB main RAM plus 96 KB reclaimed from the bootloader), read from the compiled program. Milestone 1 confirmed it on the board: Wi-Fi ran at full speed with 4 players' TCP buffers and 84 KB reserved for the rest, including 20 KB spare.
 
@@ -428,7 +460,8 @@ These used desktop zlib. A streaming ESP32 encoder will compress less well, so t
 | 6 | 0.5 | Survival mode: mining, crafting, health, chests, furnaces, farming | A player can live from what the world gives |
 | 7 | | Deferred, may never be built: several boards share one world, for more players and more edits | |
 | 8 | | ESP32-S31: the same server with more RAM and an SD card | To be planned when the board is here |
-| Later | | Towards full parity: mobs and fighting, experience, enchanting, brewing, redstone, other dimensions, 26.4.1 | |
+| Next | 0.6 | Animals, fighting, and monsters | All three work with a real client, and 99% of ticks are at most 50 ms late |
+| Later | | Towards full parity: experience, enchanting, brewing, redstone, other dimensions, 26.4.1 | |
 
 Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble later.
 

@@ -59,8 +59,14 @@ impl Flash for Ram {
 
 pub type SharedGame = Rc<RefCell<Game<'static, Ram>>>;
 
-/// Starts a server with what is stored in `flash`.
+/// Starts a server with what is stored in `flash`, but without animals.
 pub fn start(flash: &Ram) -> SharedGame {
+    let game = start_with_animals(flash);
+    game.borrow_mut().mobs.limit = 0;
+    game
+}
+
+pub fn start_with_animals(flash: &Ram) -> SharedGame {
     let index = Box::leak(Box::new(Index::new()));
     let edits = Edits::open(flash.clone(), Ram::SECTORS, 1, index).unwrap();
     let parts = Box::leak(Box::new(Parts::new()));

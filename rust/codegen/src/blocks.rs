@@ -318,6 +318,7 @@ pub fn blocks(
             flags.join(" | ")
         };
         let wall = wall.map_or("NONE".into(), |wall| wall.to_string());
+        let height = (height * 16.0) as u8;
         let mut soil = 0;
         if let Some(needed) = supports.get(name).filter(|_| stands) {
             soil = soils
@@ -330,7 +331,7 @@ pub fn blocks(
         }
         writeln!(
             rows,
-            "    Block {{ first: {first}, default: {default}, wall: {wall}, rule: Rule::{rule}, flags: {flags}, soil: {soil}, holds: HOLDS{number}, properties: P{schema}, {breaking} }}, // {name}"
+            "    Block {{ first: {first}, default: {default}, wall: {wall}, rule: Rule::{rule}, flags: {flags}, height: {height}, soil: {soil}, holds: HOLDS{number}, properties: P{schema}, {breaking} }}, // {name}"
         )?;
     }
     println!("blocks that face the player: {}", fronts.join(" "));

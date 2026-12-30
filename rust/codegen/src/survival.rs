@@ -123,10 +123,25 @@ impl<'a> Survival<'a> {
                 None if name.ends_with("_bucket") => self.item("bucket")?, // of powder snow
                 None => 0,
             };
+            // How much it changes what a player can do, in tenths.
+            let attribute = |name: &str| {
+                let all = get("attribute_modifiers").as_array().into_iter().flatten();
+                let own = all.filter(|a| a["type"] == *name && a["slot"] == "mainhand");
+                let sum: f64 = own.filter_map(|a| a["amount"].as_f64()).sum();
+                (sum * 10.0).round() as i32
+            };
+            const HITS_PER_SECOND: i32 = 40;
+            let weapon = get("weapon");
+            let hit_wear = match weapon.is_object() {
+                true => weapon["item_damage_per_attack"].as_u64().unwrap_or(1),
+                false => 0,
+            };
             let kind = format!(
-                "Item {{ most: {}, durability: {}, slot: {slot}, tool: {tool}, leftover: {leftover}, fuel: {}, food: {food} }}",
+                "Item {{ most: {}, durability: {}, slot: {slot}, tool: {tool}, damage: {}, pace: {}, hit_wear: {hit_wear}, leftover: {leftover}, fuel: {}, food: {food} }}",
                 get("max_stack_size").as_u64().unwrap_or(64),
                 get("max_damage").as_u64().unwrap_or(0),
+                u8::try_from(attribute("minecraft:attack_damage"))?,
+                u8::try_from(HITS_PER_SECOND + attribute("minecraft:attack_speed"))?,
                 self.burn_time(get("cooking_fuel"))?,
             );
             let index = kinds.iter().position(|k| *k == kind).unwrap_or_else(|| {

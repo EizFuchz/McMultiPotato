@@ -89,6 +89,19 @@ const SOUNDS: &[&str] = &[
     "block.copper_chest_weathered.open",
     "block.ender_chest.close",
     "block.ender_chest.open",
+    "entity.chicken.ambient",
+    "entity.chicken.egg",
+    "entity.cow.ambient",
+    "entity.cow.milk",
+    "entity.pig.ambient",
+    "entity.pig.eat",
+    "entity.player.attack.crit",
+    "entity.player.attack.knockback",
+    "entity.player.attack.nodamage",
+    "entity.player.attack.strong",
+    "entity.player.attack.weak",
+    "entity.sheep.ambient",
+    "entity.sheep.shear",
 ];
 
 /// Entry names of each registry, without `minecraft:`. The position is the numeric ID.
@@ -258,16 +271,29 @@ fn ids(
         ("DAMAGE_LAVA", "damage_type", "lava"),
         ("DAMAGE_ON_FIRE", "damage_type", "on_fire"),
         ("DAMAGE_OUT_OF_WORLD", "damage_type", "out_of_world"),
+        ("DAMAGE_PLAYER_ATTACK", "damage_type", "player_attack"),
         ("DAMAGE_STARVE", "damage_type", "starve"),
+        ("VARIANT_COLD", "cow_variant", "cold"),
+        ("VARIANT_TEMPERATE", "cow_variant", "temperate"),
+        ("VARIANT_WARM", "cow_variant", "warm"),
     ] {
         let id = index(synchronized, registry, entry)?;
         writeln!(code, "    pub const {name}: i32 = {id};")?;
     }
+    for registry in ["chicken_variant", "pig_variant"] {
+        if synchronized[registry] != synchronized["cow_variant"] {
+            return Err("the variants of animals have different numbers".into());
+        }
+    }
     for (name, registry, entry) in [
         ("COMPONENT_DAMAGE", "data_component_type", "damage"),
+        ("ENTITY_CHICKEN", "entity_type", "chicken"),
+        ("ENTITY_COW", "entity_type", "cow"),
         ("ENTITY_FALLING_BLOCK", "entity_type", "falling_block"),
         ("ENTITY_ITEM", "entity_type", "item"),
+        ("ENTITY_PIG", "entity_type", "pig"),
         ("ENTITY_PLAYER", "entity_type", "player"),
+        ("ENTITY_SHEEP", "entity_type", "sheep"),
         ("MENU_BLAST_FURNACE", "menu", "blast_furnace"),
         ("MENU_CHEST", "menu", "generic_9x3"),
         ("MENU_CRAFTING", "menu", "crafting"),
@@ -280,7 +306,8 @@ fn ids(
     }
     for name in SOUNDS {
         let id = index(built_in, "sound_event", name)?;
-        let name = constant(name.trim_start_matches("block."));
+        let name = name.trim_start_matches("block.");
+        let name = constant(name.trim_start_matches("entity."));
         writeln!(code, "    pub const SOUND_{name}: i32 = {id};")?;
     }
     code += "}\n\n/// Numbers of the biomes.\npub mod biome {\n";

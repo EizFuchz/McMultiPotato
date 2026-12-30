@@ -160,7 +160,10 @@ fn stores_changes_and_finds_them_again() {
         assert_eq!(edits.get(1, 2, 3), Ok(None));
         let mut model = Model::new();
         let mut random = Random(fill.into());
-        for _ in 0..20_000 {
+        for i in 0..20_000 {
+            if i % 10 == 0 {
+                edits.tidy_up().unwrap();
+            }
             let ((x, y, z), state) = random_change(&mut random, 8, 256);
             edits.set(x, y, z, state).unwrap();
             model.insert((x, y, z), state);
@@ -234,7 +237,10 @@ fn a_full_world_keeps_what_it_has() {
     let mut edits = Edits::open(chip.clone(), 6, 1, &mut index).unwrap();
     let (mut model, mut random) = (Model::new(), Random(3));
     let mut refused = 0;
-    for _ in 0..20_000 {
+    for i in 0..20_000 {
+        if i % 10 == 0 {
+            edits.tidy_up().unwrap();
+        }
         let ((x, y, z), state) = random_change(&mut random, 40, 256);
         match edits.set(x, y, z, state) {
             Ok(()) => drop(model.insert((x, y, z), state)),

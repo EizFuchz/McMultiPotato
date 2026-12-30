@@ -6,6 +6,7 @@ use crate::{
     flowing::Area,
     generated::ids::block::AIR,
     terrain::{MIN_Y, Terrain},
+    walking::Ground,
 };
 
 /// A column with its trees takes this many times as long as one without.
@@ -18,17 +19,25 @@ pub struct World<'a, F> {
     pub(crate) recent: Recent,
     /// Where water and lava flow at the moment.
     pub(crate) area: &'a mut Area,
+    /// The ground around creatures.
+    pub(crate) ground: &'a mut Ground,
     /// Counts the columns of the generated world that were worked out.
     pub columns: u32,
 }
 
 impl<'a, F: Flash> World<'a, F> {
-    pub fn new(terrain: Terrain, edits: Edits<'a, F>, area: &'a mut Area) -> Self {
+    pub fn new(
+        terrain: Terrain,
+        edits: Edits<'a, F>,
+        area: &'a mut Area,
+        ground: &'a mut Ground,
+    ) -> Self {
         Self {
             terrain,
             edits,
             recent: Recent::new(),
             area,
+            ground,
             columns: 0,
         }
     }
@@ -44,6 +53,7 @@ impl<'a, F: Flash> World<'a, F> {
         self.edits.set(at.x, at.y, at.z, state)?;
         self.recent.put(at, state);
         self.area.note(at, state);
+        self.ground.note(at, state);
         Ok(())
     }
 
@@ -51,7 +61,10 @@ impl<'a, F: Flash> World<'a, F> {
     pub fn fill(&mut self, grid: &Grid, states: &[u16]) -> Result<(), Failed> {
         let changes = || (grid.iter()).map(|(at, number)| (at, states[usize::from(number) - 1]));
         store(&mut self.edits, &mut self.recent, grid.chunks(), changes)?;
-        changes().for_each(|(at, state)| self.area.note(at, state));
+        changes().for_each(|(at, state)| {
+            self.area.note(at, state);
+            self.ground.note(at, state);
+        });
         Ok(())
     }
 

@@ -450,6 +450,8 @@ impl<F: Flash> World<'_, F> {
         let stored = store(&mut self.edits, &mut self.recent, area.chunks(), || {
             area.blocks(&area.changed)
         });
+        let blocks = area.blocks(&area.changed);
+        blocks.for_each(|(at, state)| self.ground.note(at, state));
         if stored.is_err() {
             self.area.forget();
         }
@@ -874,6 +876,7 @@ fn is_high(fluid: Fluid) -> bool {
 
 impl<F: Flash> Game<'_, F> {
     /// Lets everything flow that is due.
+    #[inline(never)]
     pub fn flow(&mut self) -> Result<(), Failed> {
         self.search()?;
         let end = self.world.effort().wrapping_add(EFFORT);
@@ -920,6 +923,7 @@ impl<F: Flash> Game<'_, F> {
         result
     }
 
+    #[inline(never)]
     fn keep_all(&mut self, broken: &Marks) -> Result<(), Failed> {
         if self.world.area.changed.iter().next().is_none() {
             return Ok(());
@@ -943,7 +947,10 @@ impl<F: Flash> Game<'_, F> {
         let area = &self.world.area;
         show(self.news, area.chunks(), || area.blocks(&area.changed));
         let changed = area.changed.iter().map(|i| area.at(i));
-        changed.for_each(|at| self.pile.wake(at));
+        changed.for_each(|at| {
+            self.pile.wake(at);
+            self.mobs.wake(at);
+        });
         // What stood on something that is gone breaks as well.
         for i in broken.iter() {
             let at = self.world.area.at(i);

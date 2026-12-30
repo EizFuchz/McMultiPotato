@@ -41,7 +41,7 @@ const MOVES: u32 = PAGES_PER_SECTOR as u32;
 const BATCH: usize = 16;
 /// Pages kept free for that work.
 const RESERVE: u32 = MOVES + BATCH as u32;
-/// Below this, every new page comes with a bit of work to make space, so that no change takes long.
+/// Below this, there should be some work to make space often, so that no change has to wait for it.
 const FEW: u32 = 2 * RESERVE;
 
 /// The coordinates of a chunk.
@@ -158,12 +158,12 @@ impl Found {
 }
 
 /// The changes of several pages, without outdated ones, sorted by position.
-struct Batch {
-    words: [u32; BATCH * PLACES],
+struct Batch<const SIZE: usize> {
+    words: [u32; SIZE],
     len: usize,
 }
 
-impl Batch {
+impl<const SIZE: usize> Batch<SIZE> {
     const fn new() -> Self {
         Self {
             words: [BLANK; _],
@@ -661,18 +661,23 @@ impl<'a, F: Flash> Edits<'a, F> {
         self.flash.write(offset(page), &[0; HEADER_WORDS])
     }
 
-    /// Finds a blank page, and makes space first if there are few left.
+    /// Finds a blank page.
+    ///
+    /// This happens deep inside of other work, where not much memory is left on the stack. So if
+    /// [`Self::tidy_up`] has not kept enough pages free, it only does what needs little of it.
     fn allocate(&mut self) -> Result<u16, Failed> {
-        while self.index.free.count <= FEW {
-            let made_space = self.make_space()?;
-            if self.index.free.count > RESERVE {
-                break;
-            }
-            if !made_space {
+        while self.index.free.count <= RESERVE {
+            if !self.reclaim()? {
+                self.steps = self.steps.max(PAGES_PER_SECTOR);
                 return Err(Failed::Full);
             }
         }
         self.next_free()
+    }
+
+    /// Whether there is so little space that [`Self::tidy_up`] should be called more often.
+    pub fn is_short(&self) -> bool {
+        self.steps > 0 && self.index.free.count <= FEW
     }
 
     /// Does one step to get more free pages. Returns whether there was anything to do.
@@ -737,7 +742,7 @@ impl<'a, F: Flash> Edits<'a, F> {
         let Some(chunk) = chunk_of(&words, self.seed) else {
             return Err(Failed::Broken); // it was fine before
         };
-        let mut batch = Batch::new();
+        let mut batch = Batch::<PLACES>::new();
         changes(&words).for_each(|word| batch.add(word));
         let mut walk = Walk::new(chunk);
         let mut is_newest = true;
@@ -812,6 +817,7 @@ impl<'a, F: Flash> Edits<'a, F> {
     ///
     /// If there are too many, `starts_at` chooses the first one by its place in the list or its
     /// number, and older ones follow. Does nothing unless there are `factor` times fewer afterwards.
+    #[inline(never)]
     fn tidy(
         &mut self,
         chunk: Chunk,
@@ -838,7 +844,7 @@ impl<'a, F: Flash> Edits<'a, F> {
         }
         let pages = &pages[..count];
 
-        let mut batch = Batch::new();
+        let mut batch = Batch::<{ BATCH * PLACES }>::new();
         for &page in pages {
             changes(&self.read(page)?).for_each(|word| batch.add(word));
         }

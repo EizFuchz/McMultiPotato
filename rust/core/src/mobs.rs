@@ -1,0 +1,1844 @@
+//! Animals: what they do, and what players do with them.
+//!
+//! The rules and numbers are those of the original game. [`crate::walking`] moves the animals, and
+//! [`crate::herds`] knows where they live.
+
+use crate::{
+    blocks::{Blocks, Direction, Pos, is_climbable, is_wet},
+    body::Cause,
+    bytes::Put,
+    edits::{Failed, Flash},
+    game::{Game, MAX_PLAYERS, Mode, pack},
+    generated::ids::{block, item::*, packet::play::clientbound, registry::*},
+    herds::{
+        self, Climate, HERD, Home, NEW_BORN, Near, Record, Region, Species, new_animal, region_of,
+        species_in,
+    },
+    inventory::Stack,
+    items::Item,
+    loose::Loose,
+    math::{Turn, root},
+    walking::{Drive, Footing, Matter, Motion, Progress, Route, Search, Size, Spot, floor},
+};
+
+/// The most that can be around all players together. Each one takes about 180 bytes.
+pub const MAX_MOBS: usize = 40;
+/// How much work one tick may spend on looking for ways, in units of
+/// [`World::effort`](crate::world::World::effort).
+const SEARCH_EFFORT: u32 = 160;
+
+/// What sets a species apart.
+pub struct Traits {
+    /// The number of the kind of entity.
+    pub kind: i32,
+    pub health: f32,
+    size: Size,
+    /// Where the eyes are.
+    eyes: f32,
+    /// The original's number for how fast it is.
+    pace: f32,
+    /// How much faster it flees, comes closer for food, and follows its parents.
+    flees: f32,
+    comes: f32,
+    follows: f32,
+    food: &'static [u16],
+    voice: i32,
+    loudness: f32,
+}
+
+const fn size(width: f32, height: f32) -> Size {
+    Size {
+        half: width / 2.0,
+        height,
+    }
+}
+
+static CHICKEN_TRAITS: Traits = Traits {
+    kind: ENTITY_CHICKEN,
+    health: 4.0,
+    size: size(0.4, 0.7),
+    eyes: 0.644,
+    pace: 0.25,
+    flees: 1.4,
+    comes: 1.0,
+    follows: 1.1,
+    food: &[
+        WHEAT_SEEDS,
+        MELON_SEEDS,
+        PUMPKIN_SEEDS,
+        BEETROOT_SEEDS,
+        TORCHFLOWER_SEEDS,
+        PITCHER_POD,
+    ],
+    voice: SOUND_CHICKEN_AMBIENT,
+    loudness: 1.0,
+};
+
+static COW_TRAITS: Traits = Traits {
+    kind: ENTITY_COW,
+    health: 10.0,
+    size: size(0.9, 1.4),
+    eyes: 1.3,
+    pace: 0.2,
+    flees: 2.0,
+    comes: 1.25,
+    follows: 1.25,
+    food: &[WHEAT],
+    voice: SOUND_COW_AMBIENT,
+    loudness: 0.4,
+};
+
+static PIG_TRAITS: Traits = Traits {
+    kind: ENTITY_PIG,
+    health: 10.0,
+    size: size(0.9, 0.9),
+    eyes: 0.765,
+    pace: 0.25,
+    flees: 1.25,
+    comes: 1.2,
+    follows: 1.1,
+    food: &[CARROT, POTATO, BEETROOT],
+    voice: SOUND_PIG_AMBIENT,
+    loudness: 1.0,
+};
+
+static SHEEP_TRAITS: Traits = Traits {
+    kind: ENTITY_SHEEP,
+    health: 8.0,
+    size: size(0.9, 1.3),
+    eyes: 1.235,
+    pace: 0.23,
+    flees: 1.25,
+    comes: 1.1,
+    follows: 1.1,
+    food: &[WHEAT],
+    voice: SOUND_SHEEP_AMBIENT,
+    loudness: 1.0,
+};
+
+impl Species {
+    pub fn traits(self) -> &'static Traits {
+        match self {
+            Self::Chicken => &CHICKEN_TRAITS,
+            Self::Cow => &COW_TRAITS,
+            Self::Pig => &PIG_TRAITS,
+            Self::Sheep => &SHEEP_TRAITS,
+        }
+    }
+
+    /// The spawn egg for it.
+    pub fn egg(self) -> u16 {
+        match self {
+            Self::Chicken => CHICKEN_SPAWN_EGG,
+            Self::Cow => COW_SPAWN_EGG,
+            Self::Pig => PIG_SPAWN_EGG,
+            Self::Sheep => SHEEP_SPAWN_EGG,
+        }
+    }
+
+    /// What comes out of a spawn egg.
+    pub fn from_egg(item: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|species| species.egg() == item)
+    }
+}
+
+/// A place close to an animal, or none. That takes less memory than a [`Pos`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Nearby(u32);
+
+impl Nearby {
+    const NONE: Self = Self(0);
+    const SOME: u32 = 1 << 31;
+    /// Bits for each coordinate.
+    const BITS: u32 = 10;
+
+    fn new(at: Option<Pos>) -> Self {
+        let part = |c: i32, i: u32| (c as u32 & ((1 << Self::BITS) - 1)) << (i * Self::BITS);
+        at.map_or(Self::NONE, |Pos { x, y, z }| {
+            Self(Self::SOME | part(x, 0) | part(y, 1) | part(z, 2))
+        })
+    }
+
+    /// The place, as seen from another one that is less than 512 blocks away.
+    fn to(self, from: &Spot) -> Option<Pos> {
+        let Pos { x, y, z } = from.cell;
+        let near = |from: i32, i: u32| {
+            const UNUSED: u32 = 32 - Nearby::BITS;
+            let away = (self.0 >> (i * Self::BITS)).wrapping_sub(from as u32);
+            from.wrapping_add((away << UNUSED) as i32 >> UNUSED)
+        };
+        (self != Self::NONE).then(|| Pos {
+            x: near(x, 0),
+            y: near(y, 1),
+            z: near(z, 2),
+        })
+    }
+}
+
+/// What an animal is about to do. The first ones are more important.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Task {
+    Flee,
+    /// Goes to another animal to have a young one.
+    Court {
+        partner: u16,
+        time: u8,
+    },
+    /// Follows a player who holds food.
+    Come {
+        slot: u8,
+    },
+    /// Follows a grown-up animal.
+    Follow {
+        parent: u16,
+    },
+    Graze {
+        time: u8,
+    },
+    Stroll,
+    LookAround {
+        way: Turn,
+        time: u8,
+    },
+    Nothing,
+}
+
+impl Task {
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Flee => 0,
+            Self::Court { .. } => 1,
+            Self::Come { .. } => 2,
+            Self::Follow { .. } => 3,
+            Self::Graze { .. } => 4,
+            Self::Stroll => 5,
+            Self::LookAround { .. } => 6,
+            Self::Nothing => 7,
+        }
+    }
+
+    fn is_below(&self, other: &Self) -> bool {
+        self.rank() > other.rank()
+    }
+}
+
+/// What clients were told about an animal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    /// The lowest bits of the position, in 1/4096 of a block.
+    at: [i32; 3],
+    /// How far it moved since the revision before.
+    pub step: [i16; 3],
+    /// In 1/256 of a full turn.
+    pub yaw: u8,
+    pub pitch: u8,
+    pub head: u8,
+    pub on_ground: bool,
+    /// Counts up with each move.
+    pub revision: u8,
+    /// Counts up when it looks different.
+    pub looks: u8,
+}
+
+/// Steps per block for positions in the protocol.
+pub const STEPS: f32 = 4096.0;
+
+/// The lowest bits of a position in the protocol's steps.
+fn steps(spot: &Spot) -> [i32; 3] {
+    let Pos { x, y, z } = spot.cell;
+    let steps =
+        |cell: i32, i: usize| cell.wrapping_mul(STEPS as i32) + (spot.part[i] * STEPS) as i32;
+    [steps(x, 0), steps(y, 1), steps(z, 2)]
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Mob {
+    /// The number of the entity.
+    pub id: u16,
+    pub species: Species,
+    pub coat: herds::Coat,
+    pub motion: Motion,
+    pub shown: Shown,
+    yaw: Turn,
+    head: Turn,
+    pitch: Turn,
+    pub health: f32,
+    /// In ticks. See [`Record::age`].
+    pub age: i16,
+    home: Home,
+    /// Ticks since it died, or 0.
+    pub dying: u8,
+    /// Ticks until it can be hurt again, and how much it was hurt the last time.
+    guard: u8,
+    last_harm: f32,
+    /// Ticks until it calms down after it was hurt.
+    fright: u8,
+    /// How long it still burns, in ticks.
+    fire: u16,
+    /// How long it still wants to have a young one, in ticks.
+    love: u16,
+    /// Ticks until a chicken lays the next egg.
+    egg: u16,
+    /// How long no player has been near, in ticks.
+    idle: u8,
+    /// Ticks since it was heard, or until it can be heard again.
+    silence: i16,
+    task: Task,
+    /// The player it looks at, and for how long.
+    gaze: Option<(u8, u8)>,
+    /// Until it follows someone with food again.
+    calm: u8,
+    /// Where it wants to go, if the way there is still unknown.
+    wish: Nearby,
+    /// The way it goes, the next place on it, and for how long it has tried to get there.
+    route: Route,
+    next: Nearby,
+    tried: u8,
+    jump_pause: u8,
+}
+
+impl Mob {
+    fn new(id: u16, record: &Record, home: Home) -> Self {
+        let mut mob = Self {
+            id,
+            species: record.species,
+            coat: record.coat,
+            motion: Motion::new(record.spot),
+            shown: Shown::default(),
+            yaw: record.yaw,
+            head: record.yaw,
+            pitch: Turn(0),
+            health: record.health,
+            age: record.age,
+            home,
+            dying: 0,
+            guard: 0,
+            last_harm: 0.0,
+            fright: 0,
+            fire: 0,
+            love: 0,
+            egg: 0,
+            idle: 0,
+            silence: 0,
+            task: Task::Nothing,
+            gaze: None,
+            calm: 0,
+            wish: Nearby::NONE,
+            route: Route::none(),
+            next: Nearby::NONE,
+            tried: 0,
+            jump_pause: 0,
+        };
+        mob.shown.at = steps(&record.spot);
+        mob.show();
+        mob
+    }
+
+    fn record(&self) -> Record {
+        Record {
+            species: self.species,
+            coat: self.coat,
+            spot: self.motion.spot,
+            yaw: self.yaw,
+            health: self.health,
+            age: self.age,
+        }
+    }
+
+    pub fn is_young(&self) -> bool {
+        self.age < 0
+    }
+
+    pub fn burns(&self) -> bool {
+        self.fire > 0
+    }
+
+    fn size(&self) -> Size {
+        let size = self.species.traits().size;
+        match self.is_young() {
+            true => Size {
+                half: size.half / 2.0,
+                height: size.height / 2.0,
+            },
+            false => size,
+        }
+    }
+
+    fn eyes(&self) -> f32 {
+        let eyes = self.species.traits().eyes;
+        if self.is_young() { eyes / 2.0 } else { eyes }
+    }
+
+    /// The position that clients know, exactly.
+    pub fn shown_at(&self) -> [f64; 3] {
+        let now = steps(&self.motion.spot);
+        let mut at = self.motion.spot.exact();
+        for (i, c) in at.iter_mut().enumerate() {
+            let behind = self.shown.at[i].wrapping_sub(now[i]);
+            // Cuts off what is smaller than a step.
+            let part = (self.motion.spot.part[i] * STEPS) as i32;
+            let whole = *c - f64::from(self.motion.spot.part[i]);
+            *c = whole + f64::from(part + behind) / f64::from(STEPS);
+        }
+        at
+    }
+
+    /// Notes for the clients where it is now.
+    fn show(&mut self) {
+        let old = self.shown;
+        let at = steps(&self.motion.spot);
+        let new = Shown {
+            at,
+            yaw: self.yaw.byte(),
+            pitch: self.pitch.byte(),
+            head: self.head.byte(),
+            on_ground: self.motion.on_ground,
+            ..old
+        };
+        if new == old {
+            return;
+        }
+        let step = |i: usize| i16::try_from(at[i].wrapping_sub(old.at[i])).ok();
+        let (steps, revisions) = match (step(0), step(1), step(2)) {
+            (Some(x), Some(y), Some(z)) => ([x, y, z], 1),
+            _ => ([0; 3], 2), // too far, so that everyone needs the whole position
+        };
+        self.shown = Shown {
+            step: steps,
+            revision: old.revision.wrapping_add(revisions),
+            ..new
+        };
+    }
+
+    fn change_looks(&mut self) {
+        self.shown.looks = self.shown.looks.wrapping_add(1);
+    }
+
+    fn is_going(&self) -> bool {
+        self.next != Nearby::NONE || self.wish != Nearby::NONE
+    }
+
+    fn stop(&mut self) {
+        (self.next, self.wish) = (Nearby::NONE, Nearby::NONE);
+        self.route = Route::none();
+    }
+
+    /// Goes somewhere as soon as the way there is found.
+    fn head_for(&mut self, goal: Pos) {
+        self.wish = Nearby::new(Some(goal));
+    }
+
+    /// How much faster than normal it goes.
+    fn hurry(&self) -> f32 {
+        let traits = self.species.traits();
+        match self.task {
+            Task::Flee => traits.flees,
+            Task::Come { .. } => traits.comes,
+            Task::Follow { .. } => traits.follows,
+            _ => 1.0,
+        }
+    }
+
+    fn take(&mut self, mut route: Route) {
+        self.next = Nearby::new(route.next(self.motion.spot.cell));
+        self.route = route;
+        self.tried = 0;
+    }
+
+    fn set_age(&mut self, age: i16) {
+        let was_young = self.is_young();
+        self.age = age;
+        if was_young != self.is_young() {
+            self.change_looks();
+        }
+    }
+
+    /// Grows up faster by some seconds.
+    fn grow(&mut self, seconds: i16) {
+        if self.is_young() {
+            self.set_age(self.age.saturating_add(20 * seconds).min(0));
+        }
+    }
+
+    fn eats(&self, item: u16) -> bool {
+        self.species.traits().food.contains(&item)
+    }
+
+    /// Goes on for one tick: along its way, and to where it is pushed.
+    fn travel<F: Flash>(
+        &mut self,
+        world: &mut crate::world::World<F>,
+        paddles: bool,
+    ) -> Option<f32> {
+        /// Ticks until it gives up to reach the next place.
+        const PATIENCE: u8 = 100;
+        const MOST_TURN: f32 = 90.0;
+        const JUMP_PAUSE: u8 = 10;
+        let size = self.size();
+        let mut drive = Drive {
+            swims: paddles && self.motion.depth > 0.4,
+            flutters: self.species == Species::Chicken,
+            ..Drive::default()
+        };
+        self.jump_pause = self.jump_pause.saturating_sub(1);
+        while let Some(next) = self.next.to(&self.motion.spot) {
+            let near = match size.half * 2.0 > 0.75 {
+                true => size.half,
+                false => 0.75 - size.half,
+            };
+            let mut goal = Spot::on(next);
+            goal.part[1] = floor(world, next);
+            let [x, y, z] = self.motion.spot.to(&goal);
+            if x.abs() < near && z.abs() < near && y.abs() < 1.0 {
+                self.next = Nearby::new(self.route.next(next));
+                self.tried = 0;
+                continue;
+            }
+            self.tried += 1;
+            if self.tried > PATIENCE || self.dying > 0 {
+                self.stop();
+                break;
+            }
+            let away = root(x * x + z * z);
+            let to = Turn::along(x, z);
+            let is_ahead = self.yaw.to(to).abs() <= MOST_TURN;
+            self.yaw.turn_to(to, MOST_TURN);
+            drive.way = match is_ahead && away > 0.0 {
+                true => [x / away, z / away],
+                false => self.yaw.way(),
+            };
+            drive.speed = self.species.traits().pace * self.hurry();
+            const CLIMBS: f32 = 0.6;
+            let is_close = away < (2.0 * size.half).max(1.0);
+            if y > CLIMBS && is_close && self.jump_pause == 0 {
+                drive.jumps = true;
+                self.jump_pause = JUMP_PAUSE;
+            }
+            break;
+        }
+        if self.motion.rests() && drive.speed == 0.0 {
+            return None;
+        }
+        self.motion.go(world, size, &drive)
+    }
+
+    /// Turns the head to a place that is this far away from the eyes, or back to the front.
+    fn look(&mut self, way: Option<[f32; 3]>, most: f32) {
+        const MOST_PITCH: f32 = 40.0;
+        const NECK: f32 = 75.0;
+        if let Some([x, y, z]) = way {
+            self.head.turn_to(Turn::along(x, z), most);
+            let up = Turn::along(y, root(x * x + z * z));
+            self.pitch.turn_to(up, MOST_PITCH);
+        } else {
+            self.head.turn_to(self.yaw, most);
+            self.pitch = Turn(0);
+        }
+        if self.next != Nearby::NONE {
+            let turn = self.yaw.to(self.head);
+            if turn.abs() > NECK {
+                self.head = self.yaw;
+                self.head
+                    .turn_to(Turn::degrees(self.yaw.in_degrees() + turn), NECK);
+            }
+        }
+    }
+}
+
+/// All animals, and what is needed to look after them.
+pub struct Mobs {
+    list: [Option<Mob>; MAX_MOBS],
+    /// How many there may be. Tests can turn it down.
+    pub limit: usize,
+    near: Near,
+    /// Ticks until the next try to bring more animals.
+    pause: u8,
+    search: Search,
+    /// The animal that looks for a way, or 0.
+    seeker: u16,
+    /// Where to continue to look for the next one, and for the next one to store.
+    turn: usize,
+    stored: usize,
+    /// The place of an animal that is not in the list at the moment because it has its turn.
+    away: Option<usize>,
+}
+
+impl Mobs {
+    pub const fn new() -> Self {
+        Self {
+            list: [None; _],
+            limit: MAX_MOBS,
+            near: Near::new(),
+            pause: 0,
+            search: Search::new(),
+            seeker: 0,
+            turn: 0,
+            stored: 0,
+            away: None,
+        }
+    }
+
+    pub fn list(&self) -> &[Option<Mob>; MAX_MOBS] {
+        &self.list
+    }
+
+    /// A free place in the list.
+    fn free(&self) -> Option<usize> {
+        (0..self.limit).find(|&i| self.list[i].is_none() && self.away != Some(i))
+    }
+
+    fn index(&self, id: u16) -> Option<usize> {
+        let is_it = |mob: &Option<Mob>| mob.as_ref().is_some_and(|mob| mob.id == id);
+        self.list.iter().position(is_it)
+    }
+
+    pub fn get(&self, id: u16) -> Option<&Mob> {
+        self.list.iter().flatten().find(|mob| mob.id == id)
+    }
+
+    /// Lets animals move again whose surroundings have changed.
+    pub fn wake(&mut self, changed: Pos) {
+        for mob in self.list.iter_mut().flatten() {
+            let at = mob.motion.spot.cell;
+            let beside = |a: i32, b: i32| (a - b).abs() <= 1;
+            if beside(at.x, changed.x) && beside(at.z, changed.z) && (at.y - changed.y).abs() <= 2 {
+                mob.motion.on_ground = false;
+            }
+        }
+    }
+}
+
+impl Default for Mobs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What animals notice about a player.
+#[derive(Clone, Copy)]
+struct Person {
+    slot: usize,
+    spot: Spot,
+    hands: [u16; 2],
+}
+
+type People = [Option<Person>; MAX_PLAYERS];
+
+const EYES: f32 = 1.62;
+/// Animals notice players up to this far away.
+const SIGHT: f32 = 6.0;
+/// Ticks from the death of an animal until it is gone.
+const DEATH: u8 = 20;
+/// Without any player this close, nothing much happens.
+const LIVELY: f32 = 32.0;
+const NEUTRAL: i32 = 6;
+const PLAYERS: i32 = 7;
+
+/// Events of entities.
+mod event {
+    pub const DEATH: u8 = 3;
+    pub const GRAZES: u8 = 10;
+    pub const HEARTS: u8 = 18;
+    pub const POOF: u8 = 60;
+}
+
+impl<F: Flash> Game<'_, F> {
+    fn people(&self) -> People {
+        let mut people = [None; MAX_PLAYERS];
+        for (slot, (person, player)) in people.iter_mut().zip(&self.players).enumerate() {
+            let player = player.as_ref().filter(|player| player.death.is_none());
+            *person = player.map(|player| {
+                let item = |other| player.inventory.get(player.inventory.hand(other)).item;
+                Person {
+                    slot,
+                    spot: Spot::new(player.at),
+                    hands: [item(false), item(true)],
+                }
+            });
+        }
+        people
+    }
+
+    /// Lets one tick pass for all animals.
+    #[inline(never)]
+    pub(crate) fn live_on(&mut self) -> Result<(), Failed> {
+        let people = self.people();
+        let mut result = self.bring_animals(&people);
+        self.find_ways();
+        for i in 0..MAX_MOBS {
+            // It is not in the list meanwhile, so it doesn't meet itself there.
+            let Some(mut mob) = self.mobs.list[i].take() else {
+                continue;
+            };
+            self.mobs.away = Some(i);
+            let lives = self.live_one(&mut mob, i, &people);
+            self.mobs.away = None;
+            if mob.dying <= DEATH {
+                self.mobs.list[i] = Some(mob);
+            }
+            result = result.and(lives);
+        }
+        result
+    }
+
+    /// Lets one tick pass for an animal.
+    fn live_one(&mut self, mob: &mut Mob, i: usize, people: &People) -> Result<(), Failed> {
+        const SHOWN: u32 = 3;
+        const CHECKED: u32 = 10;
+        let ticks = self.ticks.wrapping_add(i as u32);
+        if mob.dying > 0 {
+            mob.dying += 1;
+            if mob.dying > DEATH {
+                self.tell(mob.id, event::POOF);
+                return Ok(());
+            }
+        } else {
+            let away = |person: &Person| mob.motion.spot.square_to(&person.spot);
+            let nearest = people.iter().flatten().map(away).fold(f32::MAX, f32::min);
+            mob.idle = match nearest < LIVELY * LIVELY {
+                true => 0,
+                false => mob.idle.saturating_add(1),
+            };
+            self.age(mob)?;
+            if ticks.is_multiple_of(2) {
+                self.think(mob, people)?;
+            }
+            self.look(mob, people);
+            const HEARD: f32 = 20.0 * 20.0;
+            self.speak(mob, nearest < HEARD);
+        }
+        let paddles = self.random.below(10) < 8;
+        let fallen = mob.travel(&mut self.world, paddles);
+        const SAFE: f32 = 3.0;
+        if let Some(fallen) = fallen
+            && mob.species != Species::Chicken
+        {
+            if fallen >= SAFE + 1.0 {
+                self.harm(mob, (fallen - SAFE) as i32 as f32, DAMAGE_FALL, None)?;
+            }
+            if fallen > 0.5 && !mob.is_young() {
+                let mut below = mob.motion.spot;
+                below.rise(-0.2);
+                self.trample(below.cell, fallen.into())?;
+            }
+        }
+        if ticks.is_multiple_of(CHECKED) && mob.dying == 0 {
+            self.check_around(mob)?;
+        }
+        if !mob.motion.rests() || ticks.is_multiple_of(4) {
+            self.keep_apart(mob, people);
+        }
+        if ticks.is_multiple_of(SHOWN) {
+            mob.show();
+        }
+        Ok(())
+    }
+
+    /// Tells everyone about something that happens to an animal.
+    fn tell(&mut self, id: u16, event: u8) {
+        self.news.publish(None, |p| {
+            p.varint(clientbound::ENTITY_EVENT);
+            p.i32(id.into());
+            p.u8(event);
+        });
+    }
+
+    /// Plays a sound for everyone who is near enough.
+    pub(crate) fn play(&mut self, sound: i32, from: i32, at: [f64; 3], volume: f32, pitch: f32) {
+        self.news.publish(None, |p| {
+            p.varint(clientbound::SOUND);
+            p.varint(sound + 1);
+            p.varint(from);
+            at.iter().for_each(|&c| p.i32((c * 8.0) as i32));
+            p.f32(volume);
+            p.f32(pitch);
+            p.i64(0); // picks one of several variants
+        });
+    }
+
+    /// A random number around 1, as the pitch of a sound.
+    fn pitch(&mut self) -> f32 {
+        let mut part = || self.random.below(1000) as f32 / 1000.0;
+        1.0 + (part() - part()) * 0.2
+    }
+
+    fn speak(&mut self, mob: &mut Mob, is_heard: bool) {
+        const PAUSE: i16 = -120;
+        mob.silence += 1;
+        if mob.silence > 0 && self.random.below(1000) < mob.silence as u32 {
+            mob.silence = PAUSE;
+            if is_heard {
+                let traits = mob.species.traits();
+                let pitch = self.pitch() + if mob.is_young() { 0.5 } else { 0.0 };
+                let at = mob.motion.spot.exact();
+                self.play(traits.voice, NEUTRAL, at, traits.loudness, pitch);
+            }
+        }
+    }
+
+    /// Everything about an animal that just takes time.
+    fn age(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        mob.guard = mob.guard.saturating_sub(1);
+        mob.fright = mob.fright.saturating_sub(1);
+        mob.love = if mob.age == 0 {
+            mob.love.saturating_sub(1)
+        } else {
+            0
+        };
+        match mob.age {
+            ..0 => mob.set_age(mob.age + 1),
+            1.. => mob.age -= 1,
+            0 => {}
+        }
+        if mob.species == Species::Chicken && !mob.is_young() {
+            if mob.egg == 0 {
+                mob.egg = self.next_egg();
+            }
+            mob.egg -= 1;
+            if mob.egg == 0 {
+                let egg = match mob.coat.climate {
+                    Climate::Cold => BLUE_EGG,
+                    Climate::Temperate => EGG,
+                    Climate::Warm => BROWN_EGG,
+                };
+                let pitch = self.pitch();
+                let at = mob.motion.spot.exact();
+                self.play(SOUND_CHICKEN_EGG, NEUTRAL, at, 1.0, pitch);
+                self.toss(&mob.motion.spot, Stack::new(egg.into(), 1));
+            }
+        }
+        Ok(())
+    }
+
+    fn next_egg(&mut self) -> u16 {
+        6000 + self.random.below(6000) as u16
+    }
+
+    /// Lets an item fall out of an animal.
+    fn toss(&mut self, spot: &Spot, stack: Stack) {
+        const DELAY: u8 = 10;
+        let mut side = || self.random.below(200) as f32 / 1000.0 - 0.1;
+        let speed = [side(), 0.2, side()];
+        let id = self.new_id();
+        (self.pile).add(Loose::new(id, stack, spot.exact(), speed, DELAY));
+    }
+
+    /// Decides what to do next. This happens in every second tick.
+    #[inline(never)]
+    fn think(&mut self, mob: &mut Mob, people: &People) -> Result<(), Failed> {
+        let goes_on = self.goes_on(mob, people);
+        if !goes_on && mob.task != Task::Nothing {
+            const CALM: u8 = 50;
+            if matches!(mob.task, Task::Come { .. }) {
+                mob.calm = CALM;
+            }
+            if !matches!(mob.task, Task::LookAround { .. }) {
+                mob.stop();
+            }
+            mob.task = Task::Nothing;
+        }
+        if let Some(task) = self.next_task(mob, people) {
+            mob.stop();
+            mob.task = task;
+            self.start(mob)?;
+        }
+        self.work(mob, people)?;
+
+        mob.gaze = match mob.gaze {
+            Some((slot, time)) if time > 0 => Some((slot, time - 1)),
+            _ => None,
+        };
+        let is_free = matches!(
+            mob.task,
+            Task::Nothing
+                | Task::Stroll
+                | Task::Flee
+                | Task::Follow { .. }
+                | Task::LookAround { .. }
+        );
+        if mob.gaze.is_none() && is_free && self.random.below(50) == 0 {
+            let near = nearest(mob, people, SIGHT, |_| true);
+            let time = 20 + self.random.below(20) as u8;
+            mob.gaze = near.map(|person| (person.slot as u8, time));
+            if mob.gaze.is_some() && matches!(mob.task, Task::LookAround { .. }) {
+                mob.task = Task::Nothing;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an animal can go on with what it does.
+    fn goes_on(&self, mob: &Mob, people: &People) -> bool {
+        match mob.task {
+            Task::Flee | Task::Stroll => mob.is_going(),
+            Task::Court { partner, time } => {
+                const LONGEST: u8 = 60;
+                let other = self.mobs.get(partner);
+                mob.love > 0 && time < LONGEST && other.is_some_and(|m| m.love > 0 && m.fright == 0)
+            }
+            Task::Come { slot } => {
+                let other = nearest(mob, people, TEMPTED, |person| holds_food(mob, person));
+                other.is_some_and(|person| person.slot == usize::from(slot))
+            }
+            Task::Follow { parent } => {
+                let away = (self.mobs.get(parent)).filter(|parent| parent.dying == 0);
+                let away = away.map(|p| p.motion.spot.square_to(&mob.motion.spot));
+                mob.is_young() && away.is_some_and(|away| (9.0..256.0).contains(&away))
+            }
+            Task::Graze { time } | Task::LookAround { time, .. } => time > 0,
+            Task::Nothing => false,
+        }
+    }
+
+    /// Something more important than what an animal does now, if there is anything.
+    fn next_task(&mut self, mob: &mut Mob, people: &People) -> Option<Task> {
+        let current = mob.task;
+        let can = |task: &Task| current.is_below(task);
+        if mob.fright > 0 && can(&Task::Flee) {
+            return Some(Task::Flee);
+        }
+        let court = Task::Court {
+            partner: 0,
+            time: 0,
+        };
+        if mob.love > 0
+            && can(&court)
+            && let Some(partner) = self.partner_for(mob)
+        {
+            return Some(Task::Court { partner, time: 0 });
+        }
+        if can(&Task::Come { slot: 0 }) {
+            if mob.calm > 0 {
+                mob.calm -= 1;
+            } else if let Some(person) =
+                nearest(mob, people, TEMPTED, |person| holds_food(mob, person))
+            {
+                let slot = person.slot as u8;
+                return Some(Task::Come { slot });
+            }
+        }
+        if mob.is_young()
+            && can(&Task::Follow { parent: 0 })
+            && let Some(parent) = self.parent_for(mob)
+        {
+            return Some(Task::Follow { parent });
+        }
+        // Nobody sees it, and it would only wear out the flash memory.
+        const FAR: u8 = 50;
+        if mob.idle >= FAR {
+            return None;
+        }
+        const BITE: u8 = 20;
+        let graze = Task::Graze { time: BITE };
+        if mob.species == Species::Sheep && can(&graze) {
+            let chance = if mob.is_young() { 25 } else { 500 };
+            if self.random.below(chance) == 0 && self.meal_of(mob).is_some() {
+                return Some(graze);
+            }
+        }
+        if can(&Task::Stroll) && self.random.below(60) == 0 {
+            return Some(Task::Stroll);
+        }
+        let way = Turn(0);
+        if can(&Task::LookAround { way, time: 0 })
+            && mob.gaze.is_none()
+            && self.random.below(50) == 0
+        {
+            let way = Turn(self.random.below(1 << 16) as u16);
+            let time = 10 + self.random.below(10) as u8;
+            return Some(Task::LookAround { way, time });
+        }
+        None
+    }
+
+    /// Does the first step of a new task.
+    fn start(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        let cell = mob.motion.spot.cell;
+        match mob.task {
+            Task::Flee => {
+                if let Some(goal) = self.random_place(cell, 5, 4) {
+                    mob.head_for(goal);
+                }
+            }
+            Task::Stroll => {
+                let reach = if mob.motion.depth > 0.0 { 15 } else { 10 };
+                if let Some(goal) = self.random_place(cell, reach, 7) {
+                    mob.head_for(goal);
+                }
+            }
+            Task::Come { .. } => self.adopt(mob)?,
+            Task::Graze { .. } => self.tell(mob.id, event::GRAZES),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Goes on with the current task.
+    fn work(&mut self, mob: &mut Mob, people: &People) -> Result<(), Failed> {
+        match &mut mob.task {
+            Task::Court { partner, time } => {
+                *time += 1;
+                let (partner, time) = (*partner, *time);
+                let Some(other) = self.mobs.get(partner) else {
+                    return Ok(());
+                };
+                let spot = other.motion.spot;
+                self.approach(mob, &spot);
+                const LONG: u8 = 30;
+                if time >= LONG && mob.motion.spot.square_to(&spot) < 9.0 {
+                    return self.breed(mob, partner);
+                }
+            }
+            Task::Come { slot } => {
+                const CLOSE: f32 = 2.5 * 2.5;
+                let Some(person) = &people[usize::from(*slot)] else {
+                    return Ok(());
+                };
+                if mob.motion.spot.square_to(&person.spot) < CLOSE {
+                    mob.stop();
+                } else {
+                    self.approach(mob, &person.spot);
+                }
+            }
+            Task::Follow { parent } => {
+                if let Some(parent) = self.mobs.get(*parent) {
+                    let spot = parent.motion.spot;
+                    self.approach(mob, &spot);
+                }
+            }
+            Task::Graze { time } => {
+                const BITES: u8 = 2;
+                *time = time.saturating_sub(1);
+                if *time == BITES {
+                    return self.graze(mob);
+                }
+            }
+            Task::LookAround { time, .. } => *time = time.saturating_sub(1),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Goes to something that may move itself.
+    fn approach(&mut self, mob: &mut Mob, to: &Spot) {
+        /// The way is only looked for again when there is something to gain.
+        const EVERY: u32 = 10;
+        let is_due = self.ticks.wrapping_add(mob.id.into()) % EVERY < 2;
+        if mob.wish == Nearby::NONE && (mob.next == Nearby::NONE || is_due) {
+            mob.head_for(to.cell);
+        }
+    }
+
+    fn look(&mut self, mob: &mut Mob, people: &People) {
+        const FAST: f32 = 95.0;
+        const NORMAL: f32 = 10.0;
+        let eyes = mob.eyes();
+        let to = |spot: &Spot, height: f32| {
+            let [x, y, z] = mob.motion.spot.to(spot);
+            Some([x, y + height - eyes, z])
+        };
+        let person = |slot: u8| people[usize::from(slot)].as_ref();
+        let (way, most) = match (mob.task, mob.gaze) {
+            (Task::Court { partner, .. }, _) => {
+                let partner = self.mobs.get(partner);
+                let way = partner.and_then(|other| to(&other.motion.spot, other.eyes()));
+                (way, NORMAL)
+            }
+            (Task::Come { slot }, _) => (person(slot).and_then(|p| to(&p.spot, EYES)), FAST),
+            (_, Some((slot, _))) => (person(slot).and_then(|p| to(&p.spot, EYES)), NORMAL),
+            (Task::LookAround { way, .. }, _) => {
+                let [x, z] = way.way();
+                (Some([x, 0.0, z]), NORMAL)
+            }
+            _ => (None, NORMAL),
+        };
+        mob.look(way, most);
+    }
+
+    /// Looks for a way for the next animal that needs one.
+    #[inline(never)]
+    fn find_ways(&mut self) {
+        let mobs = &mut *self.mobs;
+        if mobs.seeker == 0 {
+            let Some(i) = (1..=MAX_MOBS)
+                .map(|i| (mobs.turn + i) % MAX_MOBS)
+                .find(|&i| {
+                    (mobs.list[i].as_ref()).is_some_and(|m| m.wish != Nearby::NONE && m.dying == 0)
+                })
+            else {
+                return;
+            };
+            mobs.turn = i;
+            if let Some(mob) = &mobs.list[i]
+                && let Some(goal) = mob.wish.to(&mob.motion.spot)
+            {
+                mobs.seeker = mob.id;
+                let start = mob.motion.spot.cell;
+                mobs.search.begin(start, goal, mob.size());
+            }
+        }
+        let Progress::Found(route) = mobs.search.go_on(&mut self.world, SEARCH_EFFORT) else {
+            return;
+        };
+        let seeker = core::mem::take(&mut mobs.seeker);
+        let mob = mobs.list.iter_mut().flatten().find(|m| m.id == seeker);
+        if let Some(mob) = mob
+            && mob.wish != Nearby::NONE
+        {
+            mob.wish = Nearby::NONE;
+            mob.take(route);
+        }
+    }
+
+    /// A place that animals like, somewhere around. Grass is best.
+    fn random_place(&mut self, from: Pos, reach: i32, height: i32) -> Option<Pos> {
+        const TRIES: u32 = 10;
+        let mut other = None;
+        for _ in 0..TRIES {
+            let mut some = |most: i32| self.random.below(2 * most as u32 + 1) as i32 - most;
+            let mut at = Pos {
+                x: from.x + some(reach),
+                y: from.y + some(height),
+                z: from.z + some(reach),
+            };
+            let world = &mut self.world;
+            let is_whole = |footing: Footing| footing.height() >= Footing::FULL;
+            if world.footing(at).height() == 0 && !is_whole(world.footing(at.next(Direction::Down)))
+            {
+                continue; // there is nothing to stand on
+            }
+            let mut up = 0;
+            while is_whole(world.footing(at)) && up <= 2 * height {
+                at.y += 1;
+                up += 1;
+            }
+            let here = world.footing(at);
+            if is_whole(here) || !matches!(here.matter(), Matter::Plain | Matter::Tuft) {
+                continue;
+            }
+            if world.footing(at.next(Direction::Down)).matter() == Matter::Grass {
+                return Some(at);
+            }
+            other = other.or(Some(at));
+        }
+        other
+    }
+
+    fn partner_for(&self, mob: &Mob) -> Option<u16> {
+        const REACH: f32 = 8.0 * 8.0;
+        let others = self.mobs.list.iter().flatten();
+        let away = |other: &Mob| other.motion.spot.square_to(&mob.motion.spot);
+        let fits = others.filter(|other| {
+            other.species == mob.species && other.love > 0 && other.fright == 0 && other.dying == 0
+        });
+        let near = fits.map(|other| (away(other), other.id));
+        let near = near.filter(|(away, _)| *away < REACH);
+        near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id)
+    }
+
+    fn parent_for(&self, mob: &Mob) -> Option<u16> {
+        let others = self.mobs.list.iter().flatten();
+        let near = others.filter_map(|other| {
+            let [x, y, z] = mob.motion.spot.to(&other.motion.spot);
+            let is_near = x.abs() < 8.0 && y.abs() < 4.0 && z.abs() < 8.0;
+            let fits = other.species == mob.species && !other.is_young() && other.dying == 0;
+            (is_near && fits).then_some((x * x + y * y + z * z, other.id))
+        });
+        let nearest = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        (nearest.0 >= 9.0).then_some(nearest.1)
+    }
+
+    /// Two animals have a young one.
+    #[inline(never)]
+    fn breed(&mut self, mob: &mut Mob, partner: u16) -> Result<(), Failed> {
+        const REST: i16 = 6000;
+        let place = self.mobs.index(partner);
+        let Some(other) = place.and_then(|i| self.mobs.list[i].as_mut()) else {
+            return Ok(());
+        };
+        for parent in [&mut *mob, &mut *other] {
+            parent.love = 0;
+            parent.age = REST;
+            parent.stop();
+            parent.task = Task::Nothing;
+        }
+        let mut child = mob.record();
+        let other = other.coat;
+        let mut pick = |own: u8, other: u8| match self.random.below(2) {
+            0 => own,
+            _ => other,
+        };
+        child.coat.colour = pick(mob.coat.colour, other.colour);
+        if pick(0, 1) == 1 {
+            child.coat.climate = other.climate;
+        }
+        child.coat.sheared = false;
+        child.age = NEW_BORN;
+        child.health = mob.species.traits().health;
+        self.tell(mob.id, event::HEARTS);
+        self.adopt(mob)?;
+        self.settle(&child).map(|_| ())
+    }
+
+    /// Adds a new animal, which is remembered from now on. Returns whether there was space.
+    fn settle(&mut self, record: &Record) -> Result<bool, Failed> {
+        let Some(place) = self.mobs.free() else {
+            return Ok(false);
+        };
+        let home = herds::store(&mut self.world.edits, Home::New, record)?;
+        if home != Home::New {
+            self.add(place, record, home);
+        }
+        Ok(home != Home::New)
+    }
+
+    fn add(&mut self, place: usize, record: &Record, home: Home) {
+        let mut mob = Mob::new(self.new_id() as u16, record, home);
+        mob.silence = -(self.random.below(120) as i16);
+        mob.egg = self.next_egg();
+        self.mobs.list[place] = Some(mob);
+    }
+
+    /// Remembers an animal from now on, because a player has something to do with it.
+    fn adopt(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        if !matches!(mob.home, Home::Stored { .. }) {
+            mob.home = herds::store(&mut self.world.edits, mob.home, &mob.record())?;
+        }
+        Ok(())
+    }
+
+    /// Stores what has changed about the next animal. Call this now and then.
+    pub(crate) fn store_next_mob(&mut self) -> Result<(), Failed> {
+        self.mobs.stored = (self.mobs.stored + 1) % MAX_MOBS;
+        if let Some(mob) = &mut self.mobs.list[self.mobs.stored]
+            && mob.dying == 0
+            && !matches!(mob.home, Home::Herd { .. })
+        {
+            mob.home = herds::store(&mut self.world.edits, mob.home, &mob.record())?;
+        }
+        Ok(())
+    }
+
+    /// Where the grass is that a sheep can eat, and whether it eats the ground itself.
+    fn meal_of(&mut self, mob: &Mob) -> Option<(Pos, bool)> {
+        let at = mob.motion.spot.cell;
+        if self.world.footing(at).matter() == Matter::Tuft {
+            return Some((at, false));
+        }
+        let below = at.next(Direction::Down);
+        (self.world.footing(below).matter() == Matter::Grass).then_some((below, true))
+    }
+
+    fn graze(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        let Some((at, is_ground)) = self.meal_of(mob) else {
+            return Ok(());
+        };
+        let old = self.world.block(at);
+        self.news.publish(None, |p| {
+            const BLOCK_BREAKS: i32 = 2001;
+            p.varint(clientbound::LEVEL_EVENT);
+            p.i32(BLOCK_BREAKS);
+            p.i64(pack(at));
+            p.i32(old.into());
+            p.bool(false); // only for those who are near
+        });
+        self.change(at, if is_ground { block::DIRT } else { block::AIR })?;
+        mob.grow(60);
+        if mob.coat.sheared {
+            mob.coat.sheared = false;
+            mob.change_looks();
+        }
+        Ok(())
+    }
+
+    /// Keeps animals and players from standing in the same place.
+    fn keep_apart(&mut self, mob: &mut Mob, people: &People) {
+        const PUSH: f32 = 0.05;
+        const PLAYER: Size = size(0.6, 1.8);
+        let (spot, own) = (mob.motion.spot, mob.size());
+        let push = |to: &Spot, other: Size| {
+            // Most are far away, and whole numbers are faster.
+            if spot.cell.x.abs_diff(to.cell.x) > 2 || spot.cell.z.abs_diff(to.cell.z) > 2 {
+                return None;
+            }
+            let [x, y, z] = spot.to(to);
+            let reach = own.half + other.half;
+            let touches = x.abs() < reach && z.abs() < reach && y < own.height && -y < other.height;
+            let away = x.abs().max(z.abs());
+            if !touches || away < 0.01 {
+                return None;
+            }
+            let long = root(away);
+            let force = PUSH / long * (1.0 / long).min(1.0);
+            Some([x * force, z * force])
+        };
+        let mut sum = [0.0; 2];
+        for person in people.iter().flatten() {
+            if let Some([x, z]) = push(&person.spot, PLAYER) {
+                sum = [sum[0] - x, sum[1] - z];
+            }
+        }
+        for other in self.mobs.list.iter_mut().flatten() {
+            if let Some([x, z]) = push(&other.motion.spot, other.size()) {
+                sum = [sum[0] - x, sum[1] - z];
+                other.motion.speed[0] += x;
+                other.motion.speed[2] += z;
+            }
+        }
+        mob.motion.speed[0] += sum[0];
+        mob.motion.speed[2] += sum[1];
+    }
+
+    /// Checks whether something around an animal hurts it.
+    fn check_around(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        const EVERY: u16 = 10;
+        let spot = mob.motion.spot;
+        if spot.cell.y < crate::terrain::MIN_Y - 64 {
+            return self.harm(mob, 4.0, DAMAGE_OUT_OF_WORLD, None);
+        }
+        if mob.motion.in_lava {
+            mob.set_fire(300);
+            self.harm(mob, 4.0, DAMAGE_LAVA, None)?;
+        }
+        let mut worst = None;
+        if let Some(at) = mob.motion.harmful_near(&mut self.world, mob.size()) {
+            worst = Cause::of_block(self.world.block(at));
+        }
+        if let Some((cause, amount, fire)) = worst {
+            mob.set_fire(fire);
+            self.harm(mob, amount, cause.number(), None)?;
+        }
+        if mob.motion.depth > 0.0 && !mob.motion.in_lava && mob.fire > 0 {
+            mob.fire = 0;
+            mob.change_looks();
+        }
+        if mob.fire > 0 {
+            mob.fire = mob.fire.saturating_sub(EVERY);
+            if mob.fire.is_multiple_of(2 * EVERY) {
+                self.harm(mob, 1.0, DAMAGE_ON_FIRE, None)?;
+            }
+            if mob.fire == 0 {
+                mob.change_looks();
+            }
+        }
+        let mut eyes = spot;
+        eyes.rise(mob.eyes());
+        if self.world.footing(eyes.cell).height() >= Footing::FULL {
+            self.harm(mob, 1.0, DAMAGE_IN_WALL, None)?;
+        }
+        Ok(())
+    }
+
+    /// Hurts an animal, unless it was hurt as much just before.
+    fn harm(
+        &mut self,
+        mob: &mut Mob,
+        amount: f32,
+        kind: i32,
+        by: Option<i32>,
+    ) -> Result<(), Failed> {
+        self.wound(mob, amount, kind, by).map(|_| ())
+    }
+
+    /// Like [`Self::harm`]. Returns whether it was hurt.
+    #[inline(never)]
+    fn wound(
+        &mut self,
+        mob: &mut Mob,
+        amount: f32,
+        kind: i32,
+        by: Option<i32>,
+    ) -> Result<bool, Failed> {
+        const GUARD: u8 = 20;
+        const FRIGHT: u8 = 40;
+        if mob.dying > 0 {
+            return Ok(false);
+        }
+        let is_guarded = mob.guard > GUARD / 2;
+        let more = if is_guarded {
+            amount - mob.last_harm
+        } else {
+            amount
+        };
+        if more <= 0.0 {
+            return Ok(false);
+        }
+        mob.last_harm = amount;
+        mob.health -= more;
+        mob.love = 0;
+        mob.fright = FRIGHT;
+        mob.idle = 0;
+        if !is_guarded {
+            mob.guard = GUARD;
+            let id = mob.id;
+            self.news.publish(None, |p| {
+                p.varint(clientbound::DAMAGE_EVENT);
+                p.varint(id.into());
+                p.varint(kind);
+                let by = by.map_or(0, |id| id + 1);
+                p.varint(by); // who wanted it, and who did it
+                p.varint(by);
+                p.bool(false); // from nowhere
+            });
+        }
+        if mob.health > 0.0 {
+            self.adopt(mob)?;
+            return Ok(true);
+        }
+        mob.dying = 1;
+        mob.stop();
+        mob.task = Task::Nothing;
+        self.tell(mob.id, event::DEATH);
+        self.leave_things(mob);
+        let home = core::mem::replace(&mut mob.home, Home::New);
+        herds::forget(&mut self.world.edits, home)?;
+        Ok(true)
+    }
+
+    /// Lets everything drop that a dead animal leaves.
+    fn leave_things(&mut self, mob: &Mob) {
+        if mob.is_young() {
+            return;
+        }
+        let cooked = |raw: u16, cooked: u16| if mob.burns() { cooked } else { raw };
+        let wool = WHITE_WOOL + u16::from(mob.coat.colour);
+        // The least and the most of each.
+        let things = match mob.species {
+            Species::Chicken => [(FEATHER, 0, 2), (cooked(CHICKEN, COOKED_CHICKEN), 1, 1)],
+            Species::Cow => [(LEATHER, 0, 2), (cooked(BEEF, COOKED_BEEF), 1, 3)],
+            Species::Pig => [(cooked(PORKCHOP, COOKED_PORKCHOP), 1, 3), (0, 0, 0)],
+            Species::Sheep => [
+                (cooked(MUTTON, COOKED_MUTTON), 1, 2),
+                (wool, 1, i32::from(!mob.coat.sheared)),
+            ],
+        };
+        for (item, least, most) in things {
+            let span = (most - least + 1).max(0) as u32;
+            let count = least + self.random.below(span) as i32;
+            if span > 0 && count > 0 {
+                self.toss(&mob.motion.spot, Stack::new(item.into(), count));
+            }
+        }
+    }
+
+    /// Takes an animal out of the list that a player can reach, to do something with it.
+    fn reach(&mut self, slot: usize, id: i32) -> Option<(usize, Mob)> {
+        const REACH: f32 = 6.0;
+        let player = self.players[slot].as_ref()?;
+        let mut eyes = Spot::new(player.at);
+        eyes.rise(EYES);
+        let i = self.mobs.index(u16::try_from(id).ok()?)?;
+        let mob = self.mobs.list[i].as_ref()?;
+        let mut middle = mob.motion.spot;
+        middle.rise(mob.size().height / 2.0);
+        let is_near = eyes.square_to(&middle) < REACH * REACH;
+        if player.death.is_some() || !is_near || mob.dying > 0 {
+            return None;
+        }
+        Some((i, self.mobs.list[i].take()?))
+    }
+
+    /// Lets a player hit an animal.
+    pub fn attack(&mut self, slot: usize, id: i32) -> Result<(), Failed> {
+        let ticks = self.ticks;
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
+        let strength = player.strength(ticks);
+        player.has_swung(ticks);
+        let Some((i, mut mob)) = self.reach(slot, id) else {
+            return Ok(());
+        };
+        self.mobs.away = Some(i);
+        let result = self.hit(slot, strength, &mut mob);
+        self.mobs.away = None;
+        self.mobs.list[i] = Some(mob);
+        result
+    }
+
+    fn hit(&mut self, slot: usize, strength: f32, mob: &mut Mob) -> Result<(), Failed> {
+        const STRONG: f32 = 0.9;
+        const KNOCK: f32 = 0.4;
+        const RUNNING_KNOCK: f32 = 0.5;
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
+        let weapon = Item::of(player.inventory.held().item);
+        let is_strong = strength > STRONG;
+        let runs = is_strong && player.sprinting;
+        let feet = self.world.block(Spot::new(player.at).cell);
+        let falls = player.is_falling() && !is_wet(feet) && !is_climbable(feet);
+        let is_critical = is_strong && !player.sprinting && falls;
+        let mut amount = 1.0 + f32::from(weapon.damage) / 10.0;
+        amount *= 0.2 + 0.8 * strength * strength;
+        if is_critical {
+            amount *= 1.5;
+        }
+        let (own_id, at, yaw) = (player.id, player.at, player.yaw);
+        let survival = player.mode == Mode::Survival;
+        let hand = player.inventory.hand(false);
+        let was_hurt = self.wound(mob, amount, DAMAGE_PLAYER_ATTACK, Some(own_id))?;
+        let sound = match was_hurt {
+            false => SOUND_PLAYER_ATTACK_NODAMAGE,
+            true if is_critical => SOUND_PLAYER_ATTACK_CRIT,
+            true if runs => SOUND_PLAYER_ATTACK_KNOCKBACK,
+            true if is_strong => SOUND_PLAYER_ATTACK_STRONG,
+            true => SOUND_PLAYER_ATTACK_WEAK,
+        };
+        self.play(sound, PLAYERS, at, 1.0, 1.0);
+        if !was_hurt {
+            return Ok(());
+        }
+        let [x, _, z] = Spot::new(at).to(&mob.motion.spot);
+        let away = root(x * x + z * z);
+        if away > 0.003 {
+            mob.motion.knock(KNOCK, [x / away, z / away]);
+        }
+        if runs {
+            mob.motion.knock(RUNNING_KNOCK, Turn::degrees(yaw).way());
+        }
+        if is_critical {
+            let id = mob.id;
+            self.news.publish(None, |p| {
+                const CRITICAL: u8 = 4;
+                p.varint(clientbound::ANIMATE);
+                p.varint(id.into());
+                p.u8(CRITICAL);
+            });
+        }
+        if survival {
+            if let Some(player) = &mut self.players[slot] {
+                player.body.exhaust(0.1);
+            }
+            self.wear(slot, hand, weapon.hit_wear);
+        }
+        Ok(())
+    }
+
+    /// Uses the item in a player's hand on an animal.
+    pub fn interact(&mut self, slot: usize, id: i32, other_hand: bool) -> Result<(), Failed> {
+        let Some((i, mut mob)) = self.reach(slot, id) else {
+            return Ok(());
+        };
+        self.mobs.away = Some(i);
+        let result = self.treat(slot, other_hand, &mut mob);
+        self.mobs.away = None;
+        self.mobs.list[i] = Some(mob);
+        result
+    }
+
+    fn treat(&mut self, slot: usize, other_hand: bool, mob: &mut Mob) -> Result<(), Failed> {
+        const EATING: f32 = 1.0;
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
+        let hand = player.inventory.hand(other_hand);
+        let item = player.inventory.get(hand).item;
+        let survival = player.mode == Mode::Survival;
+        let at = mob.motion.spot.exact();
+        let mut leftover = None;
+        if item == BUCKET && mob.species == Species::Cow && !mob.is_young() {
+            self.play(SOUND_COW_MILK, PLAYERS, at, 1.0, 1.0);
+            if !survival {
+                self.with_inventory(slot, |i, _| {
+                    i.add(&mut Stack::new(MILK_BUCKET.into(), 1));
+                });
+            }
+            leftover = Some(MILK_BUCKET);
+        } else if item == SHEARS && mob.species == Species::Sheep {
+            if mob.is_young() || mob.coat.sheared {
+                return Ok(());
+            }
+            self.play(SOUND_SHEEP_SHEAR, PLAYERS, at, 1.0, 1.0);
+            mob.coat.sheared = true;
+            mob.change_looks();
+            let mut from = mob.motion.spot;
+            from.rise(1.0);
+            let wool = WHITE_WOOL + u16::from(mob.coat.colour);
+            for _ in 0..1 + self.random.below(3) {
+                self.toss(&from, Stack::new(wool.into(), 1));
+            }
+            if survival {
+                self.wear(slot, hand, 1);
+            }
+            self.adopt(mob)?;
+            return self.remember(mob);
+        } else if (WHITE_DYE..=BLACK_DYE).contains(&item) && mob.species == Species::Sheep {
+            let colour = (item - WHITE_DYE) as u8;
+            if mob.coat.sheared || mob.coat.colour == colour {
+                return Ok(());
+            }
+            mob.coat.colour = colour;
+            mob.change_looks();
+        } else if Species::from_egg(item) == Some(mob.species) {
+            let mut child = mob.record();
+            (child.age, child.coat.sheared) = (NEW_BORN, false);
+            child.health = mob.species.traits().health;
+            if !self.settle_for(slot, &child)? {
+                return Ok(());
+            }
+        } else if mob.eats(item) {
+            const LOVE: u16 = 600;
+            if mob.is_young() {
+                // A tenth of the time that is left.
+                mob.grow(-mob.age / 200);
+            } else if mob.age == 0 && mob.love == 0 {
+                mob.love = LOVE;
+                self.tell(mob.id, event::HEARTS);
+            } else {
+                return Ok(());
+            }
+            if mob.species == Species::Pig {
+                self.play(SOUND_PIG_EAT, NEUTRAL, at, EATING, 1.0);
+            }
+        } else {
+            return Ok(());
+        }
+        if survival {
+            let leftover = leftover.unwrap_or(0);
+            self.with_inventory(slot, |i, thrown| i.use_up(hand, leftover, thrown));
+        }
+        if leftover.is_none() {
+            self.adopt(mob)?;
+            self.remember(mob)?;
+        }
+        Ok(())
+    }
+
+    /// Stores something that has changed about an animal right away.
+    fn remember(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        mob.home = herds::store(&mut self.world.edits, mob.home, &mob.record())?;
+        Ok(())
+    }
+
+    /// Like [`Self::settle`], but tells a player if there was no space.
+    fn settle_for(&mut self, slot: usize, record: &Record) -> Result<bool, Failed> {
+        let has_space = self.settle(record)?;
+        if !has_space && let Some(player) = &mut self.players[slot] {
+            player.hint = Some("There are as many animals as the server can handle");
+        }
+        Ok(has_space)
+    }
+
+    /// Lets an animal come out of a player's spawn egg. Returns whether there was space for it.
+    pub(crate) fn hatch(&mut self, slot: usize, species: Species, at: Pos) -> Result<bool, Failed> {
+        let kind = self.world.terrain.column(at.x, at.z).kind;
+        let mut animal = new_animal(species, Climate::of(kind), Spot::on(at), &mut self.random);
+        animal.age = 0;
+        self.settle_for(slot, &animal)
+    }
+
+    /// Lets animals come and go where players do.
+    #[inline(never)]
+    fn bring_animals(&mut self, people: &People) -> Result<(), Failed> {
+        /// How often there are new animals in places where many are gone.
+        const RENEWED: u32 = 400;
+        for (slot, player) in self.players.iter().enumerate() {
+            let region = player.as_ref().map(|p| region_of(Spot::new(p.at).cell));
+            self.mobs.near.follow(slot, region);
+        }
+        let turn = self.ticks as usize % MAX_MOBS;
+        if let Some(mob) = &self.mobs.list[turn]
+            && !self.mobs.near.covers(region_of(mob.motion.spot.cell))
+        {
+            self.let_go(turn)?;
+        }
+        if self.ticks.is_multiple_of(RENEWED) {
+            self.renew(people)?;
+        }
+        self.mobs.pause = self.mobs.pause.saturating_sub(1);
+        if self.mobs.pause > 0 {
+            return Ok(());
+        }
+        let Some(region) = self.mobs.near.missing() else {
+            return Ok(());
+        };
+        let middle = Spot::on(Pos {
+            x: region.0 * herds::REGION + herds::REGION / 2,
+            y: 64,
+            z: region.1 * herds::REGION + herds::REGION / 2,
+        });
+        let owner = owner(people, &middle);
+        let known = Region::load(&mut self.world.edits, region)?;
+        let mut has_all = true;
+        for herd in 0..herds::HERDS {
+            let herd = known.untouched(&self.world.terrain, herd);
+            for (home, mut record) in herd.into_iter().flatten() {
+                self.lift(&mut record.spot);
+                has_all &= self.bring(people, owner, home, &record)?;
+            }
+        }
+        for (home, record) in known.stored() {
+            has_all &= self.bring(people, owner, home, &record)?;
+        }
+        if has_all {
+            self.mobs.near.set(region, true);
+        } else {
+            // Perhaps there is space later, when the player has gone somewhere else.
+            const PAUSE: u8 = 20;
+            self.mobs.pause = PAUSE;
+        }
+        Ok(())
+    }
+
+    /// Adds an animal that lives near a player. Returns whether there was space for it.
+    fn bring(
+        &mut self,
+        people: &People,
+        owner: Option<usize>,
+        home: Home,
+        record: &Record,
+    ) -> Result<bool, Failed> {
+        let mut mobs = self.mobs.list.iter().flatten();
+        if mobs.any(|mob| mob.home == home) {
+            return Ok(true);
+        }
+        if self.herd_of(people, owner) >= self.mobs.limit / self.online().max(1) {
+            return Ok(false);
+        }
+        if self.mobs.free().is_none() {
+            // Someone else has more than their share. The furthest one goes.
+            let away = |mob: &Mob| {
+                let away = people.iter().flatten();
+                let away = away.map(|person| person.spot.square_to(&mob.motion.spot));
+                away.fold(f32::MAX, f32::min)
+            };
+            let mobs = (0..).zip(&self.mobs.list);
+            let mobs = mobs.filter_map(|(i, mob)| Some((i, mob.as_ref()?)));
+            let others = mobs.filter(|(_, mob)| self::owner(people, &mob.motion.spot) != owner);
+            let furthest = others.max_by(|a, b| away(a.1).total_cmp(&away(b.1)));
+            if let Some(i) = furthest.map(|(i, _)| i) {
+                self.let_go(i)?;
+            }
+        }
+        let Some(place) = self.mobs.free() else {
+            return Ok(false);
+        };
+        self.add(place, record, home);
+        Ok(true)
+    }
+
+    /// How many animals a player has around them.
+    fn herd_of(&self, people: &People, player: Option<usize>) -> usize {
+        let mobs = self.mobs.list.iter().flatten();
+        mobs.filter(|mob| owner(people, &mob.motion.spot) == player)
+            .count()
+    }
+
+    /// Moves a place up until it is free, if something was built there.
+    fn lift(&mut self, spot: &mut Spot) {
+        const MOST: i32 = 32;
+        for _ in 0..MOST {
+            let above = spot.cell.next(Direction::Up);
+            if [spot.cell, above].map(|at| self.world.footing(at).height()) == [0, 0] {
+                return;
+            }
+            spot.cell = above;
+        }
+    }
+
+    /// Stores an animal and takes it out of the list. It comes back when a player is near its home.
+    fn let_go(&mut self, i: usize) -> Result<(), Failed> {
+        let Some(mob) = self.mobs.list[i].take() else {
+            return Ok(());
+        };
+        let (mut home, mut result) = (mob.home, Ok(()));
+        if mob.dying == 0 && !matches!(home, Home::Herd { .. }) {
+            match herds::store(&mut self.world.edits, home, &mob.record()) {
+                Ok(new) => home = new,
+                Err(failed) => result = Err(failed),
+            }
+        }
+        if let Some(region) = home.region() {
+            self.mobs.near.set(region, false);
+        }
+        result
+    }
+
+    /// Lets a few new animals appear if there are hardly any left around a player.
+    #[inline(never)]
+    fn renew(&mut self, people: &People) -> Result<(), Failed> {
+        const FEW: usize = 10;
+        const NEAREST: f32 = 24.0 * 24.0;
+        const REACH: u32 = 80;
+        const LIGHT: u8 = 9;
+        let Some(person) = people[self.random.below(MAX_PLAYERS as u32) as usize] else {
+            return Ok(());
+        };
+        if self.herd_of(people, Some(person.slot)) >= FEW {
+            return Ok(());
+        }
+        let mut side = || self.random.below(2 * REACH) as i32 - REACH as i32;
+        let (x, z) = (person.spot.cell.x + side(), person.spot.cell.z + side());
+        let column = self.world.terrain.column(x, z);
+        let Some(species) = species_in(column.kind, &mut self.random) else {
+            return Ok(());
+        };
+        let middle = Pos {
+            x,
+            y: i32::from(column.ground) + 1,
+            z,
+        };
+        for _ in 0..HERD {
+            let Some(at) = self.random_place(middle, 5, 2) else {
+                continue;
+            };
+            let spot = Spot::on(at);
+            let is_far = people
+                .iter()
+                .flatten()
+                .all(|p| p.spot.square_to(&spot) > NEAREST);
+            let is_grass = self.world.footing(at.next(Direction::Down)).matter() == Matter::Grass;
+            if is_far && is_grass && self.world.is_lit(at, LIGHT)? {
+                let climate = Climate::of(column.kind);
+                let animal = new_animal(species, climate, spot, &mut self.random);
+                if !self.settle(&animal)? {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The player who is nearest to a place.
+fn owner(people: &People, place: &Spot) -> Option<usize> {
+    let away = |person: &Person| {
+        let [x, _, z] = place.to(&person.spot);
+        x * x + z * z
+    };
+    let people = people.iter().flatten();
+    let nearest = people.min_by(|a, b| away(a).total_cmp(&away(b)));
+    nearest.map(|person| person.slot)
+}
+
+/// How far animals notice food.
+const TEMPTED: f32 = 10.0;
+
+fn holds_food(mob: &Mob, person: &Person) -> bool {
+    person.hands.iter().any(|&item| mob.eats(item))
+}
+
+/// The nearest player of some kind, up to a distance.
+fn nearest<'a>(
+    mob: &Mob,
+    people: &'a People,
+    reach: f32,
+    is_right: impl Fn(&Person) -> bool,
+) -> Option<&'a Person> {
+    let away = |person: &Person| mob.motion.spot.square_to(&person.spot);
+    let near = people.iter().flatten();
+    let near = near.filter(|person| away(person) < reach * reach && is_right(person));
+    near.min_by(|a, b| away(a).total_cmp(&away(b)))
+}
+
+impl Mob {
+    fn set_fire(&mut self, ticks: u16) {
+        if ticks > self.fire {
+            if self.fire == 0 {
+                self.change_looks();
+            }
+            self.fire = ticks;
+        }
+    }
+}

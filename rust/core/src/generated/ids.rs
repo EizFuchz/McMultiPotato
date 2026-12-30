@@ -3271,11 +3271,19 @@ pub mod registry {
     pub const DAMAGE_LAVA: i32 = 24;
     pub const DAMAGE_ON_FIRE: i32 = 31;
     pub const DAMAGE_OUT_OF_WORLD: i32 = 32;
+    pub const DAMAGE_PLAYER_ATTACK: i32 = 34;
     pub const DAMAGE_STARVE: i32 = 40;
+    pub const VARIANT_COLD: i32 = 0;
+    pub const VARIANT_TEMPERATE: i32 = 1;
+    pub const VARIANT_WARM: i32 = 2;
     pub const COMPONENT_DAMAGE: i32 = 3;
+    pub const ENTITY_CHICKEN: i32 = 26;
+    pub const ENTITY_COW: i32 = 30;
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
     pub const ENTITY_ITEM: i32 = 72;
+    pub const ENTITY_PIG: i32 = 101;
     pub const ENTITY_PLAYER: i32 = 159;
+    pub const ENTITY_SHEEP: i32 = 114;
     pub const MENU_BLAST_FURNACE: i32 = 10;
     pub const MENU_CHEST: i32 = 2;
     pub const MENU_CRAFTING: i32 = 12;
@@ -3294,6 +3302,19 @@ pub mod registry {
     pub const SOUND_COPPER_CHEST_WEATHERED_OPEN: i32 = 408;
     pub const SOUND_ENDER_CHEST_CLOSE: i32 = 587;
     pub const SOUND_ENDER_CHEST_OPEN: i32 = 588;
+    pub const SOUND_CHICKEN_AMBIENT: i32 = 356;
+    pub const SOUND_CHICKEN_EGG: i32 = 352;
+    pub const SOUND_COW_AMBIENT: i32 = 450;
+    pub const SOUND_COW_MILK: i32 = 449;
+    pub const SOUND_PIG_AMBIENT: i32 = 1272;
+    pub const SOUND_PIG_EAT: i32 = 1275;
+    pub const SOUND_PLAYER_ATTACK_CRIT: i32 = 1306;
+    pub const SOUND_PLAYER_ATTACK_KNOCKBACK: i32 = 1307;
+    pub const SOUND_PLAYER_ATTACK_NODAMAGE: i32 = 1308;
+    pub const SOUND_PLAYER_ATTACK_STRONG: i32 = 1309;
+    pub const SOUND_PLAYER_ATTACK_WEAK: i32 = 1311;
+    pub const SOUND_SHEEP_AMBIENT: i32 = 1442;
+    pub const SOUND_SHEEP_SHEAR: i32 = 1445;
 }
 
 /// Numbers of the biomes.

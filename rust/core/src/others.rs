@@ -9,8 +9,10 @@ use crate::{
         packet::play::clientbound::*,
         registry::{ENTITY_FALLING_BLOCK, ENTITY_ITEM, ENTITY_PLAYER},
     },
+    herds::Species,
     inventory::Stack,
     loose::{Loose, MAX_LOOSE, Pile},
+    mobs::{MAX_MOBS, Mob, Mobs},
 };
 
 /// Positions in the protocol's steps for small moves: 1/4096 of a block.
@@ -314,14 +316,127 @@ impl KnownFalling {
                 ];
                 let speed = [0.0, -block.speed, 0.0];
                 let (id, state) = (number.into(), block.state.into());
-                add_entity(id, ENTITY_FALLING_BLOCK, &at, speed, state, out);
+                add_entity(id, ENTITY_FALLING_BLOCK, &at, speed, [0; 3], state, out);
             }
         }
     }
 }
 
+/// Which animals a client knows.
+pub struct KnownMobs {
+    /// The number of the entity, or 0, and the last revisions of its place and looks.
+    known: [(u16, u8, u8); MAX_MOBS],
+}
+
+impl KnownMobs {
+    pub const fn new() -> Self {
+        Self {
+            known: [(0, 0, 0); MAX_MOBS],
+        }
+    }
+
+    /// Tells the client what changed since the last time, as far as there is space.
+    pub fn send(&mut self, mobs: &Mobs, is_visible: impl Fn(&[f64; 3]) -> bool, out: &mut Writer) {
+        const SPACE: usize = 160;
+        for (known, mob) in self.known.iter_mut().zip(mobs.list()) {
+            if out.space() < SPACE {
+                return;
+            }
+            let mob = mob.as_ref().filter(|mob| {
+                let is_known = mob.id == known.0;
+                (is_known || mob.dying == 0) && is_visible(&mob.motion.spot.exact())
+            });
+            let number = mob.map_or(0, |mob| mob.id);
+            if known.0 != number && known.0 != 0 {
+                disappear(known.0, out);
+            }
+            let Some(mob) = mob else {
+                known.0 = 0;
+                continue;
+            };
+            let now = (number, mob.shown.revision, mob.shown.looks);
+            if known.0 != number {
+                let shown = &mob.shown;
+                let (at, directions) = (mob.shown_at(), [shown.pitch, shown.yaw, shown.head]);
+                let kind = mob.species.traits().kind;
+                add_entity(mob.id.into(), kind, &at, [0.0; 3], directions, 0, out);
+                show_looks(mob, out);
+            } else {
+                if known.1 != now.1 {
+                    move_mob(mob, now.1.wrapping_sub(known.1) == 1, out);
+                }
+                if known.2 != now.2 {
+                    show_looks(mob, out);
+                }
+            }
+            *known = now;
+        }
+    }
+}
+
+fn move_mob(mob: &Mob, is_one_step: bool, out: &mut Writer) {
+    let shown = &mob.shown;
+    let id = mob.id.into();
+    if is_one_step {
+        out.packet(true, |p| {
+            p.varint(MOVE_ENTITY_POS_ROT);
+            p.varint(id);
+            p.varint(shown.on_ground.into()); // and no steps in between
+            shown.step.iter().for_each(|&c| p.i16(c));
+            p.put(&[shown.yaw, shown.pitch]);
+        });
+    } else {
+        out.packet(true, |p| {
+            let degrees = |angle: u8| f32::from(angle as i8) * (360.0 / 256.0);
+            p.varint(ENTITY_POSITION_SYNC);
+            p.varint(id);
+            p.varint(0); // directly
+            mob.shown_at().iter().for_each(|&c| p.f64(c));
+            p.f32(degrees(shown.yaw));
+            p.f32(degrees(shown.pitch));
+            p.bool(shown.on_ground);
+        });
+    }
+    out.packet(true, |p| {
+        p.varint(ROTATE_HEAD);
+        p.varint(id);
+        p.u8(shown.head);
+    });
+}
+
+fn show_looks(mob: &Mob, out: &mut Writer) {
+    // Each value has a number and a type.
+    const FLAGS: [u8; 2] = [0, 0];
+    const YOUNG: [u8; 2] = [16, 8];
+    const COW_KIND: [u8; 2] = [18, 23];
+    const PIG_KIND: [u8; 2] = [19, 28];
+    const CHICKEN_KIND: [u8; 2] = [18, 30];
+    const WOOL: [u8; 2] = [18, 0];
+    const SHEARED: u8 = 0x10;
+    out.packet(true, |p| {
+        p.varint(SET_ENTITY_DATA);
+        p.varint(mob.id.into());
+        p.put(&FLAGS);
+        p.u8(mob.burns().into());
+        p.put(&YOUNG);
+        p.bool(mob.is_young());
+        let coat = &mob.coat;
+        let climate = coat.climate as u8;
+        match mob.species {
+            Species::Chicken => p.put(&[CHICKEN_KIND[0], CHICKEN_KIND[1], climate]),
+            Species::Cow => p.put(&[COW_KIND[0], COW_KIND[1], climate]),
+            Species::Pig => p.put(&[PIG_KIND[0], PIG_KIND[1], climate]),
+            Species::Sheep => {
+                p.put(&WOOL);
+                p.u8(coat.colour | if coat.sheared { SHEARED } else { 0 });
+            }
+        }
+        p.u8(0xFF); // the end
+    });
+}
+
 fn appear(item: &Loose, out: &mut Writer) {
-    add_entity(item.id, ENTITY_ITEM, &item.at, item.speed, 0, out);
+    add_entity(item.id, ENTITY_ITEM, &item.at, item.speed, [0; 3], 0, out);
 }
 
 fn disappear(number: u16, out: &mut Writer) {
@@ -332,7 +447,16 @@ fn disappear(number: u16, out: &mut Writer) {
     });
 }
 
-fn add_entity(id: i32, kind: i32, at: &[f64; 3], speed: [f32; 3], details: i32, out: &mut Writer) {
+/// The directions are pitch, yaw and that of the head.
+fn add_entity(
+    id: i32,
+    kind: i32,
+    at: &[f64; 3],
+    speed: [f32; 3],
+    directions: [u8; 3],
+    details: i32,
+    out: &mut Writer,
+) {
     out.packet(true, |p| {
         p.varint(ADD_ENTITY);
         p.varint(id);
@@ -341,7 +465,7 @@ fn add_entity(id: i32, kind: i32, at: &[f64; 3], speed: [f32; 3], details: i32, 
         p.varint(kind);
         at.iter().for_each(|&c| p.f64(c));
         write_speed(speed, p);
-        p.put(&[0; 3]); // directions
+        p.put(&directions);
         p.varint(details);
     });
 }

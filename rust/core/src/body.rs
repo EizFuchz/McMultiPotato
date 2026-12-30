@@ -55,6 +55,20 @@ impl Cause {
         }
     }
 
+    /// What a block does to everyone who touches it: how much it hurts, and for how many ticks they
+    /// burn afterwards.
+    pub fn of_block(state: u16) -> Option<(Self, f32, u16)> {
+        Some(match Block::of(state).default {
+            LAVA => (Self::Lava, 4.0, 300),
+            FIRE => (Self::Fire, 1.0, 160),
+            SOUL_FIRE => (Self::Fire, 2.0, 160),
+            CAMPFIRE => (Self::Campfire, 1.0, 0),
+            SOUL_CAMPFIRE => (Self::Campfire, 2.0, 0),
+            CACTUS => (Self::Cactus, 1.0, 0),
+            _ => return None,
+        })
+    }
+
     /// What happened to a player who died of it.
     pub fn story(self) -> &'static str {
         match self {
@@ -244,19 +258,11 @@ impl Body {
             }
         }
 
-        for_each_touched(at, height, |at| match Block::of(world.block(at)).default {
-            LAVA => {
-                self.fire = 300;
-                hurt(Cause::Lava, 4.0);
+        for_each_touched(at, height, |at| {
+            if let Some((cause, amount, fire)) = Cause::of_block(world.block(at)) {
+                self.fire = self.fire.max(fire);
+                hurt(cause, amount);
             }
-            kind @ (FIRE | SOUL_FIRE) => {
-                self.fire = self.fire.max(160);
-                hurt(Cause::Fire, if kind == FIRE { 1.0 } else { 2.0 });
-            }
-            CAMPFIRE => hurt(Cause::Campfire, 1.0),
-            SOUL_CAMPFIRE => hurt(Cause::Campfire, 2.0),
-            CACTUS => hurt(Cause::Cactus, 1.0),
-            _ => {}
         });
         if is_wet(feet) {
             self.fire = 0;

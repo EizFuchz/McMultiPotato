@@ -55,7 +55,10 @@ fn main() -> io::Result<()> {
     }));
     thread::spawn(|| {
         loop {
-            thread::sleep(Duration::from_millis(500));
+            for _ in 0..5 {
+                thread::sleep(Duration::from_millis(100));
+                let _ = server.game().make_space();
+            }
             if server.game().tidy_up().is_err() {
                 println!("The world storage failed");
             }

@@ -312,6 +312,7 @@ pub fn plan_tree<F: Flash>(
 
 impl<F: Flash> Game<'_, F> {
     /// Lets some of the blocks near players have their turn. Call this in every tick.
+    #[inline(never)]
     pub(crate) fn grow(&mut self) -> Result<(), Failed> {
         let chunks = self.chunks_of_players();
         if chunks.iter().all(Option::is_none) {
@@ -398,6 +399,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// Lets a stored block grow, wither or spread, or none of that. `above` is what is stored one
     /// block higher.
+    #[inline(never)]
     fn take_turn(&mut self, at: Pos, state: u16, above: Option<u16>) -> Result<(), Failed> {
         let block = Block::of(state);
         let age = block.get(state, Property::Age).unwrap_or(0);
@@ -637,6 +639,7 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
+    #[inline(never)]
     fn affect_ground(&mut self, at: Pos, state: u16, ground: Ground) -> Result<(), Failed> {
         let below = at.next(Direction::Down);
         match ground {
@@ -768,7 +771,7 @@ impl<F: Flash> Game<'_, F> {
         show(self.news, grid.chunks(), blocks);
     }
 
-    /// Lets a player's fall end on farmland, which may turn it into dirt.
+    /// Lets the fall of a player or a large animal end on farmland, which may turn it into dirt.
     pub(crate) fn trample(&mut self, at: Pos, height: f64) -> Result<(), Failed> {
         if Block::of(self.world.block(at)).default != FARMLAND {
             return Ok(());

@@ -64,8 +64,7 @@ async fn main(spawner: Spawner) -> ! {
         peripherals.WIFI,
         RESOURCES.init(StackResources::new()),
     );
-    static UPDATE: ConstStaticCell<update::Buffers> = ConstStaticCell::new(update::Buffers::new());
-    spawner.spawn(update::serve(stack, peripherals.FLASH, UPDATE.take()).unwrap());
+    spawner.spawn(update::serve(stack, peripherals.FLASH).unwrap());
     spawner.spawn(status(stack).unwrap());
     stack.wait_config_up().await;
 

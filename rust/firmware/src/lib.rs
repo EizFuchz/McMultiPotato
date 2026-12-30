@@ -2,6 +2,8 @@
 
 #![no_std]
 
+extern crate alloc;
+
 pub mod chunks;
 pub mod names;
 pub mod restart;

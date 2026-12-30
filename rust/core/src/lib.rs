@@ -24,10 +24,13 @@ pub mod falling;
 pub mod flowing;
 pub mod game;
 pub mod growing;
+pub mod herds;
 pub mod inventory;
 pub mod items;
 pub mod loose;
+mod math;
 pub mod mining;
+pub mod mobs;
 pub mod names;
 mod noise;
 mod ores;
@@ -37,6 +40,7 @@ pub mod session;
 pub mod terrain;
 pub mod varint;
 mod view;
+pub mod walking;
 pub mod world;
 
 /// Numbers from the official server's data reports. See the `codegen` crate.

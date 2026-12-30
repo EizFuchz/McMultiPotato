@@ -304,6 +304,7 @@ pub(crate) enum Salt {
     Plants,
     Trees,
     Ores,
+    Herds,
 }
 
 /// A column of blocks with the trees that reach into it.

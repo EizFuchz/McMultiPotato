@@ -123,6 +123,8 @@ pub struct Block {
     pub wall: u16,
     pub rule: Rule,
     pub flags: u16,
+    /// How high the things are that stand on it, in 1/16 of a block. 0 if they fall through it.
+    pub height: u8,
     /// The group of plants that it is in, as far as what they stand on. 0 for none.
     pub soil: u8,
     /// Which groups of plants it holds, as an index of [`HOLDS`].

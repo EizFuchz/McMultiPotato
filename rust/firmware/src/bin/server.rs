@@ -60,7 +60,7 @@ impl Buffers {
 }
 
 #[esp_rtos::main]
-async fn main(spawner: Spawner) -> ! {
+async fn main(spawner: Spawner) {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     let watchdog = restart::if_it_hangs(peripherals.RTC_TIMER);
     esp_log::init_uart!(peripherals);
@@ -107,22 +107,30 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(tidy_up(shared).unwrap());
     spawner.spawn(measure_delays(shared, watchdog).unwrap());
 
-    static UPDATE: ConstStaticCell<update::Buffers> = ConstStaticCell::new(update::Buffers::new());
-    spawner.spawn(update::serve(stack, peripherals.FLASH, UPDATE.take()).unwrap());
+    spawner.spawn(update::serve(stack, peripherals.FLASH).unwrap());
+    spawner.spawn(answer_questions(stack).unwrap());
+    // Everything above needs a lot of the stack, which is free for the others from now on.
+}
 
+/// Tells others in the network about the board.
+#[embassy_executor::task]
+async fn answer_questions(stack: Stack<'static>) {
     stack.wait_config_up().await;
     if let Some(config) = stack.config_v4() {
         info!("Ready: {}", config.address.address());
     }
-    join(status::serve(stack), names::serve(stack)).await.0
+    join(status::serve(stack), names::serve(stack)).await;
 }
 
 /// Keeps space free in the world storage, in small steps.
 #[embassy_executor::task]
 async fn tidy_up(shared: &'static SharedMutex) {
     loop {
-        Timer::after_millis(500).await;
         // Errors are in the log already, and the next change reports them to the player.
+        for _ in 0..5 {
+            Timer::after_millis(100).await;
+            let _ = shared.lock().await.game.make_space();
+        }
         let _ = shared.lock().await.game.tidy_up();
     }
 }
