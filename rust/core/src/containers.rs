@@ -7,7 +7,7 @@
 use crate::{
     blocks::{Block, Blocks, Pos, Property},
     edits::{Chunk, Edits, Failed, Flash},
-    game::{MAX_PLAYERS, World},
+    game::MAX_PLAYERS,
     generated::{
         ids::{block, item, registry::*},
         recipes::COOKED,
@@ -15,6 +15,7 @@ use crate::{
     inventory::{Stack, Window},
     items::Item,
     terrain::MIN_Y,
+    world::World,
 };
 
 pub const CHEST_SLOTS: usize = 27;

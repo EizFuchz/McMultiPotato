@@ -306,6 +306,53 @@ pub(crate) enum Salt {
     Ores,
 }
 
+/// A column of blocks with the trees that reach into it.
+pub struct Pillar {
+    x: i32,
+    z: i32,
+    pub column: Column,
+    trees: [Option<Tree>; 4],
+}
+
+impl Pillar {
+    pub fn block(&self, y: i32) -> u16 {
+        let ground = i32::from(self.column.ground);
+        let look = self.column.kind.look();
+        if y == MIN_Y {
+            return block::BEDROCK;
+        } else if y < ground - FILLER {
+            return if y < DEEPSLATE_Y {
+                block::DEEPSLATE
+            } else {
+                block::STONE
+            };
+        } else if y < ground {
+            return look.filler;
+        } else if y == ground {
+            return look.top;
+        } else if y <= WATER_Y {
+            return block::WATER;
+        }
+        let mut trees = self.trees.iter().flatten();
+        if let Some(block) = trees.find_map(|tree| tree.block(self.x - tree.x, y, self.z - tree.z))
+        {
+            return block;
+        }
+        if y == ground + 1 {
+            self.column.plant
+        } else {
+            block::AIR
+        }
+    }
+
+    /// Y coordinate above which there is only air.
+    pub fn top(&self) -> i32 {
+        let plant = i32::from(self.column.ground) + 1;
+        let trees = self.trees.iter().flatten().map(Tree::top);
+        trees.max().unwrap_or(plant).max(plant).max(WATER_Y)
+    }
+}
+
 impl Terrain {
     pub const fn new(seed: u32) -> Self {
         Self { seed }
@@ -465,32 +512,20 @@ impl Terrain {
 
     /// The block at any position. Slow, because it works out the whole column each time.
     pub fn block(&self, x: i32, y: i32, z: i32) -> u16 {
-        let column = self.column(x, z);
-        let ground = i32::from(column.ground);
-        let look = column.kind.look();
-        if y == MIN_Y {
-            return block::BEDROCK;
-        } else if y < ground - FILLER {
-            return if y < DEEPSLATE_Y {
-                block::DEEPSLATE
-            } else {
-                block::STONE
-            };
-        } else if y < ground {
-            return look.filler;
-        } else if y == ground {
-            return look.top;
-        } else if y <= WATER_Y {
-            return block::WATER;
+        self.pillar(x, z).block(y)
+    }
+
+    /// Everything between the lowest and the highest block of a column.
+    pub fn pillar(&self, x: i32, z: i32) -> Pillar {
+        let mut trees = [None; 4]; // as many cells of the grid can reach into one column
+        for (place, tree) in trees.iter_mut().zip(self.trees(x, z, 1)) {
+            *place = Some(tree);
         }
-        let mut trees = self.trees(x, z, 1);
-        if let Some(block) = trees.find_map(|tree| tree.block(x - tree.x, y, z - tree.z)) {
-            return block;
-        }
-        if y == ground + 1 {
-            column.plant
-        } else {
-            block::AIR
+        Pillar {
+            x,
+            z,
+            column: self.column(x, z),
+            trees,
         }
     }
 

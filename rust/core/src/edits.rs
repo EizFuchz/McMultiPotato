@@ -22,7 +22,7 @@ pub const MAX_PAGES: usize = 368 * 16;
 const HEADER_WORDS: usize = 6;
 const USED: usize = 4;
 /// Changes per page.
-const PLACES: usize = PAGE_WORDS - HEADER_WORDS;
+pub const PLACES: usize = PAGE_WORDS - HEADER_WORDS;
 const _: () = assert!(PLACES < 64);
 
 const BLANK: u32 = u32::MAX;
@@ -198,6 +198,16 @@ pub fn position(x: i32, y: i32, z: i32) -> u32 {
     ((y - MIN_Y) as u32) << 8 | (z as u32 & 15) << 4 | x as u32 & 15
 }
 
+/// The coordinates that belong to such a number.
+pub fn place(chunk: Chunk, position: u32) -> (i32, i32, i32) {
+    let [x, z] = [position & 15, position >> 4 & 15].map(|c| c as i32);
+    (
+        chunk.0 << 4 | x,
+        (position >> 8) as i32 + MIN_Y,
+        chunk.1 << 4 | z,
+    )
+}
+
 /// A change as it is stored.
 fn change(position: u32, state: u16) -> u32 {
     debug_assert!(position < POSITIONS && u32::from(state) < STATES);
@@ -275,6 +285,27 @@ fn blank_place(page: &Page) -> Option<usize> {
     (0..PLACES).find(|&i| !used(i) && page[HEADER_WORDS + i] == BLANK)
 }
 
+/// A page with changes.
+pub struct Stored(Page);
+
+impl Stored {
+    /// The position and the state that are stored in a place, if there is anything.
+    pub fn change(&self, place: usize) -> Option<(u32, u16)> {
+        let word = self.0[HEADER_WORDS + place];
+        let is_used = self.0[USED + place / 32] >> (place % 32) & 1 == 0;
+        (is_used && word < POSITIONS * STATES).then_some((word / STATES, (word % STATES) as u16))
+    }
+}
+
+/// What else is known about the changes on a page.
+pub struct Review {
+    /// Those that are not outdated, one bit for each.
+    pub newest: u64,
+    /// What is stored one block higher.
+    pub above: [Option<u16>; PLACES],
+    pub below: [Option<u16>; PLACES],
+}
+
 pub struct Edits<'a, F> {
     flash: F,
     index: &'a mut Index,
@@ -288,6 +319,10 @@ pub struct Edits<'a, F> {
     steps: u16,
     /// The last chunk that got a new page, and how many of its pages were looked at since then.
     grown: Option<(Chunk, usize)>,
+    /// The page and the place of the last change that was stored.
+    pub last: (u16, usize),
+    /// Counts the pages that were read, for work that has to stop after some.
+    pub reads: u32,
 }
 
 impl<'a, F: Flash> Edits<'a, F> {
@@ -302,6 +337,8 @@ impl<'a, F: Flash> Edits<'a, F> {
             tidy_cursor: 0,
             steps: 0,
             grown: None,
+            last: (0, 0),
+            reads: 0,
         };
         for page in 0..edits.pages {
             let mut words = [0; HEADER_WORDS];
@@ -340,6 +377,80 @@ impl<'a, F: Flash> Edits<'a, F> {
             }
         }
         Ok(None)
+    }
+
+    /// The chunk that a page belongs to, if it is in use.
+    pub fn owner(&mut self, page: u16) -> Result<Option<Chunk>, Failed> {
+        if !self.index.live.contains(page) {
+            return Ok(None);
+        }
+        self.reads = self.reads.wrapping_add(1);
+        let mut words = [0; HEADER_WORDS];
+        self.flash.read(offset(page), &mut words)?;
+        Ok(Some((words[0] as i32, words[1] as i32)))
+    }
+
+    /// Everything that is stored on a page.
+    pub fn page(&mut self, page: u16) -> Result<Stored, Failed> {
+        self.read(page).map(Stored)
+    }
+
+    /// Looks up everything about the changes on a page at once, which takes far less time than one
+    /// after the other.
+    pub fn review(&mut self, chunk: Chunk, page: u16, stored: &Stored) -> Result<Review, Failed> {
+        const LAYER: u32 = 256;
+        const NONE: usize = 0xFF;
+        let hash = |position: u32| ((position ^ position >> 8) & 0xFF) as usize;
+        // The places with the same hash, as lists that start in `first`.
+        let mut first = [NONE as u8; 256];
+        let mut next = [NONE as u8; PLACES];
+        for (place, next) in next.iter_mut().enumerate() {
+            if let Some((position, _)) = stored.change(place) {
+                *next = core::mem::replace(&mut first[hash(position)], place as u8);
+            }
+        }
+        let places = |position: u32| {
+            let mut place = usize::from(first[hash(position)]);
+            core::iter::from_fn(move || {
+                while place != NONE {
+                    let now = place;
+                    place = next[now].into();
+                    if stored.change(now).is_some_and(|(p, _)| p == position) {
+                        return Some(now);
+                    }
+                }
+                None
+            })
+        };
+
+        let mut review = Review {
+            newest: 0,
+            above: [None; _],
+            below: [None; _],
+        };
+        let mut found = 0u64;
+        let mut walk = Walk::new(chunk);
+        while let Some(other) = self.next(&mut walk)? {
+            let there = Stored(other.words);
+            for place in (0..PLACES).rev() {
+                let Some((position, state)) = there.change(place) else {
+                    continue;
+                };
+                for i in places(position) {
+                    if found >> i & 1 == 0 && (other.page, place) == (page, i) {
+                        review.newest |= 1 << i;
+                    }
+                    found |= 1 << i;
+                }
+                for i in places(position.wrapping_sub(LAYER)) {
+                    review.above[i].get_or_insert(state);
+                }
+                for i in places(position + LAYER) {
+                    review.below[i].get_or_insert(state);
+                }
+            }
+        }
+        Ok(review)
     }
 
     /// Calls `found` with the position and state of every change in a chunk, the newest first.
@@ -392,6 +503,7 @@ impl<'a, F: Flash> Edits<'a, F> {
                 }
                 false => self.flash.write(at(USED), &used)?,
             }
+            self.last = (page, place + now.len() - 1);
             words = later;
         }
         Ok(())
@@ -409,6 +521,25 @@ impl<'a, F: Flash> Edits<'a, F> {
         self.insert(page, Walk::new(chunk).next, chunk);
         self.grown.get_or_insert((chunk, 0));
         Ok(page)
+    }
+
+    /// Stores the states of many positions in a chunk, with as few steps as possible.
+    pub fn set_all(
+        &mut self,
+        chunk: Chunk,
+        states: impl Iterator<Item = (u32, u16)>,
+    ) -> Result<(), Failed> {
+        let mut words = [0; 32];
+        let mut count = 0;
+        for (position, state) in states {
+            words[count] = change(position, state);
+            count += 1;
+            if count == words.len() {
+                self.put(chunk, &words)?;
+                count = 0;
+            }
+        }
+        self.put(chunk, &words[..count])
     }
 
     /// Reads the numbers at the start of a chunk that is far outside the world and stores something
@@ -438,20 +569,9 @@ impl<'a, F: Flash> Edits<'a, F> {
     ) -> Result<(), Failed> {
         let mut old = [0; MAX_NUMBERS];
         self.load_numbers(chunk, &mut old)?;
-        let mut words = [0; 32];
-        let mut count = 0;
-        for ((i, &number), &old) in numbers.iter().enumerate().zip(&old[first..]) {
-            if number == old {
-                continue;
-            }
-            words[count] = change((first + i) as u32, number);
-            count += 1;
-            if count == words.len() {
-                self.put(chunk, &words)?;
-                count = 0;
-            }
-        }
-        self.put(chunk, &words[..count])
+        let all = (first..).zip(numbers.iter().zip(&old[first..]));
+        let new = all.filter(|(_, (number, old))| number != old);
+        self.set_all(chunk, new.map(|(i, (&number, _))| (i as u32, number)))
     }
 
     /// Forgets everything about such a chunk.
@@ -496,6 +616,7 @@ impl<'a, F: Flash> Edits<'a, F> {
     }
 
     fn read(&mut self, page: u16) -> Result<Page, Failed> {
+        self.reads = self.reads.wrapping_add(1);
         let mut words = [0; PAGE_WORDS];
         self.flash.read(offset(page), &mut words)?;
         Ok(words)

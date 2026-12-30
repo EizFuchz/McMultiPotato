@@ -22,6 +22,7 @@ pub mod deflate;
 pub mod edits;
 pub mod falling;
 pub mod game;
+pub mod growing;
 pub mod inventory;
 pub mod items;
 pub mod loose;
@@ -35,6 +36,7 @@ pub mod session;
 pub mod terrain;
 pub mod varint;
 mod view;
+pub mod world;
 
 /// Numbers from the official server's data reports. See the `codegen` crate.
 pub mod generated {

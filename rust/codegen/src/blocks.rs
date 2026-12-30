@@ -12,6 +12,18 @@ use crate::{Registries, Result, VERSION, resolve_tag, survival::Survival};
 
 /// The properties that `core` works with: its name there, the property, and all values in order.
 const PROPERTIES: &[(&str, &str, &str)] = &[
+    ("Age", "age", "0 1"),
+    ("Age", "age", "0 1 2"),
+    ("Age", "age", "0 1 2 3"),
+    ("Age", "age", "0 1 2 3 4"),
+    ("Age", "age", "0 1 2 3 4 5"),
+    ("Age", "age", "0 1 2 3 4 5 6 7"),
+    ("Age", "age", "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15"),
+    (
+        "Age",
+        "age",
+        "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25",
+    ),
     ("Axis", "axis", "x y z"),
     ("Facing", "facing", "north south west east"),
     ("Facing", "facing", "down north south west east"),
@@ -58,7 +70,10 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
         "north_south east_west ascending_east ascending_west ascending_north ascending_south south_east south_west north_west north_east",
     ),
     ("Hanging", "hanging", "true false"),
+    ("Moisture", "moisture", "0 1 2 3 4 5 6 7"),
     ("Persistent", "persistent", "true false"),
+    ("Snowy", "snowy", "true false"),
+    ("Stage", "stage", "0 1"),
     ("Amount", "candles", "1 2 3 4"),
     ("Amount", "pickles", "1 2 3 4"),
     ("Amount", "eggs", "1 2 3 4"),
@@ -132,6 +147,8 @@ const NOT_FULL: &str = "cake anvil chipped_anvil damaged_anvil hopper brewing_st
     end_portal_frame dragon_egg turtle_egg sniffer_egg barrier carved_pumpkin jack_o_lantern melon \
     pumpkin moving_piston piston_head";
 
+static NO_SOIL: BTreeSet<String> = BTreeSet::new();
+
 /// The source code of `blocks.rs`.
 pub fn blocks(
     report: &Value,
@@ -161,8 +178,14 @@ pub fn blocks(
     let (signs, banners) = (tag("standing_signs")?, tag("banners")?);
     let (leaves, plates) = (tag("leaves")?, tag("pressure_plates")?);
     let hand_doors = tag("mob_interactable_doors")?;
+    let (gives_way, logs) = (tag("replaceable_by_trees")?, tag("logs")?);
     let menus: BTreeSet<&str> = MENUS.split_whitespace().collect();
     let not_full: BTreeSet<&str> = NOT_FULL.split_whitespace().collect();
+
+    // Plants that need the same soil are in the same group. Group 0 is for all other blocks.
+    let supports = survival.supports()?;
+    let mut soils: Vec<&BTreeSet<String>> = vec![&NO_SOIL];
+    let mut holds: Vec<u32> = vec![0];
 
     let mut schemas: BTreeMap<String, usize> = BTreeMap::new();
     let mut rows = String::new();
@@ -274,6 +297,10 @@ pub fn blocks(
             height < 1.0 && (height > 0.0 || motion.contains(name)),
         );
         flag("OPAQUE", survival.is_opaque(name));
+        flag("SHADE", survival.gives_shade(name));
+        let is_air = ["air", "cave_air", "void_air"].contains(&name);
+        flag("GIVES_WAY", gives_way.contains(name) || is_air);
+        flag("LOG", logs.contains(name));
         let (breaking, needs_tool) = survival.block(number, block)?;
         if needs_tool {
             flags.push("NEEDS_TOOL");
@@ -284,12 +311,40 @@ pub fn blocks(
             flags.join(" | ")
         };
         let wall = wall.map_or("NONE".into(), |wall| wall.to_string());
+        let mut soil = 0;
+        if let Some(needed) = supports.get(name).filter(|_| stands) {
+            soil = soils
+                .iter()
+                .position(|known| *known == needed)
+                .unwrap_or(soils.len());
+            if soil == soils.len() {
+                soils.push(needed);
+            }
+        }
         writeln!(
             rows,
-            "    Block {{ first: {first}, default: {default}, wall: {wall}, rule: Rule::{rule}, flags: {flags}, properties: P{schema}, {breaking} }}, // {name}"
+            "    Block {{ first: {first}, default: {default}, wall: {wall}, rule: Rule::{rule}, flags: {flags}, soil: {soil}, holds: HOLDS{number}, properties: P{schema}, {breaking} }}, // {name}"
         )?;
     }
     println!("blocks that face the player: {}", fronts.join(" "));
+
+    // Few blocks hold any plants, and many of those the same ones.
+    for (number, name) in names.iter().enumerate() {
+        let groups = soils.iter().enumerate();
+        let held = groups.filter(|(_, soil)| soil.contains(name));
+        let bits = held.fold(0u32, |bits, (group, _)| bits | 1 << group);
+        let known = holds.iter().position(|known| *known == bits);
+        let place = known.unwrap_or(holds.len());
+        if known.is_none() {
+            holds.push(bits);
+        }
+        rows = rows.replacen(
+            &format!("holds: HOLDS{number},"),
+            &format!("holds: {place},"),
+            1,
+        );
+    }
+    assert!(soils.len() <= 32, "too many kinds of soil");
 
     let mut items = Vec::new();
     for item in &built_in["item"] {
@@ -316,6 +371,23 @@ pub fn blocks(
         items.len(),
     );
     for line in items.chunks(16) {
+        writeln!(code, "    {},", line.join(", "))?;
+    }
+    code += "];\n\n";
+    let holds: Vec<String> = holds.iter().map(u32::to_string).collect();
+    writeln!(
+        code,
+        "/// Which groups of plants a block can hold, one bit each.\n#[rustfmt::skip]\npub static HOLDS: [u32; {}] = [{}];\n",
+        holds.len(),
+        holds.join(", ")
+    )?;
+    let lights = survival.lights()?;
+    writeln!(
+        code,
+        "/// The states that give light, as the first and the last of a row, and how bright they are.\n#[rustfmt::skip]\npub static LIGHTS: [(u16, u16, u8); {}] = [",
+        lights.len()
+    )?;
+    for line in lights.chunks(8) {
         writeln!(code, "    {},", line.join(", "))?;
     }
     code += "];\n\n";

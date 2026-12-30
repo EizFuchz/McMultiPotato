@@ -280,6 +280,20 @@ impl TestClient {
         packets
     }
 
+    /// Lets many ticks pass quickly, and returns what the client was told meanwhile.
+    pub fn skip(&mut self, ticks: u32) -> Vec<Packet> {
+        let mut packets = Vec::new();
+        for i in 0..ticks / 10 {
+            self.now += 500;
+            self.game.borrow_mut().advance(self.now).unwrap();
+            if i % 20 == 0 {
+                self.write(packet::play::serverbound::KEEP_ALIVE, |p| p.i64(0));
+                packets.extend(self.read());
+            }
+        }
+        packets
+    }
+
     pub fn stand(&mut self, at: [f64; 3], yaw: f32, pitch: f32) {
         self.write(packet::play::serverbound::MOVE_PLAYER_POS_ROT, |p| {
             at.iter().for_each(|&c| p.f64(c));

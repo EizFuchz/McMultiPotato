@@ -276,10 +276,43 @@ impl<'a> Survival<'a> {
 
     /// Whether a block is whole and lets nothing through, so that a chest below stays closed.
     pub fn is_opaque(&self, block: &str) -> bool {
-        let conductors = list(&self.facts["conductors"]);
-        conductors
+        self.is_listed("conductors", block)
+    }
+
+    /// Whether no light from above gets through a block.
+    pub fn gives_shade(&self, block: &str) -> bool {
+        self.is_listed("shades", block)
+    }
+
+    fn is_listed(&self, fact: &str, block: &str) -> bool {
+        let names = list(&self.facts[fact]);
+        names
             .iter()
             .any(|name| *name == format!("minecraft:{block}"))
+    }
+
+    /// The blocks that each picky plant can stand on. Those that only hang somewhere are left out.
+    pub fn supports(&self) -> Result<BTreeMap<String, BTreeSet<String>>> {
+        let supports = self.facts["supports"].as_object().ok_or("no supports")?;
+        let names = |value| {
+            let names = list(value).iter().filter_map(Value::as_str);
+            names.map(|name| short(name).to_owned()).collect()
+        };
+        let all = supports
+            .iter()
+            .map(|(name, on)| (short(name).to_owned(), names(on)));
+        Ok(all
+            .filter(|(_, on): &(_, BTreeSet<_>)| !on.is_empty())
+            .collect())
+    }
+
+    /// The states that give light, as source code.
+    pub fn lights(&self) -> Result<Vec<String>> {
+        let rows = self.facts["lights"].as_array().ok_or("no lights")?;
+        Ok(rows
+            .iter()
+            .map(|row| format!("({}, {}, {})", row[0], row[1], row[2]))
+            .collect())
     }
 
     /// How high the things are that stand on a block, or 0 if they fall through it.

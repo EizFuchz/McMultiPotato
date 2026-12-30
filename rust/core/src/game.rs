@@ -11,10 +11,14 @@ use crate::{
     edits::{Edits, Failed, Flash},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
     generated::ids::{
-        block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, LAVA, SLIME_BLOCK, STONE, WATER},
-        item::{BUCKET, HANGING_ROOTS, LAVA_BUCKET, WATER_BUCKET},
+        block::{
+            AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, LAVA, SLIME_BLOCK, STONE, SWEET_BERRY_BUSH,
+            WATER,
+        },
+        item::{BONE_MEAL, BUCKET, HANGING_ROOTS, LAVA_BUCKET, SWEET_BERRIES, WATER_BUCKET},
         packet::play::clientbound,
     },
+    growing::{Growth, is_near},
     inventory::{self, Inventory, OTHER_HAND, Stack, Thrown},
     items::{Item, Way},
     loose::{Loose, Pile},
@@ -22,93 +26,10 @@ use crate::{
     places::{self, Condition, Place},
     terrain::Terrain,
     view,
+    world::World,
 };
 
 pub const MAX_PLAYERS: usize = 4;
-
-/// The generated world with everything that was built in it.
-pub struct World<'a, F> {
-    pub terrain: Terrain,
-    /// Only [`World::set`] may change blocks here.
-    pub edits: Edits<'a, F>,
-    recent: Recent,
-}
-
-impl<'a, F: Flash> World<'a, F> {
-    fn new(terrain: Terrain, edits: Edits<'a, F>) -> Self {
-        Self {
-            terrain,
-            edits,
-            recent: Recent::new(),
-        }
-    }
-
-    pub fn set(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
-        self.edits.set(at.x, at.y, at.z, state)?;
-        self.recent.put(at, state);
-        Ok(())
-    }
-}
-
-impl<F: Flash> Blocks for World<'_, F> {
-    fn block(&mut self, at: Pos) -> u16 {
-        if !at.is_in_world() {
-            return AIR;
-        }
-        if let Some(state) = self.recent.get(at) {
-            return state;
-        }
-        let stored = self.edits.get(at.x, at.y, at.z);
-        let state = match stored {
-            Ok(Some(state)) => state,
-            _ => self.terrain.block(at.x, at.y, at.z),
-        };
-        if stored.is_ok() {
-            self.recent.put(at, state);
-        }
-        state
-    }
-}
-
-/// The blocks that were looked at last.
-///
-/// One action looks at the same few blocks several times, and looking one up means searching
-/// everything that was ever changed in its chunk.
-struct Recent {
-    places: [Pos; RECENT],
-    states: [u16; RECENT],
-}
-
-const RECENT: usize = 64;
-
-impl Recent {
-    const fn new() -> Self {
-        const NOWHERE: Pos = Pos {
-            x: 0,
-            y: i32::MIN,
-            z: 0,
-        };
-        Self {
-            places: [NOWHERE; _],
-            states: [AIR; _],
-        }
-    }
-
-    /// Where a block belongs. Those within 4 blocks of each other don't get in each other's way.
-    fn index(at: Pos) -> usize {
-        ((at.x & 3) | (at.y & 3) << 2 | (at.z & 3) << 4) as usize
-    }
-
-    fn get(&self, at: Pos) -> Option<u16> {
-        let index = Self::index(at);
-        (self.places[index] == at).then(|| self.states[index])
-    }
-
-    fn put(&mut self, at: Pos, state: u16) {
-        let index = Self::index(at);
-        (self.places[index], self.states[index]) = (at, state);
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -275,7 +196,8 @@ pub struct Game<'a, F> {
     pub ticks: u32,
     /// When the next one is due.
     next_tick: Option<u64>,
-    random: Random,
+    pub(crate) random: Random,
+    pub(crate) growth: Growth,
     last_id: i32,
     /// How often [`Game::tidy_up`] was called.
     rounds: usize,
@@ -307,6 +229,7 @@ impl<'a, F: Flash> Game<'a, F> {
             ticks: 0,
             next_tick: None,
             random: Random::new(seed),
+            growth: Growth::new(),
             last_id: 0,
             rounds: 0,
         }
@@ -488,7 +411,7 @@ impl<'a, F: Flash> Game<'a, F> {
     fn tick(&mut self) -> Result<(), Failed> {
         self.ticks = self.ticks.wrapping_add(1);
         self.pile.tick(&mut self.world);
-        let mut result = self.let_fall().and(self.burn());
+        let mut result = self.let_fall().and(self.burn()).and(self.grow());
         for slot in 0..MAX_PLAYERS {
             let Some(player) = &mut self.players[slot] else {
                 continue;
@@ -681,21 +604,20 @@ impl<'a, F: Flash> Game<'a, F> {
         }
     }
 
-    /// Lets one tick pass for all furnaces that are near enough to a player.
-    fn burn(&mut self) -> Result<(), Failed> {
-        /// In chunks, like in the original game.
-        const NEAR: i32 = 10;
-        let players = (self.players.iter().flatten()).map(|player| pos(player.at));
+    /// The chunks that players are in.
+    pub(crate) fn chunks_of_players(&self) -> [Option<(i32, i32)>; MAX_PLAYERS] {
         let mut chunks = [None; MAX_PLAYERS];
-        for (chunk, at) in chunks.iter_mut().zip(players) {
+        for (chunk, player) in chunks.iter_mut().zip(self.players.iter().flatten()) {
+            let at = pos(player.at);
             *chunk = Some((at.x >> 4, at.z >> 4));
         }
-        let is_near = |at: Pos| {
-            chunks.iter().flatten().any(|(x, z)| {
-                let (x, z) = ((at.x >> 4) - x, (at.z >> 4) - z);
-                x.abs().max(z.abs()) <= NEAR
-            })
-        };
+        chunks
+    }
+
+    /// Lets one tick pass for all furnaces that are near enough to a player.
+    fn burn(&mut self) -> Result<(), Failed> {
+        let chunks = self.chunks_of_players();
+        let is_near = |at: Pos| is_near(&chunks, (at.x >> 4, at.z >> 4));
         let mut result = Ok(());
         for place in 0..MAX_FURNACES {
             let Some(ticked) = self.containers.tick(place, is_near) else {
@@ -971,28 +893,34 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Notes where a player is now, and whether they stand on something.
-    pub fn move_to(&mut self, slot: usize, at: Option<[f64; 3]>, on_ground: bool) {
+    pub fn move_to(
+        &mut self,
+        slot: usize,
+        at: Option<[f64; 3]>,
+        on_ground: bool,
+    ) -> Result<(), Failed> {
         /// Players can fall this far without getting hurt.
         const SAFE: f64 = 3.0;
         let Some(player) = &mut self.players[slot] else {
-            return;
+            return Ok(());
         };
         if player.death.is_some() {
-            return;
+            return Ok(());
         }
         let from = player.at;
         player.at = at.unwrap_or(from);
         let body = &mut player.body;
         let y = player.at[1];
-        if player.mode == Mode::Creative || player.flying {
+        if player.flying {
             body.peak = y;
             body.on_ground = on_ground;
-            return;
+            return Ok(());
         }
-        if body.on_ground && !on_ground && y > from[1] {
+        let survival = player.mode == Mode::Survival;
+        if survival && body.on_ground && !on_ground && y > from[1] {
             body.exhaust(if player.sprinting { 0.2 } else { 0.05 }); // a jump
         }
-        if player.sprinting && on_ground {
+        if survival && player.sprinting && on_ground {
             let way = [0, 2].map(|i| ((player.at[i] - from[i]) * 1000.0) as i32);
             let square = way
                 .map(|c| c.unsigned_abs().min(30_000).pow(2))
@@ -1007,9 +935,9 @@ impl<'a, F: Flash> Game<'a, F> {
             }
         }
         let height = body.move_to(y, on_ground);
+        let below = pos([player.at[0], y - 0.2, player.at[2]]);
         if height > SAFE {
-            let below = [player.at[0], y - 0.2, player.at[2]];
-            let softness = match self.world.block(pos(below)) {
+            let softness = match self.world.block(below) {
                 SLIME_BLOCK => 0.0,
                 HAY_BLOCK | HONEY_BLOCK => 0.2,
                 _ => 1.0,
@@ -1018,6 +946,10 @@ impl<'a, F: Flash> Game<'a, F> {
             if damage > 0 {
                 self.hurt(slot, Cause::Fall, damage as f32);
             }
+        }
+        match height > 0.5 {
+            true => self.trample(below, height),
+            false => Ok(()),
         }
     }
 
@@ -1167,7 +1099,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Lets everything drop that is about to be broken by changes, except for one block.
-    fn drop_all(&mut self, changes: &Changes, except: Option<Pos>, tool: u16) {
+    pub(crate) fn drop_all(&mut self, changes: &Changes, except: Option<Pos>, tool: u16) {
         for (at, new) in changes.iter() {
             let old = self.world.block(at);
             let breaks = matches!(new, AIR | WATER) && !matches!(old, AIR | WATER);
@@ -1189,7 +1121,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Lets an item pop out of a place.
-    fn drop_from(&mut self, at: Pos, stack: Stack) {
+    pub(crate) fn drop_from(&mut self, at: Pos, stack: Stack) {
         const DELAY: u8 = 10;
         let mut part = |least: f64| least + f64::from(self.random.below(500)) / 1000.0;
         let place = [
@@ -1233,6 +1165,15 @@ impl<'a, F: Flash> Game<'a, F> {
         if interacts && let Some(kind) = Kind::of(self.world.block(at)) {
             return self.open(slot, at, kind);
         }
+        if item == BONE_MEAL && self.fertilise(at)? {
+            if survival {
+                self.with_inventory(slot, |i, thrown| i.use_up(hand, 0, thrown));
+            }
+            return Ok(());
+        }
+        if interacts && self.pick_berries(at)? {
+            return Ok(());
+        }
         let change = (Item::of(item).tool()).change_of(Block::of(self.world.block(at)));
         let mut draft = Draft::new(&mut self.world);
         let mut used = false;
@@ -1255,6 +1196,7 @@ impl<'a, F: Flash> Game<'a, F> {
         if in_the_way {
             return Ok(());
         }
+        self.drop_all(&changes, None, 0); // a plant beside it, for example
         self.apply(&changes)?;
         if let Some(change) = change.filter(|_| used) {
             if change.2 == Way::Roots {
@@ -1268,6 +1210,20 @@ impl<'a, F: Flash> Game<'a, F> {
             self.with_inventory(slot, |i, thrown| i.use_up(hand, leftover, thrown));
         }
         Ok(())
+    }
+
+    /// Picks the berries of a bush, if it has some. Returns whether it had.
+    fn pick_berries(&mut self, at: Pos) -> Result<bool, Failed> {
+        let state = self.world.block(at);
+        let block = Block::of(state);
+        let age = block.get(state, Property::Age).unwrap_or(0);
+        if block.default != SWEET_BERRY_BUSH || age < 2 {
+            return Ok(false);
+        }
+        let count = 1 + self.random.below(2) as i32 + i32::from(age == 3);
+        self.drop_from(at, Stack::new(SWEET_BERRIES.into(), count));
+        self.change(at, block.with(state, Property::Age, 1))?;
+        Ok(true)
     }
 
     /// Uses the item in a hand without a block: eats it, puts it on, or fills a bucket.
@@ -1366,7 +1322,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Stores changes and tells everyone.
-    fn apply(&mut self, changes: &Changes) -> Result<(), Failed> {
+    pub(crate) fn apply(&mut self, changes: &Changes) -> Result<(), Failed> {
         for (at, state) in changes.iter() {
             let old = self.world.block(at);
             if old == state {
@@ -1418,7 +1374,7 @@ impl<'a, F: Flash> Game<'a, F> {
 }
 
 /// The protocol's format for the position of a block.
-fn pack(at: Pos) -> i64 {
+pub(crate) fn pack(at: Pos) -> i64 {
     let bits = |value: i32, count: u32| i64::from(value) & ((1 << count) - 1);
     bits(at.x, 26) << 38 | bits(at.z, 26) << 12 | bits(at.y, 12)
 }

@@ -406,8 +406,8 @@ fn hunger_healing_and_eating() {
     assert!((14..=16).contains(&food), "{food} after 200 blocks");
 
     set(&site, 20.0, 0, 0.0);
-    site.client.wait(80 * 14);
-    assert_eq!(site.health(), (10.0, 0), "hunger does not kill");
+    site.client.wait(80 * 22);
+    assert_eq!(site.health(), (1.0, 0), "hunger does not kill");
 }
 
 #[test]

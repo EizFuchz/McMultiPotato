@@ -13,7 +13,7 @@ use crate::{
     body::MAX_AIR,
     bytes::{Put, Reader, Text, Writer},
     edits::{Failed, Flash},
-    game::{Game, MAX_PLAYERS, Mode, Name, Player, World, chat_message, unpack},
+    game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, unpack},
     generated::{
         CONFIGURATION,
         ids::{
@@ -27,6 +27,7 @@ use crate::{
     items::Item,
     others::{Items, KnownFalling, Others, list_player},
     varint,
+    world::World,
 };
 
 /// Enough for the largest chunk. The tests check that this leaves room to spare.
@@ -675,7 +676,9 @@ impl Play {
                 }
                 const ON_GROUND: u8 = 1;
                 let on_ground = packet.u8()? & ON_GROUND != 0;
-                game.move_to(self.slot, new_place, on_ground);
+                if let Err(failed) = game.move_to(self.slot, new_place, on_ground) {
+                    self.failed = Some(failed);
+                }
             }
             PLAYER_ABILITIES => player.flying = creative && packet.u8()? & 2 != 0,
             PLAYER_COMMAND => {

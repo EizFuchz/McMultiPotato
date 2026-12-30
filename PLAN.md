@@ -13,7 +13,37 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
 - **Milestone 6: survival mode has started** (2026-12-30). The first part works with a real 26.3 client and with simulated players on the board, see below.
-- **Next:** farming, then flowing water and lava if the board copes. Milestone 7 is deferred and may never be built.
+- **Next:** flowing water and lava, if the board copes. Milestone 7 is deferred and may never be built.
+
+### Milestone 6: farming
+
+Tested with simulated players on the PC and on the board, not yet with a real client.
+
+- **Crops grow**: wheat, carrots, potatoes, beetroot, melons, pumpkins, nether wart, cocoa, sweet berries, sugar cane and cactuses. They need light, and grow at the speed of the original game, depending on the farmland and the plants around them.
+- **Farmland** gets wet from water within 4 blocks and dries out without it. Jumping on it tramples it. Grass spreads to dirt, and dies under blocks.
+- **Oak, birch, jungle and spruce saplings** become trees. Leaves drop saplings, and short grass drops wheat seeds.
+- **Bone meal** works on all of these, and on grass, where it makes grass and flowers grow.
+- **Hunger takes players down to half a heart**, like on normal difficulty, now that there is something to eat.
+
+What is missing: only blocks that somebody placed or changed grow, not the plants of the generated world. Carrots, potatoes and bone meal only come from creative mode so far. The other saplings, large trees from four saplings, bamboo, kelp, vines and mushrooms don't grow. Leaves don't decay without a tree. Light from the sky only falls straight down here, and light from torches goes through walls.
+
+| Check | Result |
+|---|---|
+| Growth speed in 100,000 random fields, compared with the original game's code | none different |
+| Which of 35,723 blocks make the grass below them die, compared in the same way | 14 different, all of them pistons that are pushed out, which don't exist here yet |
+| 80,000 trees, half of them with random blocks in the way, compared in the same way | grow in the same places, with leaves as often in each spot, up to chance |
+| Four farmers who plant, harvest, trample and grow trees, on the board | 2,660 actions, confirmed after 45 ms in the middle, 99% within 80 ms |
+| Growing in a chunk filled with 1,280 blocks of dirt, on the board | at most 11 ms per tick |
+| One round through the whole world, with two farmers and two players who fly | 1,365 ticks, as planned |
+| A world from v0.4.2 | works in both directions |
+| Stack of the first core, and heap | 6 of 19 KB and 23 of 100 KB never used |
+| Size of the firmware | 1,065 of the 1,280 KB it can have |
+
+- **The server doesn't pick random blocks** (`rust/core/src/growing.rs`). The original game picks three in each cube of 16 blocks in every tick, thousands of times per tick for four players. Here, only changed blocks can grow, and those are exactly what the storage holds. So the server goes through the storage from start to end, once every 1,365 ticks: the time the original game needs on average until it picks the same block again. Most of these blocks are stone or planks and cost almost nothing.
+- **Whole pages at once**: whether a change still counts, and what is above and below it, takes one look through its chunk for all 58 changes on a page. One after the other, a chunk with 1,280 changes took up to 25 ms per tick.
+- **A limit per tick, and catching up later**: growing may read about 32 pages per tick. Changed chunks often lie close together in the flash memory, and the empty part after them makes up for the time.
+- **Sugar cane and cactuses count to 2 instead of 16** before they grow, with a chance that gives the same speed. Each step is a write to the flash memory, so this spares it.
+- **A tree is stored and sent as one change**, not block by block.
 
 ### Milestone 6: chests, barrels and furnaces
 
@@ -45,13 +75,13 @@ Every player has a game mode of their own. New players and existing worlds start
 - **Mining** takes the original times, for all blocks and tools, also under water and in the air. Tools wear out and break. Blocks drop what they should, and only for the right tool where that matters.
 - **Items lie on the ground**, fall, float, join up and get picked up. There can be 64 at once, then the oldest disappear. They last 5 minutes, and are gone after a restart.
 - **All clicks in the inventory work**, and crafting with 1,218 recipes, in the inventory and at a crafting table.
-- **Health and hunger**: falling, drowning, lava, fire, cactuses, magma and suffocating hurt. Food fills up, and with enough of it players heal. Whoever dies loses everything there and starts again at the spawn point. Hunger does not kill yet, because there is little to eat: apples from oak leaves.
+- **Health and hunger**: falling, drowning, lava, fire, cactuses, magma and suffocating hurt. Food fills up, and with enough of it players heal. Whoever dies loses everything there and starts again at the spawn point.
 - **Sand, gravel, concrete powder and anvils fall** when nothing is below them. Whoever gets buried suffocates. Anvils hurt, and get damaged themselves the further they fall. What lands on a slab or torch becomes an item, and concrete powder gets hard in water.
-- **Hoes, shovels and axes change blocks**: they make farmland and paths, strip logs and scrape copper. Nothing grows on farmland yet.
+- **Hoes, shovels and axes change blocks**: they make farmland and paths, strip logs and scrape copper.
 - **Placing uses things up.** Buckets can be filled and emptied, and right-clicking puts armour on. Armour does not protect from anything yet.
 - **`/kill`** helps whoever is stuck.
 
-What is missing: farming, mobs, fighting, experience, enchantments, and water and lava that flow. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
+What is missing: mobs, fighting, experience, enchantments, and water and lava that flow. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
 
 | Check | Result |
 |---|---|

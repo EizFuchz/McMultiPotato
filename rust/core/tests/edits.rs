@@ -4,7 +4,7 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use mc_core::{
     cache::{Cached, Memory},
-    edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
+    edits::{Edits, Failed, Flash, Index, PLACES, SECTOR_BYTES},
     game::{Mode, Name},
     generated::ids::BLOCK_STATES,
     inventory::Inventory,
@@ -182,6 +182,48 @@ fn stores_changes_and_finds_them_again() {
         let (least, most) = (erased.iter().min().unwrap(), erased.iter().max().unwrap());
         println!("sectors erased {least} to {most} times");
         assert!(*most <= least * 2 + 4, "uneven wear: {erased:?}");
+    }
+}
+
+#[test]
+fn a_review_finds_the_newest_changes_and_their_neighbours() {
+    const SECTORS: usize = 12;
+    let chip = new_chip(SECTORS, u32::MAX);
+    let mut index = Index::new();
+    let mut edits = Edits::open(chip, SECTORS as u16, 1, &mut index).unwrap();
+    let mut random = Random(3);
+    for round in 0..8 {
+        let mut model = BTreeMap::new();
+        for _ in 0..400 {
+            let chunk = (random.next(3) as i32, round);
+            let position = random.next(4) * 256 + random.next(64);
+            // Few states, so that outdated changes often have the same one.
+            let state = random.next(3) as u16;
+            edits.set_at(chunk, position, state).unwrap();
+            model.insert((chunk, position), state);
+        }
+
+        let mut found = BTreeMap::new();
+        for page in 0..SECTORS as u16 * 16 {
+            let Some(chunk) = edits.owner(page).unwrap().filter(|c| c.1 == round) else {
+                continue;
+            };
+            let stored = edits.page(page).unwrap();
+            let review = edits.review(chunk, page, &stored).unwrap();
+            for place in 0..PLACES {
+                let Some((position, state)) = stored.change(place) else {
+                    assert_eq!(review.newest >> place & 1, 0);
+                    continue;
+                };
+                let near = |position: Option<u32>| model.get(&(chunk, position?)).copied();
+                assert_eq!(review.above[place], near(Some(position + 256)));
+                assert_eq!(review.below[place], near(position.checked_sub(256)));
+                if review.newest >> place & 1 == 1 {
+                    assert_eq!(found.insert((chunk, position), state), None);
+                }
+            }
+        }
+        assert_eq!(found, model);
     }
 }
 

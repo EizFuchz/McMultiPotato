@@ -169,8 +169,8 @@ impl Body {
         } else if self.food == 0 {
             if self.timer >= 80 {
                 self.timer = 0;
-                // There is little to eat in this world yet, so hunger does not kill.
-                if self.health > MAX_HEALTH / 2.0 {
+                // Like at normal difficulty, hunger does not kill.
+                if self.health > 1.0 {
                     return Some((Cause::Hunger, 1.0));
                 }
             }

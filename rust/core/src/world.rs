@@ -1,0 +1,311 @@
+//! The generated world with everything that was built in it.
+
+use crate::{
+    blocks::{Blocks, Pos, gives_shade, light},
+    edits::{Chunk, Edits, Failed, Flash, place, position},
+    generated::ids::block::AIR,
+    terrain::{MIN_Y, Terrain},
+};
+
+/// A column with its trees takes this many times as long as one without.
+const PILLAR: u32 = 3;
+
+pub struct World<'a, F> {
+    pub terrain: Terrain,
+    /// Only [`World::set`] and [`World::fill`] may change blocks here.
+    pub edits: Edits<'a, F>,
+    recent: Recent,
+    /// Counts the columns of the generated world that were worked out.
+    pub columns: u32,
+}
+
+impl<'a, F: Flash> World<'a, F> {
+    pub fn new(terrain: Terrain, edits: Edits<'a, F>) -> Self {
+        Self {
+            terrain,
+            edits,
+            recent: Recent::new(),
+            columns: 0,
+        }
+    }
+
+    /// Goes up with the work that was done here, for work that has to stop after some. The unit is
+    /// about 11 µs on the ESP32, the time for one column of the generated world.
+    pub fn effort(&self) -> u32 {
+        const READ: u32 = 8;
+        (self.edits.reads.wrapping_mul(READ)).wrapping_add(self.columns)
+    }
+
+    pub fn set(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
+        self.edits.set(at.x, at.y, at.z, state)?;
+        self.recent.put(at, state);
+        Ok(())
+    }
+
+    /// Stores many blocks at once. Those with the number `n` in the box get the state `n - 1`.
+    pub fn fill(&mut self, grid: &Grid, states: &[u16]) -> Result<(), Failed> {
+        let changes = || (grid.iter()).map(|(at, number)| (at, states[usize::from(number) - 1]));
+        for chunk in grid.chunks() {
+            let inside = changes().filter(|(at, _)| (at.x >> 4, at.z >> 4) == chunk);
+            let stored = inside.map(|(at, state)| (position(at.x, at.y, at.z), state));
+            if let Err(error) = self.edits.set_all(chunk, stored) {
+                self.recent = Recent::new(); // some of it may be stored
+                return Err(error);
+            }
+        }
+        changes().for_each(|(at, state)| self.recent.put(at, state));
+        Ok(())
+    }
+
+    /// Looks up a whole box of blocks, and gives each a number from 0 to 3. This is much faster
+    /// than one after the other.
+    pub fn survey(
+        &mut self,
+        corner: Pos,
+        size: [i32; 3],
+        number: impl Fn(u16) -> u8,
+    ) -> Result<Grid, Failed> {
+        let mut grid = Grid::new(corner, size);
+        let mut known = [0u32; Grid::WORDS];
+        for chunk in grid.chunks() {
+            self.edits.for_each(chunk, |position, state| {
+                if let Some(i) = grid.index(pos_of(chunk, position))
+                    && known[i / 32] >> (i % 32) & 1 == 0
+                {
+                    known[i / 32] |= 1 << (i % 32);
+                    grid.put(i, number(state));
+                }
+            })?;
+        }
+        self.columns = (self.columns).wrapping_add(PILLAR * size[0] as u32 * size[2] as u32);
+        for x in corner.x..corner.x + size[0] {
+            for z in corner.z..corner.z + size[2] {
+                let mut pillar = None;
+                for y in corner.y..corner.y + size[1] {
+                    let at = Pos { x, y, z };
+                    let Some(i) = grid.index(at) else { continue };
+                    if known[i / 32] >> (i % 32) & 1 == 0 {
+                        let state = match at.is_in_world() {
+                            true => {
+                                (pillar.get_or_insert_with(|| self.terrain.pillar(x, z))).block(y)
+                            }
+                            false => AIR,
+                        };
+                        grid.put(i, number(state));
+                    }
+                }
+            }
+        }
+        Ok(grid)
+    }
+
+    /// Whether a place is at least this bright in daylight. That also counts at night, because
+    /// plants only care about how much of the sky they see.
+    ///
+    /// Light from the sky only falls straight down here, and light from blocks also goes through
+    /// walls.
+    pub fn is_lit(&mut self, at: Pos, needed: u8) -> Result<bool, Failed> {
+        Ok(self.sees_sky(at)? || self.is_near_light(at, needed)?)
+    }
+
+    fn sees_sky(&mut self, at: Pos) -> Result<bool, Failed> {
+        self.columns = self.columns.wrapping_add(PILLAR);
+        let mut known = [0u32; 384 / 32];
+        let mut is_covered = false;
+        self.edits
+            .for_each((at.x >> 4, at.z >> 4), |position, state| {
+                let i = (position >> 8) as usize;
+                let above = position & 0xFF == ((at.z & 15) << 4 | at.x & 15) as u32
+                    && i as i32 + MIN_Y > at.y;
+                if above && known[i / 32] >> (i % 32) & 1 == 0 {
+                    known[i / 32] |= 1 << (i % 32);
+                    is_covered |= gives_shade(state);
+                }
+            })?;
+        if is_covered {
+            return Ok(false);
+        }
+        let pillar = self.terrain.pillar(at.x, at.z);
+        let mut above = at.y.max(MIN_Y - 1) + 1..=pillar.top();
+        Ok(!above.any(|y| {
+            let i = (y - MIN_Y) as usize;
+            known[i / 32] >> (i % 32) & 1 == 0 && gives_shade(pillar.block(y))
+        }))
+    }
+
+    fn is_near_light(&mut self, at: Pos, needed: u8) -> Result<bool, Failed> {
+        let reach = i32::from(15u8.saturating_sub(needed));
+        let mut lights = [None; 8];
+        let mut count = 0;
+        let size = [2 * reach + 1, 1, 2 * reach + 1];
+        let corner = Pos {
+            x: at.x - reach,
+            y: at.y,
+            z: at.z - reach,
+        };
+        for chunk in chunks(corner, size) {
+            self.edits.for_each(chunk, |position, state| {
+                let found = pos_of(chunk, position);
+                let away = (found.x - at.x).abs() + (found.y - at.y).abs() + (found.z - at.z).abs();
+                if away <= reach
+                    && i32::from(light(state)) >= i32::from(needed) + away
+                    && count < lights.len()
+                {
+                    lights[count] = Some((found, state));
+                    count += 1;
+                }
+            })?;
+        }
+        // Some may have been removed since then.
+        let mut lights = lights.into_iter().flatten();
+        Ok(lights.any(|(at, state)| self.block(at) == state))
+    }
+}
+
+fn pos_of(chunk: Chunk, position: u32) -> Pos {
+    let (x, y, z) = place(chunk, position);
+    Pos { x, y, z }
+}
+
+/// All chunks that a box reaches into.
+fn chunks(corner: Pos, size: [i32; 3]) -> impl Iterator<Item = Chunk> {
+    let x = corner.x >> 4..=(corner.x + size[0] - 1) >> 4;
+    let z = corner.z >> 4..=(corner.z + size[2] - 1) >> 4;
+    x.flat_map(move |x| z.clone().map(move |z| (x, z)))
+}
+
+impl<F: Flash> Blocks for World<'_, F> {
+    fn block(&mut self, at: Pos) -> u16 {
+        if !at.is_in_world() {
+            return AIR;
+        }
+        if let Some(state) = self.recent.get(at) {
+            return state;
+        }
+        let stored = self.edits.get(at.x, at.y, at.z);
+        let state = match stored {
+            Ok(Some(state)) => state,
+            _ => {
+                self.columns = self.columns.wrapping_add(PILLAR);
+                self.terrain.block(at.x, at.y, at.z)
+            }
+        };
+        if stored.is_ok() {
+            self.recent.put(at, state);
+        }
+        state
+    }
+}
+
+/// A box of blocks with a number from 0 to 3 for each.
+pub struct Grid {
+    pub corner: Pos,
+    pub size: [i32; 3],
+    planes: [[u32; Self::WORDS]; 2],
+}
+
+impl Grid {
+    /// The most blocks it can have.
+    const MOST: i32 = 1024;
+    const WORDS: usize = Self::MOST as usize / 32;
+
+    pub fn new(corner: Pos, size: [i32; 3]) -> Self {
+        debug_assert!(size.iter().product::<i32>() <= Self::MOST);
+        Self {
+            corner,
+            size,
+            planes: [[0; _]; _],
+        }
+    }
+
+    fn index(&self, at: Pos) -> Option<usize> {
+        let offsets = [
+            at.x - self.corner.x,
+            at.y - self.corner.y,
+            at.z - self.corner.z,
+        ];
+        let inside = offsets
+            .iter()
+            .zip(&self.size)
+            .all(|(o, size)| (0..*size).contains(o));
+        let [x, y, z] = offsets;
+        let i = (y * self.size[2] + z) * self.size[0] + x;
+        (inside && i < Self::MOST).then_some(i as usize)
+    }
+
+    fn put(&mut self, i: usize, number: u8) {
+        for (bit, plane) in self.planes.iter_mut().enumerate() {
+            let word = &mut plane[i / 32];
+            *word = *word & !(1 << (i % 32)) | u32::from(number >> bit & 1) << (i % 32);
+        }
+    }
+
+    /// Does nothing outside of the box.
+    pub fn set(&mut self, at: Pos, number: u8) {
+        if let Some(i) = self.index(at) {
+            self.put(i, number);
+        }
+    }
+
+    /// 0 outside of the box.
+    pub fn get(&self, at: Pos) -> u8 {
+        let bit = |i: usize, plane: usize| (self.planes[plane][i / 32] >> (i % 32) & 1) as u8;
+        (self.index(at)).map_or(0, |i| bit(i, 0) | bit(i, 1) << 1)
+    }
+
+    /// Every block with another number than 0.
+    pub fn iter(&self) -> impl Iterator<Item = (Pos, u8)> {
+        let ([sx, sy, sz], corner) = (self.size, self.corner);
+        let all = (0..(sx * sy * sz).min(Self::MOST)).map(move |i| Pos {
+            x: corner.x + i % sx,
+            y: corner.y + i / sx / sz,
+            z: corner.z + i / sx % sz,
+        });
+        all.map(|at| (at, self.get(at)))
+            .filter(|(_, number)| *number > 0)
+    }
+
+    pub fn chunks(&self) -> impl Iterator<Item = Chunk> + use<> {
+        chunks(self.corner, self.size)
+    }
+}
+
+/// The blocks that were looked at last.
+///
+/// One action looks at the same few blocks several times, and looking one up means searching
+/// everything that was ever changed in its chunk.
+struct Recent {
+    places: [Pos; RECENT],
+    states: [u16; RECENT],
+}
+
+const RECENT: usize = 64;
+
+impl Recent {
+    const fn new() -> Self {
+        const NOWHERE: Pos = Pos {
+            x: 0,
+            y: i32::MIN,
+            z: 0,
+        };
+        Self {
+            places: [NOWHERE; _],
+            states: [AIR; _],
+        }
+    }
+
+    /// Where a block belongs. Those within 4 blocks of each other don't get in each other's way.
+    fn index(at: Pos) -> usize {
+        ((at.x & 3) | (at.y & 3) << 2 | (at.z & 3) << 4) as usize
+    }
+
+    fn get(&self, at: Pos) -> Option<u16> {
+        let index = Self::index(at);
+        (self.places[index] == at).then(|| self.states[index])
+    }
+
+    fn put(&mut self, at: Pos, state: u16) {
+        let index = Self::index(at);
+        (self.places[index], self.states[index]) = (at, state);
+    }
+}

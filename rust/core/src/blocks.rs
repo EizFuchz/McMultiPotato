@@ -1,14 +1,14 @@
 //! How blocks are placed, broken and used.
 //!
 //! The generated table in [`crate::generated::blocks`] has the facts about every block. The rules
-//! here follow the original game where that matters for building, without redstone, growing or
-//! flowing water.
+//! here follow the original game where that matters for building, without redstone or flowing
+//! water.
 
 use crate::{
     falling::hardened,
     generated::{
-        blocks::{BLOCKS, ITEMS},
-        ids::block::{AIR, DIRT, DIRT_PATH, FARMLAND, WATER},
+        blocks::{BLOCKS, HOLDS, ITEMS, LIGHTS},
+        ids::block::*,
     },
     items::{Change, Way},
     mining::Drops,
@@ -37,6 +37,11 @@ pub mod flags {
     pub const LOW: u16 = 128;
     /// It is whole and lets nothing through. A chest below it stays closed.
     pub const OPAQUE: u16 = 256;
+    /// A growing tree takes its place.
+    pub const GIVES_WAY: u16 = 512;
+    pub const LOG: u16 = 1024;
+    /// No light from above gets through. See [`gives_shade`](super::gives_shade).
+    pub const SHADE: u16 = 2048;
 }
 
 /// How the direction of a new block is found.
@@ -67,6 +72,7 @@ pub enum Rule {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Property {
+    Age,
     Amount,
     Axis,
     Bell,
@@ -79,6 +85,7 @@ pub enum Property {
     Hanging,
     Hinge,
     Lit,
+    Moisture,
     North,
     Open,
     Part,
@@ -88,7 +95,9 @@ pub enum Property {
     Rails,
     Rotation,
     Slab,
+    Snowy,
     South,
+    Stage,
     Stairs,
     Tall,
     Up,
@@ -107,6 +116,10 @@ pub struct Block {
     pub wall: u16,
     pub rule: Rule,
     pub flags: u16,
+    /// The group of plants that it is in, as far as what they stand on. 0 for none.
+    pub soil: u8,
+    /// Which groups of plants it holds, as an index of [`HOLDS`].
+    pub holds: u8,
     pub properties: &'static [PropertyInfo],
     /// In hundredths. [`NONE`] means that players can't break it.
     pub hardness: u16,
@@ -165,11 +178,16 @@ impl Block {
         self.directions().get(usize::from(value)).copied()
     }
 
-    fn with_facing(&self, state: u16, direction: Direction) -> u16 {
+    pub fn with_facing(&self, state: u16, direction: Direction) -> u16 {
         match self.directions().iter().position(|&d| d == direction) {
             Some(value) => self.with(state, Property::Facing, value as u8),
             None => state,
         }
+    }
+
+    /// Whether a plant can grow on this block.
+    pub fn holds(&self, plant: &Self) -> bool {
+        HOLDS[usize::from(self.holds)] >> plant.soil & 1 != 0
     }
 
     pub fn is(&self, other: &Self) -> bool {
@@ -442,6 +460,12 @@ impl<'a, W: Blocks> Draft<'a, W> {
         Block::of(self.block(partner)).is(block).then_some(partner)
     }
 
+    /// Puts a block somewhere without asking, and adapts what is around it.
+    pub fn put(&mut self, at: Pos, state: u16) {
+        self.set(at, state);
+        self.settle();
+    }
+
     /// Lets a block that has fallen take its place.
     pub fn land(&mut self, at: Pos, state: u16) {
         let is_wet = is_wet(self.block(at));
@@ -556,7 +580,11 @@ impl<'a, W: Blocks> Draft<'a, W> {
 
         let below = self.block(at.next(Down));
         let stands = |below: u16| Block::of(below).has(flags::SOLID) || Block::of(below).is(block);
-        if block.has(flags::STANDING) && !stands(below) {
+        let fits = match block.soil {
+            0 => !block.has(flags::STANDING) || stands(below),
+            _ => self.can_grow(at, state),
+        };
+        if !fits {
             return;
         }
         let (state, second) = if block.info(Property::Tall).is_some() {
@@ -718,9 +746,16 @@ impl<'a, W: Blocks> Draft<'a, W> {
 
     /// Adapts blocks to their neighbours, in and around the changed places.
     fn settle(&mut self) {
-        for i in 0..self.len {
-            let (at, _) = self.changes[i];
-            let around = [North, East, South, West, Down].map(|side| at.next(side));
+        let first = self.len;
+        let mut i = 0;
+        while i < self.len {
+            let (at, state) = self.changes[i];
+            i += 1;
+            // Of what changes here, only plants that are gone matter for others.
+            if i > first && !matches!(state, AIR | WATER) {
+                continue;
+            }
+            let around = [North, East, South, West, Down, Up].map(|side| at.next(side));
             for at in [at].into_iter().chain(around) {
                 let old = self.block(at);
                 let new = self.connected(at, old);
@@ -729,6 +764,32 @@ impl<'a, W: Blocks> Draft<'a, W> {
                 }
             }
         }
+    }
+
+    /// Whether a plant can stay in a place.
+    pub fn can_grow(&mut self, at: Pos, plant: u16) -> bool {
+        let block = Block::of(plant);
+        let below = at.next(Down);
+        let ground = self.block(below);
+        if block.get(plant, Property::Tall) == Some(0) {
+            let lower = Block::of(ground).get(ground, Property::Tall) == Some(1);
+            return lower && Block::of(ground).is(block);
+        }
+        let mut around =
+            |at: Pos, is: fn(u16) -> bool| SIDES.iter().any(|&side| is(self.block(at.next(side))));
+        let is_free = match block.default {
+            CACTUS => {
+                !around(at, |state| {
+                    let block = Block::of(state);
+                    block.has(flags::SOLID) || block.default == LAVA
+                }) && Block::of(self.block(at.next(Up))).default != WATER
+            }
+            SUGAR_CANE if !Block::of(ground).is(block) => around(below, |state| {
+                is_wet(state) || Block::of(state).default == FROSTED_ICE
+            }),
+            _ => true,
+        };
+        is_free && Block::of(ground).holds(block)
     }
 
     /// The state of a block after looking at its neighbours.
@@ -744,6 +805,16 @@ impl<'a, W: Blocks> Draft<'a, W> {
             return if is_covered { DIRT } else { state };
         }
         let block = Block::of(state);
+        if block.soil != 0 && !self.can_grow(at, state) {
+            return match block.get(state, Property::Waterlogged) {
+                Some(TRUE) => WATER,
+                _ => AIR,
+            };
+        }
+        if let Some(stem) = stem_without_fruit(block.default) {
+            let fruit = block.facing(state).map(|side| self.block(at.next(side)));
+            return if fruit == Some(stem.0) { state } else { stem.1 };
+        }
         match block.rule {
             Rule::Stairs => {
                 let shape = self.stairs_shape(at, state, block);
@@ -815,6 +886,35 @@ impl<'a, W: Blocks> Draft<'a, W> {
         }
         0
     }
+}
+
+/// The fruit that a stem holds, and the state of the stem without it.
+fn stem_without_fruit(stem: u16) -> Option<(u16, u16)> {
+    const RIPE: u16 = 7;
+    match stem {
+        ATTACHED_MELON_STEM => Some((MELON, MELON_STEM + RIPE)),
+        ATTACHED_PUMPKIN_STEM => Some((PUMPKIN, PUMPKIN_STEM + RIPE)),
+        _ => None,
+    }
+}
+
+/// Whether no light from above gets through a block.
+pub fn gives_shade(state: u16) -> bool {
+    let block = Block::of(state);
+    if let Some(slab) = block.get(state, Property::Slab) {
+        return slab > 0; // the lower half is enough
+    }
+    match block.rule {
+        Rule::Stairs => block.get(state, Property::Half) == Some(1),
+        _ => block.has(flags::SHADE),
+    }
+}
+
+/// How bright a block is, from 0 to 15.
+pub fn light(state: u16) -> u8 {
+    let row = LIGHTS.partition_point(|&(_, last, _)| last < state);
+    let row = LIGHTS.get(row).filter(|&&(first, ..)| first <= state);
+    row.map_or(0, |&(.., light)| light)
 }
 
 /// Whether a fence, wall or pane connects to its neighbour `other` at `side`.
