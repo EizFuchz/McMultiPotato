@@ -21,6 +21,7 @@ pub mod crafting;
 pub mod deflate;
 pub mod edits;
 pub mod falling;
+pub mod fighting;
 pub mod flowing;
 pub mod game;
 pub mod growing;

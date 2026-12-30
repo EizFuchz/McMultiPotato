@@ -19,11 +19,32 @@ pub struct Item {
     pub pace: u8,
     /// How much it wears out with each hit.
     pub hit_wear: u8,
+    /// How well it protects whoever wears it.
+    pub armour: u8,
+    /// How well it does so against hard hits.
+    pub toughness: u8,
+    /// How much less far a hit throws whoever wears it, in tenths.
+    pub steadiness: u8,
+    /// What else it can do in a fight, one bit each. See [`special`].
+    pub special: u8,
+    /// The number of the sound when someone puts it on.
+    pub sound: u16,
     /// What stays in the crafting grid, such as the bucket after using the milk. 0 for nothing.
     pub leftover: u16,
     /// For how many ticks it keeps a furnace burning.
     pub fuel: u16,
     pub food: Option<Food>,
+}
+
+pub mod special {
+    /// It also hits everyone beside the target.
+    pub const SWEEPS: u8 = 1;
+    /// It keeps blows from the front away while it is used.
+    pub const BLOCKS: u8 = 1 << 1;
+    /// It knocks shields down.
+    pub const DISARMS: u8 = 1 << 2;
+    /// Fire doesn't harm it.
+    pub const FIREPROOF: u8 = 1 << 3;
 }
 
 pub struct Food {
@@ -67,6 +88,11 @@ impl Item {
     pub fn of(item: u16) -> &'static Self {
         let kind = KIND_OF.get(usize::from(item)).copied().unwrap_or(0);
         &KINDS[usize::from(kind)]
+    }
+
+    /// Whether it has something [`special`] about it.
+    pub fn has(&self, special: u8) -> bool {
+        self.special & special != 0
     }
 
     pub fn tool(&self) -> &'static Tool {

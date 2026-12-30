@@ -99,9 +99,12 @@ const SOUNDS: &[&str] = &[
     "entity.player.attack.knockback",
     "entity.player.attack.nodamage",
     "entity.player.attack.strong",
+    "entity.player.attack.sweep",
     "entity.player.attack.weak",
     "entity.sheep.ambient",
     "entity.sheep.shear",
+    "item.shield.block",
+    "item.shield.break",
 ];
 
 /// Entry names of each registry, without `minecraft:`. The position is the numeric ID.
@@ -286,6 +289,8 @@ fn ids(
         }
     }
     for (name, registry, entry) in [
+        ("ATTRIBUTE_ARMOR", "attribute", "armor"),
+        ("ATTRIBUTE_ATTACK_SPEED", "attribute", "attack_speed"),
         ("COMPONENT_DAMAGE", "data_component_type", "damage"),
         ("ENTITY_CHICKEN", "entity_type", "chicken"),
         ("ENTITY_COW", "entity_type", "cow"),
@@ -300,14 +305,16 @@ fn ids(
         ("MENU_DOUBLE_CHEST", "menu", "generic_9x6"),
         ("MENU_FURNACE", "menu", "furnace"),
         ("MENU_SMOKER", "menu", "smoker"),
+        ("PARTICLE_DAMAGE", "particle_type", "damage_indicator"),
+        ("PARTICLE_SWEEP", "particle_type", "sweep_attack"),
     ] {
         let id = index(built_in, registry, entry)?;
         writeln!(code, "    pub const {name}: i32 = {id};")?;
     }
     for name in SOUNDS {
         let id = index(built_in, "sound_event", name)?;
-        let name = name.trim_start_matches("block.");
-        let name = constant(name.trim_start_matches("entity."));
+        let name = name.split_once('.').ok_or("bad sound")?.1;
+        let name = constant(name);
         writeln!(code, "    pub const SOUND_{name}: i32 = {id};")?;
     }
     code += "}\n\n/// Numbers of the biomes.\npub mod biome {\n";

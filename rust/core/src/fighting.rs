@@ -1,0 +1,627 @@
+//! Fighting: blows, armour, shields, and dying.
+//!
+//! The rules and numbers are those of the original game.
+
+use crate::{
+    blocks::{Blocks, is_climbable, is_wet},
+    body::{Body, Cause},
+    bytes::{Put, Writer},
+    edits::{Failed, Flash},
+    game::{Game, MAX_PLAYERS, Mode, Name, Player},
+    generated::ids::{packet::play::clientbound, registry::*},
+    inventory::{ARMOUR, HELMET},
+    items::{
+        Item,
+        special::{BLOCKS, DISARMS, FIREPROOF, SWEEPS},
+    },
+    loose::Loose,
+    math::{Turn, root},
+    mobs::{MAX_MOBS, Mob},
+    walking::{Size, Spot, knock},
+};
+
+/// After being hurt, only something worse can hurt someone again for half of this time.
+pub(crate) const GUARD: u8 = 20;
+/// How far a blow throws someone.
+pub(crate) const KNOCK: f32 = 0.4;
+/// For how many ticks a shield can't be used after an axe hit it.
+pub const DISARMED: u16 = 100;
+/// The group of sounds that players make.
+pub(crate) const PLAYERS: i32 = 7;
+
+/// Who hurts someone.
+#[derive(Clone, Copy)]
+pub(crate) struct Foe {
+    pub id: i32,
+    pub name: Name,
+    pub at: Spot,
+    /// Whether the weapon knocks shields down.
+    pub disarms: bool,
+}
+
+/// Someone who can be hurt: the place of a player or an animal in its list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    Player(usize),
+    Mob(usize),
+}
+
+impl Target {
+    pub fn all() -> impl Iterator<Item = Self> {
+        let mobs = (0..MAX_MOBS).map(Self::Mob);
+        (0..MAX_PLAYERS).map(Self::Player).chain(mobs)
+    }
+}
+
+/// How a player died.
+#[derive(Clone, Copy)]
+pub struct Death {
+    pub cause: Cause,
+    /// Who had to do with it.
+    pub by: Option<Name>,
+    /// The tick in which it happened.
+    pub since: u32,
+}
+
+impl Death {
+    /// Writes the story in the client's own words and language.
+    pub fn tell(&self, name: &Name, p: &mut Writer) {
+        let by = self.by.as_ref().map(Name::as_str);
+        let ending = match by {
+            Some(_) if self.cause != Cause::Player => ".player",
+            _ => "",
+        };
+        let names = [name.as_str(), by.unwrap_or_default()];
+        let names = &names[..1 + usize::from(by.is_some())];
+        p.translated(&["death.attack.", self.cause.story(), ending], names);
+    }
+}
+
+/// A blow that the client of the one who was hit has to know of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Impact {
+    /// Where it throws the player.
+    pub speed: [f32; 3],
+    /// The direction it came from, for tilting the view.
+    pub tilt: f32,
+}
+
+/// What matters about a player only in a fight.
+#[derive(Default)]
+pub struct Stance {
+    pub impact: Option<Impact>,
+    /// Who hurt the player last, and when.
+    foe: Option<(Name, u32)>,
+    /// When the player's shield was knocked down.
+    disarmed: Option<u32>,
+    /// Whether the client doesn't know that yet.
+    pub is_disarmed: bool,
+    /// Whether the client has to be told that the player doesn't run any more.
+    pub has_stopped: bool,
+    /// When the player jumped, if they are still in the air.
+    pub(crate) jumped: Option<u32>,
+    /// What the player wore in the last tick, if that is known.
+    worn: Option<[u16; 4]>,
+}
+
+impl Player {
+    /// Whether the client still has to load the world, so that nobody can fight.
+    fn is_loading(&self, ticks: u32) -> bool {
+        const MOST: u32 = 60;
+        self.loading
+            .is_some_and(|since| ticks.wrapping_sub(since) < MOST)
+    }
+
+    pub(crate) fn can_block(&self, ticks: u32) -> bool {
+        let since = self.stance.disarmed;
+        since.is_none_or(|since| ticks.wrapping_sub(since) >= DISARMED.into())
+    }
+
+    /// The hand with the shield that the player holds against something.
+    fn shield_against(&self, from: &Spot, ticks: u32) -> Option<usize> {
+        const DELAY: u32 = 5;
+        let using = self.using.as_ref()?;
+        let item = Item::of(self.inventory.get(using.hand).item);
+        let [x, _, z] = Spot::new(self.at).to(from);
+        let [ahead_x, ahead_z] = Turn::degrees(self.yaw).way();
+        let is_ahead = x * ahead_x + z * ahead_z >= 0.0;
+        let is_up = ticks.wrapping_sub(using.since) >= DELAY;
+        (is_ahead && is_up && item.has(BLOCKS)).then_some(using.hand)
+    }
+
+    /// Where a blow from another place throws the player.
+    fn thrown_from(&self, from: &Spot, ticks: u32) -> Impact {
+        let to = Spot::new(self.at);
+        // The original server knows how fast a player jumps, but not how they fall.
+        const JUMP: f32 = 0.42;
+        let rises = |since| JUMP * (1.0 - 0.02 * ticks.wrapping_sub(since).min(50) as f32);
+        let mut speed = [0.0, self.stance.jumped.map_or(0.0, rises), 0.0];
+        let away = away_from(from, &to).unwrap_or(Turn::degrees(self.yaw).way());
+        knock(&mut speed, self.body.on_ground, self.shaken(KNOCK), away);
+        let came_from = Turn::along(-away[0], -away[1]);
+        let tilt = came_from.in_degrees() + 90.0 - self.yaw;
+        Impact { speed, tilt }
+    }
+
+    /// How far a blow of some strength throws the player with this armour.
+    fn shaken(&self, strength: f32) -> f32 {
+        strength * (1.0 - f32::from(self.inventory.armour().steadiness) / 10.0)
+    }
+}
+
+/// The direction from one place to another. `None` if they are the same.
+pub(crate) fn away_from(from: &Spot, to: &Spot) -> Option<[f32; 2]> {
+    let [x, _, z] = from.to(to);
+    let away = root(x * x + z * z);
+    (away > 0.003).then_some([x / away, z / away])
+}
+
+/// How much of a blow gets through armour.
+fn soften(amount: f32, armour: f32, toughness: f32) -> f32 {
+    let held = armour - amount / (2.0 + toughness / 4.0);
+    // Not `clamp`: if it could panic, the program would need 20 KB more to print these numbers.
+    let held = held.max(armour * 0.2).min(20.0);
+    amount * (1.0 - held / 25.0)
+}
+
+impl<F: Flash> Game<'_, F> {
+    /// Lets everyone hear it when a player puts on armour.
+    pub(crate) fn hear_armour(&mut self, slot: usize) {
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let worn = [0, 1, 2, 3].map(|i| player.inventory.get(ARMOUR.start + i).item);
+        let old = player.stance.worn.replace(worn).unwrap_or(worn);
+        let at = player.at;
+        for (item, old) in worn.into_iter().zip(old) {
+            if item != 0 && item != old {
+                let sound = Item::of(item).sound;
+                self.play(sound.into(), PLAYERS, at, 1.0, 1.0);
+            }
+        }
+    }
+
+    /// Hurts a player, unless something protects them. Returns whether they felt it.
+    #[inline(never)]
+    pub(crate) fn hurt(
+        &mut self,
+        slot: usize,
+        cause: Cause,
+        mut amount: f32,
+        by: Option<&Foe>,
+    ) -> bool {
+        let ticks = self.ticks;
+        let Some(player) = &self.players[slot] else {
+            return false;
+        };
+        if player.death.is_some() || player.mode == Mode::Creative || player.is_loading(ticks) {
+            return false;
+        }
+        let has_helmet = !player.inventory.get(HELMET).is_empty();
+        let is_blocked = by.is_some_and(|foe| self.block(slot, amount, foe));
+        if is_blocked {
+            amount = 0.0;
+        }
+        if cause == Cause::Anvil && has_helmet {
+            self.wear(slot, HELMET, wear_of(amount));
+            amount *= 0.75;
+        }
+        let Some(player) = &mut self.players[slot] else {
+            return false;
+        };
+        let body = &mut player.body;
+        let is_fresh = body.guard <= GUARD / 2;
+        let mut more = amount;
+        if is_fresh {
+            body.guard = GUARD;
+        } else {
+            more -= body.last_harm;
+            if more <= 0.0 {
+                return false;
+            }
+        }
+        body.last_harm = amount;
+        if let Some(foe) = by {
+            player.stance.foe = Some((foe.name, ticks));
+        }
+        if is_fresh && is_blocked {
+            let (at, pitch) = (player.at, self.shield_pitch());
+            self.play(SOUND_SHIELD_BLOCK, PLAYERS, at, 1.0, pitch);
+        } else if is_fresh {
+            player.stance.impact = by.map(|foe| player.thrown_from(&foe.at, ticks));
+            let id = player.id;
+            self.tell_harm(id, cause.number(), by);
+        }
+        if !cause.ignores_armour() {
+            more = self.absorb(slot, more, cause);
+        }
+        if let Some(player) = &mut self.players[slot]
+            && more > 0.0
+        {
+            if !cause.ignores_armour() {
+                player.body.exhaust(0.1);
+            }
+            player.body.health = (player.body.health - more).max(0.0);
+            if player.body.is_dead() {
+                self.die(slot, cause);
+            }
+        }
+        !is_blocked
+    }
+
+    /// Shows everyone that someone was hurt.
+    pub(crate) fn tell_harm(&mut self, id: i32, kind: i32, by: Option<&Foe>) {
+        self.news.publish(None, |p| {
+            p.varint(clientbound::DAMAGE_EVENT);
+            p.varint(id);
+            p.varint(kind);
+            let by = by.map_or(0, |foe| foe.id + 1);
+            p.varint(by); // who wanted it, and who did it
+            p.varint(by);
+            p.bool(false); // from nowhere
+        });
+    }
+
+    fn shield_pitch(&mut self) -> f32 {
+        0.8 + self.random.below(400) as f32 / 1000.0
+    }
+
+    /// Catches a blow with a shield, if the player holds one against it.
+    fn block(&mut self, slot: usize, amount: f32, foe: &Foe) -> bool {
+        const HARMLESS: f32 = 3.0;
+        let ticks = self.ticks;
+        let Some(player) = &mut self.players[slot] else {
+            return false;
+        };
+        let Some(hand) = player.shield_against(&foe.at, ticks) else {
+            return false;
+        };
+        let at = player.at;
+        if foe.disarms {
+            player.using = None;
+            player.stance.disarmed = Some(ticks);
+            player.stance.is_disarmed = true;
+            let pitch = self.shield_pitch();
+            self.play(SOUND_SHIELD_BREAK, PLAYERS, at, 0.8, pitch);
+        }
+        if amount >= HARMLESS {
+            self.wear(slot, hand, (1.0 + amount) as u8);
+        }
+        true
+    }
+
+    /// Lets a player's armour soften a blow, which wears it out. Returns what is left.
+    fn absorb(&mut self, slot: usize, amount: f32, cause: Cause) -> f32 {
+        let Some(player) = &self.players[slot] else {
+            return amount;
+        };
+        let armour = player.inventory.armour();
+        if amount <= 0.0 || armour.points == 0 {
+            return amount;
+        }
+        for place in ARMOUR {
+            let Some(player) = &self.players[slot] else {
+                continue;
+            };
+            let item = Item::of(player.inventory.get(place).item);
+            if item.armour > 0 && !(cause.is_fire() && item.has(FIREPROOF)) {
+                self.wear(slot, place, wear_of(amount));
+            }
+        }
+        soften(amount, armour.points.into(), armour.toughness.into())
+    }
+
+    #[inline(never)]
+    fn die(&mut self, slot: usize, cause: Cause) {
+        const MEMORY: u32 = 100;
+        self.stop_digging(slot);
+        let _ = self.close(slot); // the next one who opens it reports what goes wrong
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let foe = player.stance.foe;
+        let foe = foe.filter(|(_, since)| self.ticks.wrapping_sub(*since) < MEMORY);
+        let death = Death {
+            cause,
+            by: foe.map(|(name, _)| name),
+            since: self.ticks,
+        };
+        player.death = Some(death);
+        player.using = None;
+        let (id, name, at) = (player.id, player.name, player.at);
+        let mut inventory = core::mem::take(&mut player.inventory);
+        inventory.empty(&mut |stack| {
+            const DELAY: u8 = 40;
+            let mut side = || (self.random.below(200) as f32 - 100.0) / 500.0;
+            let speed = [side(), 0.2, side()];
+            let id = self.new_id();
+            let at = [at[0], at[1] + 0.5, at[2]];
+            self.pile.add(Loose::new(id, stack, at, speed, DELAY));
+        });
+        self.news.publish(Some(slot), |p| {
+            const DEATH: u8 = 3;
+            p.varint(clientbound::ENTITY_EVENT);
+            p.i32(id);
+            p.u8(DEATH);
+        });
+        self.news.publish(None, |p| {
+            p.varint(clientbound::SYSTEM_CHAT);
+            death.tell(&name, p);
+            p.bool(false); // in the chat
+        });
+    }
+
+    /// Kills a player on their own wish.
+    pub fn give_up(&mut self, slot: usize) {
+        if let Some(player) = &mut self.players[slot]
+            && player.death.is_none()
+        {
+            player.body.health = 0.0;
+            self.die(slot, Cause::Own);
+        }
+    }
+
+    /// Brings a dead player back at the spawn point. Returns whether the player was dead.
+    pub fn respawn(&mut self, slot: usize) -> bool {
+        if !(self.players[slot].as_ref()).is_some_and(|player| player.death.is_some()) {
+            return false;
+        }
+        let (x, y, z) = self.free_spawn();
+        if let Some(player) = &mut self.players[slot] {
+            player.at = [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5];
+            player.body = Body::new(y.into());
+            player.death = None;
+            player.gone = false;
+            player.life = player.life.wrapping_add(1);
+            player.stance = Stance::default();
+            player.loading = Some(self.ticks);
+        }
+        true
+    }
+
+    /// Where someone is and how much space they take, unless they are dead.
+    fn place_of(&self, target: Target) -> Option<(Spot, Size)> {
+        match target {
+            Target::Player(slot) => {
+                let player = self.players[slot].as_ref()?;
+                let size = Size {
+                    half: 0.3,
+                    height: if player.sneaking { 1.5 } else { 1.8 },
+                };
+                (player.death.is_none()).then(|| (Spot::new(player.at), size))
+            }
+            Target::Mob(i) => {
+                let mob = self.mobs.list()[i].as_ref()?;
+                (mob.dying == 0).then(|| (mob.motion.spot, mob.size()))
+            }
+        }
+    }
+
+    fn health_of(&self, target: Target) -> f32 {
+        let health = match target {
+            Target::Player(slot) => self.players[slot].as_ref().map(|p| p.body.health),
+            Target::Mob(i) => self.mobs.list()[i].as_ref().map(|mob| mob.health),
+        };
+        health.unwrap_or(0.0).max(0.0)
+    }
+
+    /// Finds someone by the number of the entity, if a player is close enough.
+    pub(crate) fn within_reach(&self, slot: usize, id: i32) -> Option<Target> {
+        const REACH: f32 = 6.0;
+        const EYES: f32 = 1.62;
+        let player = self.players[slot].as_ref()?;
+        let is_it = |other: &Option<Player>| other.as_ref().is_some_and(|other| other.id == id);
+        let target = match self.players.iter().position(is_it) {
+            Some(other) if other == slot => return None,
+            Some(other) => Target::Player(other),
+            None => Target::Mob(self.mobs.index(u16::try_from(id).ok()?)?),
+        };
+        let mut eyes = Spot::new(player.at);
+        eyes.rise(EYES);
+        let (mut middle, size) = self.place_of(target)?;
+        middle.rise(size.height / 2.0);
+        let is_near = eyes.square_to(&middle) < REACH * REACH;
+        (is_near && player.death.is_none()).then_some(target)
+    }
+
+    /// Hurts someone. Returns whether they felt it.
+    fn wound_target(&mut self, target: Target, amount: f32, foe: &Foe) -> Result<bool, Failed> {
+        match target {
+            Target::Player(slot) => Ok(self.hurt(slot, Cause::Player, amount, Some(foe))),
+            Target::Mob(i) => {
+                let act = |game: &mut Self, mob: &mut Mob| {
+                    game.wound(mob, amount, DAMAGE_PLAYER_ATTACK, Some(foe))
+                };
+                self.with_mob(i, act).unwrap_or(Ok(false))
+            }
+        }
+    }
+
+    /// Throws someone back who was just hurt.
+    fn push(&mut self, target: Target, strength: f32, way: [f32; 2]) {
+        match target {
+            Target::Player(slot) => {
+                let Some(player) = &mut self.players[slot] else {
+                    return;
+                };
+                let strength = player.shaken(strength);
+                if let Some(impact) = &mut player.stance.impact {
+                    knock(&mut impact.speed, player.body.on_ground, strength, way);
+                }
+            }
+            Target::Mob(i) => {
+                self.with_mob(i, |_, mob| mob.motion.knock(strength, way));
+            }
+        }
+    }
+
+    /// Lets a player hit someone.
+    pub fn attack(&mut self, slot: usize, id: i32) -> Result<(), Failed> {
+        const STRONG: f32 = 0.9;
+        const RUNNING_KNOCK: f32 = 0.5;
+        let ticks = self.ticks;
+        let target = self.within_reach(slot, id);
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
+        let strength = player.strength(ticks);
+        player.has_swung(ticks);
+        let Some(target) = target.filter(|_| !player.is_loading(ticks)) else {
+            return Ok(());
+        };
+        let weapon = Item::of(player.inventory.held().item);
+        let foe = Foe {
+            id: player.id,
+            name: player.name,
+            at: Spot::new(player.at),
+            disarms: weapon.has(DISARMS),
+        };
+        let is_strong = strength > STRONG;
+        let runs = is_strong && player.sprinting;
+        let feet = self.world.block(foe.at.cell);
+        let falls = player.is_falling() && !is_wet(feet) && !is_climbable(feet);
+        let is_critical = is_strong && !player.sprinting && falls;
+        let stands = is_strong && !player.sprinting && player.body.on_ground;
+        let sweeps = stands && weapon.has(SWEEPS);
+        let mut amount = 1.0 + f32::from(weapon.damage) / 10.0;
+        amount *= 0.2 + 0.8 * strength * strength;
+        if is_critical {
+            amount *= 1.5;
+        }
+        let (at, way) = (player.at, Turn::degrees(player.yaw).way());
+        let survival = player.mode == Mode::Survival;
+        let hand = player.inventory.hand(false);
+        if runs {
+            self.play(SOUND_PLAYER_ATTACK_KNOCKBACK, PLAYERS, at, 1.0, 1.0);
+        }
+        let Some(place) = self.place_of(target) else {
+            return Ok(());
+        };
+        let health = self.health_of(target);
+        if !self.wound_target(target, amount, &foe)? {
+            self.play(SOUND_PLAYER_ATTACK_NODAMAGE, PLAYERS, at, 1.0, 1.0);
+            return Ok(());
+        }
+        if runs {
+            self.push(target, RUNNING_KNOCK, way);
+            if let Some(player) = &mut self.players[slot] {
+                player.sprinting = false;
+                player.stance.has_stopped = true;
+            }
+        }
+        let sound = match (is_critical, is_strong) {
+            (true, _) => SOUND_PLAYER_ATTACK_CRIT,
+            _ if sweeps => SOUND_PLAYER_ATTACK_SWEEP,
+            (_, true) => SOUND_PLAYER_ATTACK_STRONG,
+            _ => SOUND_PLAYER_ATTACK_WEAK,
+        };
+        self.play(sound, PLAYERS, at, 1.0, 1.0);
+        if sweeps {
+            self.sweep(slot, target, place, strength, &foe, way)?;
+        }
+        if is_critical {
+            self.news.publish(None, |p| {
+                const CRITICAL: u8 = 4;
+                p.varint(clientbound::ANIMATE);
+                p.varint(id);
+                p.u8(CRITICAL);
+            });
+        }
+        let lost = health - self.health_of(target);
+        if lost > 2.0 {
+            let mut middle = place.0;
+            middle.rise(place.1.height / 2.0);
+            let hearts = (lost / 2.0) as i32;
+            self.show_particles(PARTICLE_DAMAGE, &middle, [0.1, 0.0, 0.1], 0.2, hearts);
+        }
+        if survival {
+            if let Some(player) = &mut self.players[slot] {
+                player.body.exhaust(0.1);
+            }
+            self.wear(slot, hand, weapon.hit_wear);
+        }
+        Ok(())
+    }
+
+    /// Hits everyone beside the target of a sword, but not as hard.
+    #[inline(never)]
+    fn sweep(
+        &mut self,
+        slot: usize,
+        target: Target,
+        (middle, size): (Spot, Size),
+        strength: f32,
+        foe: &Foe,
+        way: [f32; 2],
+    ) -> Result<(), Failed> {
+        const REACH: f32 = 3.0;
+        let mut result = Ok(());
+        for other in Target::all() {
+            if other == target || other == Target::Player(slot) {
+                continue;
+            }
+            let Some((spot, other_size)) = self.place_of(other) else {
+                continue;
+            };
+            let [x, y, z] = middle.to(&spot);
+            let beside = size.half + other_size.half + 1.0;
+            let is_beside = x.abs() < beside
+                && z.abs() < beside
+                && y < size.height + 0.25
+                && -y < other_size.height + 0.25;
+            if !is_beside || foe.at.square_to(&spot) >= REACH * REACH {
+                continue;
+            }
+            match self.wound_target(other, strength, foe) {
+                Ok(true) => self.push(other, KNOCK, way),
+                Ok(false) => {}
+                Err(failed) => result = Err(failed),
+            }
+        }
+        let mut arc = foe.at;
+        arc.rise(0.9);
+        arc.shift(way);
+        self.show_particles(PARTICLE_SWEEP, &arc, [way[0], 0.0, way[1]], 0.0, 0);
+        result
+    }
+
+    fn show_particles(&mut self, kind: i32, at: &Spot, spread: [f32; 3], speed: f32, count: i32) {
+        self.news.publish(None, |p| {
+            p.varint(clientbound::LEVEL_PARTICLES);
+            p.varint(kind);
+            p.bool(false); // not if the client shows only a few
+            p.bool(false);
+            at.exact().iter().for_each(|&c| p.f64(c));
+            spread.iter().for_each(|&c| p.f32(c));
+            (0..3).for_each(|_| p.f32(speed));
+            p.varint(count);
+            p.varint(0); // spread out as usual
+        });
+    }
+}
+
+/// How much a blow wears out each piece of armour.
+fn wear_of(amount: f32) -> u8 {
+    (amount / 4.0).max(1.0) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The numbers are from the formula in the Minecraft Wiki, for full sets of armour.
+    #[test]
+    fn armour_softens_blows() {
+        let cases = [
+            (7.0, 0.0, 0.0, 7.0),    // none
+            (7.0, 15.0, 0.0, 3.78),  // iron
+            (7.0, 20.0, 8.0, 1.89),  // diamond
+            (10.0, 20.0, 12.0, 2.8), // netherite
+            (40.0, 7.0, 0.0, 37.76), // leather, which always holds a fifth
+        ];
+        for (amount, armour, toughness, expected) in cases {
+            let left = soften(amount, armour, toughness);
+            assert!((left - expected).abs() < 0.001, "{amount}: {left}");
+        }
+    }
+}

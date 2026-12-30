@@ -326,12 +326,12 @@ impl TestClient {
         });
     }
 
-    /// Joins, and confirms where the player stands.
+    /// Joins, and confirms where the player stands and that the world is there.
     pub fn join(&mut self) -> (Vec<Packet>, Vec<Packet>) {
+        use packet::play::serverbound::*;
         let packets = self.join_unchecked();
-        self.write(packet::play::serverbound::ACCEPT_TELEPORTATION, |p| {
-            p.varint(1)
-        });
+        self.write(ACCEPT_TELEPORTATION, |p| p.varint(1));
+        self.write(PLAYER_LOADED, |_| {});
         packets
     }
 

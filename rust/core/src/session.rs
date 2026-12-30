@@ -13,6 +13,7 @@ use crate::{
     body::MAX_AIR,
     bytes::{Put, Reader, Text, Writer},
     edits::{Failed, Flash},
+    fighting::DISARMED,
     game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, unpack},
     generated::{
         CONFIGURATION,
@@ -20,12 +21,13 @@ use crate::{
             COMPRESSION_THRESHOLD, PROTOCOL, VERSION,
             block::{GLOWSTONE, STONE},
             item::{BUCKET, LAVA_BUCKET, WATER_BUCKET},
-            packet, registry,
+            packet,
+            registry::{self, ATTRIBUTE_ARMOR, ATTRIBUTE_ATTACK_SPEED},
         },
     },
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
-    others::{Items, KnownFalling, KnownMobs, Others, list_player},
+    others::{Items, KnownFalling, KnownMobs, Others, USES, list_player, write_speed},
     varint,
     world::World,
 };
@@ -303,6 +305,11 @@ struct Shown {
     health: Option<(f32, u8, bool)>,
     air: i16,
     burning: bool,
+    /// See [`Player::use_flags`].
+    uses: u8,
+    armour: u8,
+    /// How many hits per 10 seconds are possible.
+    pace: u8,
 }
 
 impl Client {
@@ -614,6 +621,9 @@ impl Shown {
             health: None,
             air: MAX_AIR,
             burning: false,
+            uses: 0,
+            armour: 0,
+            pace: PACE,
         }
     }
 }
@@ -695,6 +705,7 @@ impl Play {
                     self.failed = Some(failed);
                 }
             }
+            PLAYER_LOADED => player.loading = None,
             PLAYER_ABILITIES => player.flying = creative && packet.u8()? & 2 != 0,
             PLAYER_COMMAND => {
                 packet.varint()?; // the player
@@ -997,14 +1008,49 @@ impl Play {
                 p.f32(player.mode.number() as f32);
             });
         }
-        if let (Some((cause, _)), false) = (player.death, shown.dead) {
+        if let (Some(death), false) = (&player.death, shown.dead) {
             shown.dead = true;
             out.packet(true, |p| {
                 p.varint(PLAYER_COMBAT_KILL);
                 p.varint(player.id);
-                p.text(&[player.name.as_str(), cause.story()]);
+                death.tell(&player.name, p);
             });
         }
+        if let Some(impact) = player.stance.impact.take() {
+            out.packet(true, |p| {
+                p.varint(HURT_ANIMATION);
+                p.varint(player.id);
+                p.f32(impact.tilt);
+            });
+            out.packet(true, |p| {
+                p.varint(SET_ENTITY_MOTION);
+                p.varint(player.id);
+                write_speed(impact.speed, p);
+            });
+        }
+        if core::mem::take(&mut player.stance.is_disarmed) {
+            out.packet(true, |p| {
+                p.varint(COOLDOWN);
+                p.string("minecraft:shield");
+                p.varint(DISARMED.into());
+            });
+        }
+        let armour = player.inventory.armour().points;
+        let pace = Item::of(player.inventory.held().item).pace;
+        if (shown.armour, shown.pace) != (armour, pace) {
+            (shown.armour, shown.pace) = (armour, pace);
+            out.packet(true, |p| write_attributes(player.id, armour, pace, p));
+        }
+        let uses = player.use_flags();
+        if shown.uses != uses {
+            shown.uses = uses;
+            out.packet(true, |p| {
+                p.varint(SET_ENTITY_DATA);
+                p.varint(player.id);
+                p.put(&[USES, 0, uses, 0xFF]);
+            });
+        }
+        let has_stopped = core::mem::take(&mut player.stance.has_stopped);
         let body = &player.body;
         let health = Some((body.health, body.food, body.saturation > 0.0));
         if shown.health != health {
@@ -1017,7 +1063,7 @@ impl Play {
             });
         }
         let burning = body.fire > 0;
-        if (shown.air, shown.burning) != (body.air, burning) {
+        if has_stopped || (shown.air, shown.burning) != (body.air, burning) {
             (shown.air, shown.burning) = (body.air, burning);
             out.packet(true, |p| {
                 p.varint(SET_ENTITY_DATA);
@@ -1051,7 +1097,7 @@ impl Play {
                 p.varint(OPEN_SCREEN);
                 p.varint(number);
                 p.varint(menu);
-                p.translated(title);
+                p.translated(&[title], &[]);
             });
         } else if player.opened.is_none() && self.window.number != 0 {
             out.packet(true, |p| {
@@ -1103,6 +1149,27 @@ impl Play {
             });
         }
     }
+}
+
+/// How many hits per 10 seconds are possible with the bare hand.
+const PACE: u8 = 40;
+
+/// Tells a client what it can't work out from the player's items on its own: how full the bar for
+/// armour is, and how fast the player can hit.
+fn write_attributes(id: i32, armour: u8, pace: u8, p: &mut Writer) {
+    p.varint(packet::play::clientbound::UPDATE_ATTRIBUTES);
+    p.varint(id);
+    p.varint(2);
+    p.varint(ATTRIBUTE_ARMOR);
+    p.f64(armour.into());
+    p.varint(0); // nothing that changes it
+    p.varint(ATTRIBUTE_ATTACK_SPEED);
+    // The client adds this to what it says about each weapon, so it has to be the usual number.
+    p.f64(f64::from(PACE) / 10.0);
+    p.varint(1);
+    p.string("minecraft:base_attack_speed");
+    p.f64((f64::from(pace) - f64::from(PACE)) / 10.0);
+    p.varint(0); // is added
 }
 
 /// The window that the client shows, besides its inventory.

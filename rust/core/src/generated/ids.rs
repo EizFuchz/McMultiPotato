@@ -3276,6 +3276,8 @@ pub mod registry {
     pub const VARIANT_COLD: i32 = 0;
     pub const VARIANT_TEMPERATE: i32 = 1;
     pub const VARIANT_WARM: i32 = 2;
+    pub const ATTRIBUTE_ARMOR: i32 = 1;
+    pub const ATTRIBUTE_ATTACK_SPEED: i32 = 5;
     pub const COMPONENT_DAMAGE: i32 = 3;
     pub const ENTITY_CHICKEN: i32 = 26;
     pub const ENTITY_COW: i32 = 30;
@@ -3290,6 +3292,8 @@ pub mod registry {
     pub const MENU_DOUBLE_CHEST: i32 = 5;
     pub const MENU_FURNACE: i32 = 14;
     pub const MENU_SMOKER: i32 = 22;
+    pub const PARTICLE_DAMAGE: i32 = 14;
+    pub const PARTICLE_SWEEP: i32 = 77;
     pub const SOUND_BARREL_CLOSE: i32 = 140;
     pub const SOUND_BARREL_OPEN: i32 = 141;
     pub const SOUND_CHEST_CLOSE: i32 = 347;
@@ -3312,9 +3316,12 @@ pub mod registry {
     pub const SOUND_PLAYER_ATTACK_KNOCKBACK: i32 = 1307;
     pub const SOUND_PLAYER_ATTACK_NODAMAGE: i32 = 1308;
     pub const SOUND_PLAYER_ATTACK_STRONG: i32 = 1309;
+    pub const SOUND_PLAYER_ATTACK_SWEEP: i32 = 1310;
     pub const SOUND_PLAYER_ATTACK_WEAK: i32 = 1311;
     pub const SOUND_SHEEP_AMBIENT: i32 = 1442;
     pub const SOUND_SHEEP_SHEAR: i32 = 1445;
+    pub const SOUND_SHIELD_BLOCK: i32 = 1459;
+    pub const SOUND_SHIELD_BREAK: i32 = 1460;
 }
 
 /// Numbers of the biomes.

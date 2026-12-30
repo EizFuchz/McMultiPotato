@@ -266,6 +266,14 @@ fn falling_hurts_and_kills() {
     assert_eq!(kind, [Some(1), Some(DAMAGE_FALL)]);
     assert_eq!(damage.0, [0, 0, 0]);
 
+    // For a moment, only something worse can hurt the player.
+    fall(&mut site, 5.5);
+    assert_eq!(site.health().0, 16.0);
+    let mut game = site.game.borrow_mut();
+    game.players[0].as_mut().unwrap().body.food = 17; // no healing
+    drop(game);
+    site.client.wait(10);
+
     // Water, slime and ladders are soft.
     let feet = site.beside(0, 1, 0);
     for soft in [block::WATER, block::LADDER] {
@@ -291,7 +299,9 @@ fn falling_hurts_and_kills() {
     assert_eq!(site.health().0, 0.0);
     let mut kill = find(&packets, clientbound::PLAYER_COMBAT_KILL).unwrap();
     assert_eq!(kill.varint(), Some(1));
-    assert!(kill.0.ends_with(b"Tester_1 fell too far"));
+    let story = String::from_utf8_lossy(kill.0);
+    assert!(story.contains("death.attack.fall\t\0\u{4}with"));
+    assert!(story.contains("Tester_1"));
     other.now = site.client.now;
     let packets = other.read();
     assert!(find(&packets, clientbound::SYSTEM_CHAT).is_some());

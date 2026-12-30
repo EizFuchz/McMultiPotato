@@ -10,10 +10,13 @@ use crate::{
         registry::{ENTITY_FALLING_BLOCK, ENTITY_ITEM, ENTITY_PLAYER},
     },
     herds::Species,
-    inventory::Stack,
+    inventory::{HELMET, OTHER_HAND, Stack},
     loose::{Loose, MAX_LOOSE, Pile},
     mobs::{MAX_MOBS, Mob, Mobs},
 };
+
+/// The number of the detail of an entity that says whether it uses an item.
+pub const USES: u8 = 8;
 
 /// Positions in the protocol's steps for small moves: 1/4096 of a block.
 const STEPS: f64 = 4096.0;
@@ -40,7 +43,10 @@ struct Seen {
     sneaking: bool,
     dead: bool,
     life: u8,
-    held: Stack,
+    /// See [`Player::use_flags`].
+    uses: u8,
+    /// The items in the hands, then the armour from the boots up.
+    gear: [u16; 6],
 }
 
 impl Seen {
@@ -54,7 +60,16 @@ impl Seen {
             sneaking: player.sneaking,
             dead: player.death.is_some(),
             life: player.life,
-            held: player.inventory.held(),
+            uses: player.use_flags(),
+            gear: [
+                player.inventory.hand(false),
+                OTHER_HAND,
+                HELMET + 3,
+                HELMET + 2,
+                HELMET + 1,
+                HELMET,
+            ]
+            .map(|place| player.inventory.get(place).item),
         }
     }
 }
@@ -141,7 +156,7 @@ impl Known {
             }
             _ => {}
         }
-        let looks = |seen: &Seen| (seen.flags, seen.sneaking, seen.dead);
+        let looks = |seen: &Seen| (seen.flags, seen.sneaking, seen.dead, seen.uses);
         if old.is_none_or(|old| looks(&old) != looks(&now)) {
             const POSE: u8 = 20;
             const STANDING: i32 = 0;
@@ -154,19 +169,27 @@ impl Known {
                 p.put(&[0, 0, now.flags]);
                 p.put(&[6, POSE]);
                 p.varint(if now.sneaking { SNEAKING } else { STANDING });
+                p.put(&[USES, 0, now.uses]);
                 p.put(&[HEALTH, 3]);
                 p.f32(if now.dead { 0.0 } else { MAX_HEALTH });
                 p.put(&[16, 0, ALL_SKIN_LAYERS]);
                 p.u8(0xFF); // the end
             });
         }
-        if old.map_or(Stack::default(), |old| old.held) != now.held {
-            const MAIN_HAND: u8 = 0;
+        let old = old.map_or([0; 6], |old| old.gear);
+        let mut changed = (0..old.len()).filter(|&i| old[i] != now.gear[i]);
+        if let Some(mut place) = changed.next() {
+            const MORE: u8 = 0x80;
             out.packet(true, |p| {
                 p.varint(SET_EQUIPMENT);
                 p.varint(id);
-                p.u8(MAIN_HAND);
-                now.held.write(p);
+                loop {
+                    let next = changed.next();
+                    p.u8(place as u8 | if next.is_some() { MORE } else { 0 });
+                    Stack::new(now.gear[place].into(), 1).write(p);
+                    let Some(next) = next else { break };
+                    place = next;
+                }
             });
         }
     }
@@ -471,7 +494,7 @@ fn add_entity(
 }
 
 /// Writes a speed of less than one block per tick, with 15 bits in each direction.
-fn write_speed(speed: [f32; 3], p: &mut Writer) {
+pub fn write_speed(speed: [f32; 3], p: &mut Writer) {
     const MOST: f32 = 32766.0;
     if speed.iter().all(|c| c.abs() < 0.0001) {
         return p.u8(0);

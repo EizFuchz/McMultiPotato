@@ -13,12 +13,38 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
 - **Milestone 6: the first parts of survival mode are released as v0.5.0** (2026-12-30): mining, crafting, chests, furnaces, farming, and flowing water and lava. All of it works with a real 26.3 client on the board, see below.
-- **Animals** (2026-12-30) are built and work with simulated players on the board. They still have to be tried with a real client, see below.
-- **Next:** fighting, then monsters. Milestone 7 is deferred and may never be built.
+- **Animals: done** (2026-12-30). A real 26.3 client dealt with them on the board, see below.
+- **Fighting** (2026-12-31) is built and works with simulated players on the board. It still has to be tried with real clients, see below.
+- **Next:** monsters. Milestone 7 is deferred and may never be built.
+
+### Fighting
+
+Tested with simulated players on the PC and on the board. The original game's code understands everything that the server sends during a fight. Not tried with real clients yet.
+
+- **Players can hurt each other** in survival mode. Damage, the time since the last blow, critical hits, and how far a blow throws someone are as in the original game. Swords also hit those beside the target.
+- **Armour protects** as well as it should, wears out, and breaks. Netherite makes players harder to move, and fire doesn't harm it. The client shows how full the bar is, and others see and hear what someone puts on.
+- **Shields** block everything that comes from the front, a quarter of a second after they are raised. Axes knock them down for five seconds.
+- **After being hurt**, only something worse can hurt a player again for half a second. That now holds for falls, fire and everything else too.
+- **Deaths** are told in the client's own words and language, with the name of whoever had to do with it. Nobody can be hurt while their client still loads the world.
+- **Falling anvils** hurt animals too.
+- **The bar for the next blow** is right now. Clients don't work out how fast a weapon is, or how much armour there is, so the server has to tell them.
+
+What is missing: spears, the special blow of the mace, bows and everything else that flies, totems, and everything that enchantments do.
+
+| Check | Result |
+|---|---|
+| Four players who fight without a pause, on the board | 99% of ticks at most 34 ms late, the latest 61 to 157 ms while all four join at once |
+| Two who fight and two among 40 animals, right after a restart | 99% at most 41 ms late, the latest 85 ms. The same test with the version before: 37 and 65 ms |
+| A recording of a fight, read by the original game's code | no errors |
+| Deepest calls on the first core | need 15.8 of the 17.7 KB of stack |
+| Size of the firmware | 1,203 of the 1,280 KB it can have, 14 more than before |
+
+- **Players and animals share the same path** (`rust/core/src/fighting.rs`), so monsters can use it too.
+- **One call cost 20 KB of program.** `clamp` with limits that aren't fixed can panic with a message about them, which needs all the code for printing fractions. `max` and `min` do the same without it.
 
 ### Animals
 
-Tested with simulated players on the PC and on the board. The original game's code understands everything that the server sends about animals. Not tried with a real client yet.
+Works with a real 26.3 client on the board. Also tested with simulated players on the PC and on the board. The original game's code understands everything that the server sends about animals.
 
 - **Cows, pigs, sheep and chickens** live in herds of up to four on grass. They wander around, look at players, swim, jump up one block, and stay behind fences.
 - **They can be hit.** Weapons, the time since the last blow, critical hits and running count as in the original game. The animals are thrown back, flee, and drop meat, leather, wool or feathers, cooked if they burn.
@@ -152,10 +178,10 @@ Every player has a game mode of their own. New players and existing worlds start
 - **Health and hunger**: falling, drowning, lava, fire, cactuses, magma and suffocating hurt. Food fills up, and with enough of it players heal. Whoever dies loses everything there and starts again at the spawn point.
 - **Sand, gravel, concrete powder and anvils fall** when nothing is below them. Whoever gets buried suffocates. Anvils hurt, and get damaged themselves the further they fall. What lands on a slab or torch becomes an item, and concrete powder gets hard in water.
 - **Hoes, shovels and axes change blocks**: they make farmland and paths, strip logs and scrape copper.
-- **Placing uses things up.** Buckets can be filled and emptied, and right-clicking puts armour on. Armour does not protect from anything yet.
+- **Placing uses things up.** Buckets can be filled and emptied, and right-clicking puts armour on. Armour protects since the step about fighting.
 - **`/kill`** helps whoever is stuck.
 
-What is missing: monsters, armour that protects, experience, and enchantments. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
+What is missing: monsters, experience, and enchantments. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
 
 | Check | Result |
 |---|---|

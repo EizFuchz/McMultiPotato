@@ -10,6 +10,7 @@ use crate::{
     containers::{Containers, Kind, MAX_FURNACES, Opened, ender_chest},
     edits::{Chunk, Edits, Failed, Flash},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
+    fighting::{Death, Stance},
     flowing::{Area, Flow},
     generated::ids::{
         block::{
@@ -21,8 +22,8 @@ use crate::{
     },
     growing::{Growth, is_near},
     herds::Species,
-    inventory::{self, Inventory, OTHER_HAND, Stack, Thrown},
-    items::{Item, Way},
+    inventory::{self, ARMOUR, Inventory, OTHER_HAND, Stack, Thrown},
+    items::{Item, Way, special::BLOCKS},
     loose::{Loose, Pile},
     mining::{self, Random},
     mobs::Mobs,
@@ -66,12 +67,12 @@ struct Digging {
     finished: bool,
 }
 
-/// A player who eats.
-struct Eating {
-    hand: usize,
-    item: u16,
-    /// The tick in which it is done.
-    until: u32,
+/// An item that a player uses for a while: food, or a shield.
+pub(crate) struct Using {
+    pub hand: usize,
+    pub item: u16,
+    /// The tick in which it began.
+    pub since: u32,
 }
 
 pub struct Player {
@@ -90,8 +91,7 @@ pub struct Player {
     pub mode: Mode,
     pub body: Body,
     pub inventory: Inventory,
-    /// What a dead player died of, and when.
-    pub death: Option<(Cause, u32)>,
+    pub death: Option<Death>,
     /// Something to say to this player only.
     pub hint: Option<&'static str>,
     /// Whether the client has to be told that it finished eating.
@@ -104,9 +104,12 @@ pub struct Player {
     pub opened: Option<Opened>,
     pub has_new_window: bool,
     digging: Option<Digging>,
-    eating: Option<Eating>,
+    pub(crate) using: Option<Using>,
     /// The item in the main hand, and the tick since when it can be used for a blow.
     weapon: (u16, u32),
+    pub stance: Stance,
+    /// Since when the client has been loading the world, if it isn't done.
+    pub loading: Option<u32>,
 }
 
 impl Player {
@@ -137,6 +140,12 @@ impl Player {
     pub fn flags(&self) -> u8 {
         let burns = self.body.fire > 0;
         u8::from(burns) | u8::from(self.sneaking) << 1 | u8::from(self.sprinting) << 3
+    }
+
+    /// Whether the player uses an item for a while, and with which hand, one bit each.
+    pub fn use_flags(&self) -> u8 {
+        let hand = self.using.as_ref().map(|using| using.hand);
+        hand.map_or(0, |hand| 1 | u8::from(hand == OTHER_HAND) << 1)
     }
 
     /// How hard the player can hit at the moment, from 0 to 1. It takes a while after each blow.
@@ -353,8 +362,10 @@ impl<'a, F: Flash> Game<'a, F> {
             opened: None,
             has_new_window: false,
             digging: None,
-            eating: None,
+            using: None,
             weapon: (0, 0),
+            stance: Stance::default(),
+            loading: Some(self.ticks),
         });
         self.say(&[name.as_str(), " joined the game"]);
         Some(slot)
@@ -377,7 +388,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// The spawn point, or the first place above it that has not been built over.
-    fn free_spawn(&mut self) -> (i32, i32, i32) {
+    pub(crate) fn free_spawn(&mut self) -> (i32, i32, i32) {
         let (x, mut y, z) = self.spawn;
         let mut blocked = |y| Block::of(self.world.block(Pos { x, y, z })).has(flags::SOLID);
         while blocked(y) || blocked(y + 1) {
@@ -499,9 +510,9 @@ impl<'a, F: Flash> Game<'a, F> {
             let Some(player) = &mut self.players[slot] else {
                 continue;
             };
-            if let Some((_, since)) = player.death {
+            if let Some(death) = &player.death {
                 const VISIBLE: u32 = 20;
-                player.gone = self.ticks.wrapping_sub(since) >= VISIBLE;
+                player.gone = self.ticks.wrapping_sub(death.since) >= VISIBLE;
                 continue;
             }
             if player.opened.is_some() {
@@ -530,9 +541,11 @@ impl<'a, F: Flash> Game<'a, F> {
                 }
                 left
             });
-            if player.mode == Mode::Survival {
+            let survival = player.mode == Mode::Survival;
+            self.hear_armour(slot);
+            self.go_on_using(slot);
+            if survival {
                 result = result.and(self.dig_on(slot));
-                self.eat(slot);
                 self.live(slot);
             }
         }
@@ -768,11 +781,12 @@ impl<'a, F: Flash> Game<'a, F> {
             let step = block.fall(&mut self.world);
             let falls = matches!(step, Step::Falls);
             self.falling.put(place, falls.then_some(block));
-            if matches!(step, Step::Lands | Step::Breaks)
-                && falling::is_anvil(block.state)
-                && !self.strike(&mut block)
-            {
-                continue;
+            if matches!(step, Step::Lands | Step::Breaks) && falling::is_anvil(block.state) {
+                match self.strike(&mut block) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(failed) => result = Err(failed),
+                }
             }
             match step {
                 Step::Lands => result = result.and(self.land(&block)),
@@ -820,18 +834,20 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Lets an anvil hit the ground and whoever is there. Returns whether something is left of it.
-    fn strike(&mut self, anvil: &mut Falling) -> bool {
+    fn strike(&mut self, anvil: &mut Falling) -> Result<bool, Failed> {
         const LANDS: i32 = 1031;
         const BREAKS: i32 = 1029;
         let at = anvil.at;
         let height = (anvil.from - at.y - 1).max(0); // the first block does no harm
         let mut event = LANDS;
         if height > 0 {
+            let harm = (2 * height).min(40) as f32;
             for slot in 0..MAX_PLAYERS {
                 if self.players[slot].as_ref().is_some_and(|p| p.is_in(at)) {
-                    self.hurt(slot, Cause::Anvil, (2 * height).min(40) as f32);
+                    self.hurt(slot, Cause::Anvil, harm, None);
                 }
             }
+            self.hurt_mobs_in(at, harm, Cause::Anvil)?;
             let percent = 5 + 5 * height as u32;
             if self.random.below(100) < percent {
                 match falling::worn(anvil.state) {
@@ -847,7 +863,7 @@ impl<'a, F: Flash> Game<'a, F> {
             p.i32(0);
             p.bool(false); // only for those who are near
         });
-        event != BREAKS
+        Ok(event != BREAKS)
     }
 
     fn has_nothing_below(&mut self, at: Pos) -> bool {
@@ -874,87 +890,15 @@ impl<'a, F: Flash> Game<'a, F> {
         let Some(player) = &mut self.players[slot] else {
             return;
         };
+        player.body.guard = player.body.guard.saturating_sub(1);
         let hunger = player.body.digest();
         // Not everyone at the same time.
         let ticks = self.ticks.wrapping_add(3 * slot as u32);
         let posture = player.posture();
         let around = (player.body).check(ticks, &player.at, posture, &mut self.world);
         for (cause, amount) in [hunger, around].into_iter().flatten() {
-            self.hurt(slot, cause, amount);
+            self.hurt(slot, cause, amount, None);
         }
-    }
-
-    fn hurt(&mut self, slot: usize, cause: Cause, amount: f32) {
-        let Some(player) = &mut self.players[slot] else {
-            return;
-        };
-        if player.death.is_some() || player.mode == Mode::Creative {
-            return;
-        }
-        player.body.health = (player.body.health - amount).max(0.0);
-        let id = player.id;
-        self.news.publish(None, |p| {
-            p.varint(clientbound::DAMAGE_EVENT);
-            p.varint(id);
-            p.varint(cause.number());
-            p.put(&[0, 0, 0]); // nobody did it, from nowhere
-        });
-        if player.body.is_dead() {
-            self.die(slot, cause);
-        }
-    }
-
-    fn die(&mut self, slot: usize, cause: Cause) {
-        self.stop_digging(slot);
-        let _ = self.close(slot); // the next one who opens it reports what goes wrong
-        let Some(player) = &mut self.players[slot] else {
-            return;
-        };
-        player.death = Some((cause, self.ticks));
-        player.eating = None;
-        let (id, name, at) = (player.id, player.name, player.at);
-        let mut inventory = core::mem::take(&mut player.inventory);
-        inventory.empty(&mut |stack| {
-            const DELAY: u8 = 40;
-            let mut side = || (self.random.below(200) as f32 - 100.0) / 500.0;
-            let speed = [side(), 0.2, side()];
-            let id = self.new_id();
-            let at = [at[0], at[1] + 0.5, at[2]];
-            self.pile.add(Loose::new(id, stack, at, speed, DELAY));
-        });
-        self.news.publish(Some(slot), |p| {
-            const DEATH: u8 = 3;
-            p.varint(clientbound::ENTITY_EVENT);
-            p.i32(id);
-            p.u8(DEATH);
-        });
-        self.say(&[name.as_str(), cause.story()]);
-    }
-
-    /// Kills a player on their own wish.
-    pub fn give_up(&mut self, slot: usize) {
-        if let Some(player) = &mut self.players[slot]
-            && player.death.is_none()
-        {
-            player.body.health = 0.0;
-            self.die(slot, Cause::Own);
-        }
-    }
-
-    /// Brings a dead player back at the spawn point. Returns whether the player was dead.
-    pub fn respawn(&mut self, slot: usize) -> bool {
-        if !(self.players[slot].as_ref()).is_some_and(|player| player.death.is_some()) {
-            return false;
-        }
-        let (x, y, z) = self.free_spawn();
-        if let Some(player) = &mut self.players[slot] {
-            player.at = [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5];
-            player.body = Body::new(y.into());
-            player.death = None;
-            player.gone = false;
-            player.life = player.life.wrapping_add(1);
-        }
-        true
     }
 
     pub fn set_mode(&mut self, slot: usize, mode: Mode) {
@@ -967,7 +911,7 @@ impl<'a, F: Flash> Game<'a, F> {
         }
         player.mode = mode;
         player.flying = false;
-        player.eating = None;
+        player.using = None;
         player.body.peak = player.at[1];
         player.body.fire = 0;
         player.body.air = MAX_AIR;
@@ -1008,8 +952,13 @@ impl<'a, F: Flash> Game<'a, F> {
             return Ok(());
         }
         let survival = player.mode == Mode::Survival;
-        if survival && body.on_ground && !on_ground && y > from[1] {
-            body.exhaust(if player.sprinting { 0.2 } else { 0.05 }); // a jump
+        if on_ground {
+            player.stance.jumped = None;
+        } else if body.on_ground && y > from[1] {
+            player.stance.jumped = Some(self.ticks);
+            if survival {
+                body.exhaust(if player.sprinting { 0.2 } else { 0.05 });
+            }
         }
         if survival && player.sprinting && on_ground {
             let way = [0, 2].map(|i| ((player.at[i] - from[i]) * 1000.0) as i32);
@@ -1035,7 +984,7 @@ impl<'a, F: Flash> Game<'a, F> {
             };
             let damage = ((height - SAFE + 1e-6) * softness) as i32;
             if damage > 0 {
-                self.hurt(slot, Cause::Fall, damage as f32);
+                self.hurt(slot, Cause::Fall, damage as f32, None);
             }
         }
         match height > 0.5 {
@@ -1174,18 +1123,24 @@ impl<'a, F: Flash> Game<'a, F> {
         self.apply(&changes)
     }
 
-    /// Wears out the item in a player's hand.
-    pub(crate) fn wear(&mut self, slot: usize, hand: usize, amount: u8) {
+    /// Wears out an item in a player's hand, or a piece of armour.
+    pub(crate) fn wear(&mut self, slot: usize, place: usize, amount: u8) {
         let Some(player) = &mut self.players[slot] else {
             return;
         };
         let id = player.id;
-        if player.inventory.wear(hand, amount) {
+        if player.inventory.wear(place, amount) {
             self.news.publish(None, |p| {
                 const MAIN_HAND_BREAKS: u8 = 47;
+                const OTHER_HAND_BREAKS: u8 = 48;
+                const HELMET_BREAKS: u8 = 49;
                 p.varint(clientbound::ENTITY_EVENT);
                 p.i32(id);
-                p.u8(MAIN_HAND_BREAKS + u8::from(hand == OTHER_HAND));
+                p.u8(match place {
+                    OTHER_HAND => OTHER_HAND_BREAKS,
+                    _ if ARMOUR.contains(&place) => HELMET_BREAKS + (place - ARMOUR.start) as u8,
+                    _ => MAIN_HAND_BREAKS,
+                });
             });
         }
     }
@@ -1331,7 +1286,7 @@ impl<'a, F: Flash> Game<'a, F> {
         Ok(true)
     }
 
-    /// Uses the item in a hand without a block: eats it, puts it on, or fills a bucket.
+    /// Uses the item in a hand without a block: eats it, puts it on, holds it up, or fills a bucket.
     pub fn use_item(&mut self, slot: usize, other_hand: bool) -> Result<(), Failed> {
         let Some(player) = self.players[slot].as_mut().filter(|p| p.death.is_none()) else {
             return Ok(());
@@ -1343,13 +1298,15 @@ impl<'a, F: Flash> Game<'a, F> {
             let (eyes, direction) = (player.eyes(), view::direction(player.yaw, player.pitch));
             return self.fill_bucket(slot, hand, eyes, direction);
         }
+        let since = self.ticks;
+        let using = Using { hand, item, since };
         if let Some(food) = &Item::of(item).food {
             if survival && player.body.wants(food) {
-                player.eating = Some(Eating {
-                    hand,
-                    item,
-                    until: self.ticks.wrapping_add(food.ticks.into()),
-                });
+                player.using = Some(using);
+            }
+        } else if Item::of(item).has(BLOCKS) {
+            if player.can_block(since) {
+                player.using = Some(using);
             }
         } else if hand != OTHER_HAND {
             player.inventory.wear_from(hand);
@@ -1385,34 +1342,33 @@ impl<'a, F: Flash> Game<'a, F> {
         Ok(())
     }
 
-    /// Ends eating before it is done.
+    /// The player let go of the item, or stopped eating before it was done.
     pub fn stop_using(&mut self, slot: usize) {
         if let Some(player) = &mut self.players[slot] {
-            player.eating = None;
+            player.using = None;
         }
     }
 
-    /// Finishes eating if it is time.
+    /// Checks that the item in use is still there, and finishes eating if it is time.
     #[inline(never)]
-    fn eat(&mut self, slot: usize) {
+    fn go_on_using(&mut self, slot: usize) {
         let Some(player) = &mut self.players[slot] else {
             return;
         };
-        let Some(eating) = &player.eating else {
+        let Some(Using { hand, item, since }) = player.using else {
             return;
         };
-        let (hand, item) = (eating.hand, eating.item);
         let still_there = player.inventory.get(hand).item == item
             && (hand == OTHER_HAND || hand == player.inventory.hand(false));
         if !still_there {
-            player.eating = None;
-        } else if self.ticks == eating.until {
-            player.eating = None;
-            if let Some(food) = &Item::of(item).food {
-                player.body.eat(food);
-                player.has_eaten = true;
-                self.with_inventory(slot, |i, thrown| i.use_up(hand, food.leftover, thrown));
-            }
+            player.using = None;
+        } else if let Some(food) = &Item::of(item).food
+            && self.ticks.wrapping_sub(since) >= food.ticks.into()
+        {
+            player.using = None;
+            player.body.eat(food);
+            player.has_eaten = true;
+            self.with_inventory(slot, |i, thrown| i.use_up(hand, food.leftover, thrown));
         }
     }
 

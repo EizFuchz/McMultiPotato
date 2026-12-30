@@ -13,8 +13,7 @@ pub const MAX_HEALTH: f32 = 20.0;
 const MAX_FOOD: u8 = 20;
 /// Enough air for 15 seconds, in ticks.
 pub const MAX_AIR: i16 = 300;
-/// How often the surroundings are checked, in ticks. In the original game, players can't be hurt
-/// more often than this either.
+/// How often the surroundings are checked, in ticks. Nobody can be hurt more often than this either.
 const CHECK: u32 = 10;
 
 /// What can hurt a player.
@@ -32,6 +31,8 @@ pub enum Cause {
     Lava,
     /// The player wanted it.
     Own,
+    /// Another player.
+    Player,
     Void,
     Wall,
 }
@@ -51,6 +52,7 @@ impl Cause {
             Self::Hunger => DAMAGE_STARVE,
             Self::Lava => DAMAGE_LAVA,
             Self::Own | Self::Void => DAMAGE_OUT_OF_WORLD,
+            Self::Player => DAMAGE_PLAYER_ATTACK,
             Self::Wall => DAMAGE_IN_WALL,
         }
     }
@@ -69,23 +71,44 @@ impl Cause {
         })
     }
 
-    /// What happened to a player who died of it.
+    /// The name of the client's text about a player who died of it.
     pub fn story(self) -> &'static str {
         match self {
-            Self::Anvil => " did not see the anvil coming",
-            Self::Burning => " burned to death",
-            Self::Cactus => " was pricked to death",
-            Self::Campfire => " sat too close to the campfire",
-            Self::Drowning => " drowned",
-            Self::Fall => " fell too far",
-            Self::Fire => " went up in flames",
-            Self::HotFloor => " stood on hot ground for too long",
-            Self::Hunger => " starved",
-            Self::Lava => " tried to swim in lava",
-            Self::Own => " gave up",
-            Self::Void => " fell out of the world",
-            Self::Wall => " suffocated in a wall",
+            Self::Anvil => "anvil",
+            Self::Burning => "onFire",
+            Self::Cactus => "cactus",
+            Self::Campfire | Self::Fire => "inFire",
+            Self::Drowning => "drown",
+            Self::Fall => "fall",
+            Self::HotFloor => "hotFloor",
+            Self::Hunger => "starve",
+            Self::Lava => "lava",
+            Self::Own => "genericKill",
+            Self::Player => "player",
+            Self::Void => "outOfWorld",
+            Self::Wall => "inWall",
         }
+    }
+
+    /// Whether armour is no help against it.
+    pub fn ignores_armour(self) -> bool {
+        matches!(
+            self,
+            Self::Burning
+                | Self::Drowning
+                | Self::Fall
+                | Self::Hunger
+                | Self::Own
+                | Self::Void
+                | Self::Wall
+        )
+    }
+
+    pub fn is_fire(self) -> bool {
+        matches!(
+            self,
+            Self::Burning | Self::Campfire | Self::Fire | Self::HotFloor | Self::Lava
+        )
     }
 }
 
@@ -115,6 +138,9 @@ pub struct Body {
     /// Where the current fall began, or the feet if there is none.
     pub peak: f64,
     pub on_ground: bool,
+    /// Ticks until everything can hurt the player again, and what they were hurt by last.
+    pub guard: u8,
+    pub last_harm: f32,
 }
 
 impl Body {
@@ -130,6 +156,8 @@ impl Body {
             fire: 0,
             peak: y,
             on_ground: true,
+            guard: 0,
+            last_harm: 0.0,
         }
     }
 

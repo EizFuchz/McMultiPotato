@@ -73,6 +73,13 @@ impl Spot {
         self.settle();
     }
 
+    /// Moves it to a side.
+    pub fn shift(&mut self, way: [f32; 2]) {
+        self.part[0] += way[0];
+        self.part[2] += way[1];
+        self.settle();
+    }
+
     /// Moves the whole part of the position into the block's coordinates.
     fn settle(&mut self) {
         for (part, cell) in
@@ -286,6 +293,18 @@ pub struct Size {
     pub height: f32,
 }
 
+/// How a blow changes the speed of whoever it hits.
+pub fn knock(speed: &mut [f32; 3], on_ground: bool, strength: f32, away: [f32; 2]) {
+    if strength <= 0.0 {
+        return;
+    }
+    speed[0] = speed[0] / 2.0 + away[0] * strength;
+    speed[2] = speed[2] / 2.0 + away[1] * strength;
+    if on_ground {
+        speed[1] = (speed[1] / 2.0 + strength).min(0.4);
+    }
+}
+
 /// What a creature does with its legs or wings.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Drive {
@@ -429,11 +448,7 @@ impl Motion {
 
     /// Throws a creature back that was hit from a direction.
     pub fn knock(&mut self, strength: f32, away: [f32; 2]) {
-        self.speed[0] = self.speed[0] / 2.0 + away[0] * strength;
-        self.speed[2] = self.speed[2] / 2.0 + away[1] * strength;
-        if self.on_ground {
-            self.speed[1] = (self.speed[1] / 2.0 + strength).min(0.4);
-        }
+        knock(&mut self.speed, self.on_ground, strength, away);
     }
 
     /// The water or lava that it is in.

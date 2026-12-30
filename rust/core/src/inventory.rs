@@ -17,7 +17,9 @@ use crate::{
 /// Slots as the inventory window numbers them. The first ones are for crafting.
 pub const SLOTS: usize = 46;
 pub const RESULT: usize = 0;
-const ARMOUR: usize = 5;
+/// The slots for a helmet, a chestplate, leggings, and boots.
+pub const ARMOUR: core::ops::Range<usize> = HELMET..MAIN;
+pub const HELMET: usize = 5;
 const MAIN: usize = 9;
 const HOTBAR: usize = 36;
 pub const OTHER_HAND: usize = 45;
@@ -264,6 +266,15 @@ impl Default for Inventory {
 /// Receives what players throw away.
 pub type Thrown<'a> = &'a mut dyn FnMut(Stack);
 
+/// What all pieces of armour are worth together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Armour {
+    pub points: u8,
+    pub toughness: u8,
+    /// How much less far a hit throws whoever wears it, in tenths.
+    pub steadiness: u8,
+}
+
 impl Inventory {
     pub fn selected(&self) -> u8 {
         self.selected
@@ -282,6 +293,18 @@ impl Inventory {
     }
 
     /// What is in the main hand.
+    /// How well what the player wears protects them.
+    pub fn armour(&self) -> Armour {
+        let mut all = Armour::default();
+        for place in ARMOUR {
+            let item = Item::of(self.stacks[place].item);
+            all.points += item.armour;
+            all.toughness += item.toughness;
+            all.steadiness += item.steadiness;
+        }
+        all
+    }
+
     pub fn held(&self) -> Stack {
         self.stacks[self.hand(false)]
     }
@@ -312,7 +335,7 @@ impl Inventory {
     /// Puts something into a slot, if it is one that players can use. For changes that the client
     /// knows about already.
     pub fn set(&mut self, slot: i32, stack: Stack) {
-        if let Ok(slot @ ARMOUR..SLOTS) = usize::try_from(slot) {
+        if let Ok(slot @ HELMET..SLOTS) = usize::try_from(slot) {
             self.stacks[slot] = stack;
         }
     }
@@ -376,7 +399,7 @@ impl Inventory {
     pub fn wear_from(&mut self, hand: usize) -> bool {
         let stack = self.stacks[hand];
         let slot = usize::from(Item::of(stack.item).slot);
-        if stack.count != 1 || !(ARMOUR..MAIN).contains(&slot) {
+        if stack.count != 1 || !ARMOUR.contains(&slot) {
             return false;
         }
         self.put(hand, self.stacks[slot]);
@@ -452,7 +475,7 @@ impl Inventory {
     /// Takes everything away.
     pub fn empty(&mut self, thrown: Thrown) {
         self.close(thrown);
-        for place in ARMOUR..SLOTS {
+        for place in HELMET..SLOTS {
             let stack = self.take(place, u8::MAX);
             if !stack.is_empty() {
                 thrown(stack);
@@ -524,7 +547,7 @@ impl Inventory {
     fn accepts(&self, place: usize, stack: Stack) -> bool {
         match place {
             RESULT => false,
-            ARMOUR..MAIN => usize::from(Item::of(stack.item).slot) == place,
+            HELMET..MAIN => usize::from(Item::of(stack.item).slot) == place,
             _ => match self.furnace_slot(place) {
                 Some(OUTPUT) => false,
                 Some(FUEL) => Item::of(stack.item).fuel > 0 || stack.item == BUCKET,
@@ -536,7 +559,7 @@ impl Inventory {
     /// The most of these items that fit into a place.
     fn limit(&self, place: usize, stack: Stack) -> u8 {
         match place {
-            ARMOUR..MAIN => 1,
+            HELMET..MAIN => 1,
             _ if stack.item == BUCKET && self.furnace_slot(place) == Some(FUEL) => 1,
             _ => stack.most(),
         }
@@ -712,7 +735,7 @@ impl Inventory {
             }
         } else {
             let worn = usize::from(Item::of(stack.item).slot);
-            if (ARMOUR..MAIN).contains(&slot) {
+            if ARMOUR.contains(&slot) {
                 self.spread(&mut stack, storage, false);
             } else if worn != 0 && self.stacks[worn].is_empty() {
                 self.spread(&mut stack, worn..worn + 1, false);

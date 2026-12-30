@@ -64,18 +64,29 @@ pub trait Put {
         self.u16(len.0 as u16);
         chars().for_each(|c| java_char(self, c));
     }
-    /// Writes a text component that the client translates. `key` is what its language files use.
-    fn translated(&mut self, key: &str) {
+    /// Writes a text component that the client translates. The parts of `key` make up the name that
+    /// its language files use, and `names` fill the gaps in the text.
+    fn translated(&mut self, key: &[&str], names: &[&str]) {
         const NBT_COMPOUND: u8 = 10;
+        const NBT_LIST: u8 = 9;
         const NBT_STRING: u8 = 8;
         const NBT_END: u8 = 0;
-        self.u8(NBT_COMPOUND);
-        self.u8(NBT_STRING);
-        for text in ["translate", key] {
-            self.u16(text.len() as u16);
-            self.put(text.as_bytes());
+        self.put(&[NBT_COMPOUND, NBT_STRING]);
+        self.nbt_string(&["translate"]);
+        self.nbt_string(key);
+        if !names.is_empty() {
+            self.u8(NBT_LIST);
+            self.nbt_string(&["with"]);
+            self.u8(NBT_STRING);
+            self.i32(names.len() as i32);
+            names.iter().for_each(|name| self.nbt_string(&[name]));
         }
         self.u8(NBT_END);
+    }
+    /// Writes a text in several parts that has no special characters.
+    fn nbt_string(&mut self, parts: &[&str]) {
+        self.u16(parts.iter().map(|part| part.len()).sum::<usize>() as u16);
+        parts.iter().for_each(|part| self.put(part.as_bytes()));
     }
 }
 

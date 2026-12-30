@@ -4,10 +4,11 @@
 //! [`crate::herds`] knows where they live.
 
 use crate::{
-    blocks::{Blocks, Direction, Pos, is_climbable, is_wet},
+    blocks::{Blocks, Direction, Pos},
     body::Cause,
     bytes::Put,
     edits::{Failed, Flash},
+    fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, away_from},
     game::{Game, MAX_PLAYERS, Mode, pack},
     generated::ids::{block, item::*, packet::play::clientbound, registry::*},
     herds::{
@@ -15,7 +16,6 @@ use crate::{
         species_in,
     },
     inventory::Stack,
-    items::Item,
     loose::Loose,
     math::{Turn, root},
     walking::{Drive, Footing, Matter, Motion, Progress, Route, Search, Size, Spot, floor},
@@ -353,7 +353,7 @@ impl Mob {
         self.fire > 0
     }
 
-    fn size(&self) -> Size {
+    pub(crate) fn size(&self) -> Size {
         let size = self.species.traits().size;
         match self.is_young() {
             true => Size {
@@ -587,7 +587,7 @@ impl Mobs {
         (0..self.limit).find(|&i| self.list[i].is_none() && self.away != Some(i))
     }
 
-    fn index(&self, id: u16) -> Option<usize> {
+    pub(crate) fn index(&self, id: u16) -> Option<usize> {
         let is_it = |mob: &Option<Mob>| mob.as_ref().is_some_and(|mob| mob.id == id);
         self.list.iter().position(is_it)
     }
@@ -632,7 +632,6 @@ const DEATH: u8 = 20;
 /// Without any player this close, nothing much happens.
 const LIVELY: f32 = 32.0;
 const NEUTRAL: i32 = 6;
-const PLAYERS: i32 = 7;
 
 /// Events of entities.
 mod event {
@@ -714,7 +713,7 @@ impl<F: Flash> Game<'_, F> {
             && mob.species != Species::Chicken
         {
             if fallen >= SAFE + 1.0 {
-                self.harm(mob, (fallen - SAFE) as i32 as f32, DAMAGE_FALL, None)?;
+                self.harm(mob, (fallen - SAFE) as i32 as f32, DAMAGE_FALL)?;
             }
             if fallen > 0.5 && !mob.is_young() {
                 let mut below = mob.motion.spot;
@@ -1294,11 +1293,11 @@ impl<F: Flash> Game<'_, F> {
         const EVERY: u16 = 10;
         let spot = mob.motion.spot;
         if spot.cell.y < crate::terrain::MIN_Y - 64 {
-            return self.harm(mob, 4.0, DAMAGE_OUT_OF_WORLD, None);
+            return self.harm(mob, 4.0, DAMAGE_OUT_OF_WORLD);
         }
         if mob.motion.in_lava {
             mob.set_fire(300);
-            self.harm(mob, 4.0, DAMAGE_LAVA, None)?;
+            self.harm(mob, 4.0, DAMAGE_LAVA)?;
         }
         let mut worst = None;
         if let Some(at) = mob.motion.harmful_near(&mut self.world, mob.size()) {
@@ -1306,7 +1305,7 @@ impl<F: Flash> Game<'_, F> {
         }
         if let Some((cause, amount, fire)) = worst {
             mob.set_fire(fire);
-            self.harm(mob, amount, cause.number(), None)?;
+            self.harm(mob, amount, cause.number())?;
         }
         if mob.motion.depth > 0.0 && !mob.motion.in_lava && mob.fire > 0 {
             mob.fire = 0;
@@ -1315,7 +1314,7 @@ impl<F: Flash> Game<'_, F> {
         if mob.fire > 0 {
             mob.fire = mob.fire.saturating_sub(EVERY);
             if mob.fire.is_multiple_of(2 * EVERY) {
-                self.harm(mob, 1.0, DAMAGE_ON_FIRE, None)?;
+                self.harm(mob, 1.0, DAMAGE_ON_FIRE)?;
             }
             if mob.fire == 0 {
                 mob.change_looks();
@@ -1324,32 +1323,24 @@ impl<F: Flash> Game<'_, F> {
         let mut eyes = spot;
         eyes.rise(mob.eyes());
         if self.world.footing(eyes.cell).height() >= Footing::FULL {
-            self.harm(mob, 1.0, DAMAGE_IN_WALL, None)?;
+            self.harm(mob, 1.0, DAMAGE_IN_WALL)?;
         }
         Ok(())
     }
 
-    /// Hurts an animal, unless it was hurt as much just before.
-    fn harm(
-        &mut self,
-        mob: &mut Mob,
-        amount: f32,
-        kind: i32,
-        by: Option<i32>,
-    ) -> Result<(), Failed> {
-        self.wound(mob, amount, kind, by).map(|_| ())
+    fn harm(&mut self, mob: &mut Mob, amount: f32, kind: i32) -> Result<(), Failed> {
+        self.wound(mob, amount, kind, None).map(|_| ())
     }
 
-    /// Like [`Self::harm`]. Returns whether it was hurt.
+    /// Hurts an animal, unless it was hurt as much just before. Returns whether it felt it.
     #[inline(never)]
-    fn wound(
+    pub(crate) fn wound(
         &mut self,
         mob: &mut Mob,
         amount: f32,
         kind: i32,
-        by: Option<i32>,
+        by: Option<&Foe>,
     ) -> Result<bool, Failed> {
-        const GUARD: u8 = 20;
         const FRIGHT: u8 = 40;
         if mob.dying > 0 {
             return Ok(false);
@@ -1370,16 +1361,10 @@ impl<F: Flash> Game<'_, F> {
         mob.idle = 0;
         if !is_guarded {
             mob.guard = GUARD;
-            let id = mob.id;
-            self.news.publish(None, |p| {
-                p.varint(clientbound::DAMAGE_EVENT);
-                p.varint(id.into());
-                p.varint(kind);
-                let by = by.map_or(0, |id| id + 1);
-                p.varint(by); // who wanted it, and who did it
-                p.varint(by);
-                p.bool(false); // from nowhere
-            });
+            self.tell_harm(mob.id.into(), kind, by);
+            if let Some(away) = by.and_then(|foe| away_from(&foe.at, &mob.motion.spot)) {
+                mob.motion.knock(KNOCK, away);
+            }
         }
         if mob.health > 0.0 {
             self.adopt(mob)?;
@@ -1393,6 +1378,28 @@ impl<F: Flash> Game<'_, F> {
         let home = core::mem::replace(&mut mob.home, Home::New);
         herds::forget(&mut self.world.edits, home)?;
         Ok(true)
+    }
+
+    /// Hurts all animals that a block falls on.
+    pub(crate) fn hurt_mobs_in(
+        &mut self,
+        at: Pos,
+        amount: f32,
+        cause: Cause,
+    ) -> Result<(), Failed> {
+        let mut result = Ok(());
+        for i in 0..self.mobs.list.len() {
+            let is_below = self.mobs.list[i].as_ref().is_some_and(|mob| {
+                let [x, y, z] = Spot::on(at).to(&mob.motion.spot);
+                let size = mob.size();
+                x.abs().max(z.abs()) < 0.5 + size.half && y < 1.0 && y > -size.height
+            });
+            if is_below {
+                let harm = |game: &mut Self, mob: &mut Mob| game.harm(mob, amount, cause.number());
+                result = result.and(self.with_mob(i, harm).unwrap_or(Ok(())));
+            }
+        }
+        result
     }
 
     /// Lets everything drop that a dead animal leaves.
@@ -1421,110 +1428,27 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// Takes an animal out of the list that a player can reach, to do something with it.
-    fn reach(&mut self, slot: usize, id: i32) -> Option<(usize, Mob)> {
-        const REACH: f32 = 6.0;
-        let player = self.players[slot].as_ref()?;
-        let mut eyes = Spot::new(player.at);
-        eyes.rise(EYES);
-        let i = self.mobs.index(u16::try_from(id).ok()?)?;
-        let mob = self.mobs.list[i].as_ref()?;
-        let mut middle = mob.motion.spot;
-        middle.rise(mob.size().height / 2.0);
-        let is_near = eyes.square_to(&middle) < REACH * REACH;
-        if player.death.is_some() || !is_near || mob.dying > 0 {
-            return None;
-        }
-        Some((i, self.mobs.list[i].take()?))
-    }
-
-    /// Lets a player hit an animal.
-    pub fn attack(&mut self, slot: usize, id: i32) -> Result<(), Failed> {
-        let ticks = self.ticks;
-        let Some(player) = &mut self.players[slot] else {
-            return Ok(());
-        };
-        let strength = player.strength(ticks);
-        player.has_swung(ticks);
-        let Some((i, mut mob)) = self.reach(slot, id) else {
-            return Ok(());
-        };
+    /// Does something with an animal, which is not in the list meanwhile.
+    pub(crate) fn with_mob<T>(
+        &mut self,
+        i: usize,
+        act: impl FnOnce(&mut Self, &mut Mob) -> T,
+    ) -> Option<T> {
+        let mut mob = self.mobs.list[i].take()?;
         self.mobs.away = Some(i);
-        let result = self.hit(slot, strength, &mut mob);
+        let result = act(self, &mut mob);
         self.mobs.away = None;
         self.mobs.list[i] = Some(mob);
-        result
-    }
-
-    fn hit(&mut self, slot: usize, strength: f32, mob: &mut Mob) -> Result<(), Failed> {
-        const STRONG: f32 = 0.9;
-        const KNOCK: f32 = 0.4;
-        const RUNNING_KNOCK: f32 = 0.5;
-        let Some(player) = &mut self.players[slot] else {
-            return Ok(());
-        };
-        let weapon = Item::of(player.inventory.held().item);
-        let is_strong = strength > STRONG;
-        let runs = is_strong && player.sprinting;
-        let feet = self.world.block(Spot::new(player.at).cell);
-        let falls = player.is_falling() && !is_wet(feet) && !is_climbable(feet);
-        let is_critical = is_strong && !player.sprinting && falls;
-        let mut amount = 1.0 + f32::from(weapon.damage) / 10.0;
-        amount *= 0.2 + 0.8 * strength * strength;
-        if is_critical {
-            amount *= 1.5;
-        }
-        let (own_id, at, yaw) = (player.id, player.at, player.yaw);
-        let survival = player.mode == Mode::Survival;
-        let hand = player.inventory.hand(false);
-        let was_hurt = self.wound(mob, amount, DAMAGE_PLAYER_ATTACK, Some(own_id))?;
-        let sound = match was_hurt {
-            false => SOUND_PLAYER_ATTACK_NODAMAGE,
-            true if is_critical => SOUND_PLAYER_ATTACK_CRIT,
-            true if runs => SOUND_PLAYER_ATTACK_KNOCKBACK,
-            true if is_strong => SOUND_PLAYER_ATTACK_STRONG,
-            true => SOUND_PLAYER_ATTACK_WEAK,
-        };
-        self.play(sound, PLAYERS, at, 1.0, 1.0);
-        if !was_hurt {
-            return Ok(());
-        }
-        let [x, _, z] = Spot::new(at).to(&mob.motion.spot);
-        let away = root(x * x + z * z);
-        if away > 0.003 {
-            mob.motion.knock(KNOCK, [x / away, z / away]);
-        }
-        if runs {
-            mob.motion.knock(RUNNING_KNOCK, Turn::degrees(yaw).way());
-        }
-        if is_critical {
-            let id = mob.id;
-            self.news.publish(None, |p| {
-                const CRITICAL: u8 = 4;
-                p.varint(clientbound::ANIMATE);
-                p.varint(id.into());
-                p.u8(CRITICAL);
-            });
-        }
-        if survival {
-            if let Some(player) = &mut self.players[slot] {
-                player.body.exhaust(0.1);
-            }
-            self.wear(slot, hand, weapon.hit_wear);
-        }
-        Ok(())
+        Some(result)
     }
 
     /// Uses the item in a player's hand on an animal.
     pub fn interact(&mut self, slot: usize, id: i32, other_hand: bool) -> Result<(), Failed> {
-        let Some((i, mut mob)) = self.reach(slot, id) else {
+        let Some(Target::Mob(i)) = self.within_reach(slot, id) else {
             return Ok(());
         };
-        self.mobs.away = Some(i);
-        let result = self.treat(slot, other_hand, &mut mob);
-        self.mobs.away = None;
-        self.mobs.list[i] = Some(mob);
-        result
+        let treat = |game: &mut Self, mob: &mut Mob| game.treat(slot, other_hand, mob);
+        self.with_mob(i, treat).unwrap_or(Ok(()))
     }
 
     fn treat(&mut self, slot: usize, other_hand: bool, mob: &mut Mob) -> Result<(), Failed> {
