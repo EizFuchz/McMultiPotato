@@ -1,191 +1,15 @@
-//! Plays the client's part and decodes everything the server sends, following the protocol
-//! documentation rather than the server's code.
+//! Joining, chunks, keep-alives and bad input.
 
 mod common;
 
 use std::collections::BTreeSet;
 
-use common::{decode_chunk, unpack};
+use common::client::{Packet, Ram, TestClient, start};
 use mc_core::{
-    bytes::{Put, Reader, Writer},
-    generated::ids::{BLOCK_STATES, COMPRESSION_THRESHOLD, PROTOCOL, block, packet},
-    session::{Invalid, Output, ServerInfo, Session, Workspace, World},
+    bytes::{Put, Reader},
+    generated::ids::{BLOCK_STATES, PROTOCOL, packet},
+    session::{Invalid, Output},
 };
-
-const INFO: ServerInfo = ServerInfo {
-    online: 1,
-    max_players: 4,
-};
-
-struct TestClient {
-    session: Session,
-    world: World,
-    work: Box<Workspace>,
-    now: u64,
-    compressed: bool,
-    received: Vec<u8>,
-    bytes: usize,
-    closed: bool,
-}
-
-/// A packet's ID and contents.
-type Packet = (i32, Vec<u8>);
-
-impl TestClient {
-    fn new() -> Self {
-        Self {
-            session: Session::new(1),
-            world: World::new(1),
-            work: Box::new(Workspace::new()),
-            now: 0,
-            compressed: false,
-            received: Vec::new(),
-            bytes: 0,
-            closed: false,
-        }
-    }
-
-    fn frame(&self, id: i32, contents: impl FnOnce(&mut Writer)) -> Vec<u8> {
-        let mut buffer = [0; 2048];
-        let mut out = Writer::new(&mut buffer);
-        if self.compressed {
-            out.varint(0);
-        }
-        out.varint(id);
-        contents(&mut out);
-        assert!(!out.overflowed());
-        let mut prefix = [0; 5];
-        let mut frame = Writer::new(&mut prefix);
-        frame.varint(out.len() as i32);
-        [frame.written(), out.written()].concat()
-    }
-
-    fn write(&mut self, id: i32, contents: impl FnOnce(&mut Writer)) {
-        let frame = self.frame(id, contents);
-        self.session.receive(&frame).unwrap();
-    }
-
-    /// Everything the server sends until it waits for the client.
-    fn read(&mut self) -> Vec<Packet> {
-        let mut packets = Vec::new();
-        while !self.closed {
-            let (session, work) = (&mut self.session, &mut self.work);
-            match session.send(self.now, INFO, &self.world, work) {
-                Output::Buffer(n) => self.received.extend(&work.out[..n]),
-                Output::Static(bytes) => self.received.extend(bytes),
-                Output::Idle => break,
-                Output::Close => self.closed = true,
-            }
-            self.bytes += self.received.len();
-            let received = std::mem::take(&mut self.received);
-            let mut rest = Reader(&received);
-            while !rest.0.is_empty() {
-                let len = rest.varint().unwrap() as usize;
-                let frame = rest.take(len).expect("a packet was cut off");
-                packets.push(self.unpack(frame));
-                // the login switches to the other format in the middle of the data
-                if !self.compressed && packets.last().unwrap().0 == LOGIN_COMPRESSION {
-                    let threshold = Reader(&packets.last().unwrap().1).varint().unwrap();
-                    assert_eq!(threshold as usize, COMPRESSION_THRESHOLD);
-                    self.compressed = true;
-                }
-            }
-        }
-        packets
-    }
-
-    fn unpack(&self, frame: &[u8]) -> Packet {
-        let contents = if self.compressed {
-            unpack(frame, COMPRESSION_THRESHOLD)
-        } else {
-            frame.to_vec()
-        };
-        let mut reader = Reader(&contents);
-        let id = reader.varint().unwrap();
-        (id, reader.0.to_vec())
-    }
-
-    fn handshake(&mut self, protocol: i32, intent: i32) {
-        self.write(packet::handshake::serverbound::INTENTION, |p| {
-            p.varint(protocol);
-            p.string("localhost");
-            p.u16(25565);
-            p.varint(intent);
-        });
-    }
-
-    /// Goes through the login and returns the packets sent on entering the world.
-    fn join(&mut self) -> Vec<Packet> {
-        self.handshake(PROTOCOL, 2);
-        assert_eq!(self.read(), []);
-        self.write(packet::login::serverbound::HELLO, |p| {
-            p.string("Tester_1");
-            p.put(&[7; 16]);
-        });
-        let login = self.read();
-        assert_eq!(login.len(), 2);
-        assert_eq!(login[1].0, packet::login::clientbound::LOGIN_FINISHED);
-        let mut success = Reader(&login[1].1);
-        assert_eq!(success.uuid(), Some([7; 16]));
-        assert_eq!(success.string(), Some("Tester_1"));
-        assert_eq!(success.varint(), Some(0));
-        assert!(success.uuid().is_some() && success.0.is_empty());
-
-        self.write(packet::login::serverbound::LOGIN_ACKNOWLEDGED, |_| {});
-        check_configuration(&self.read());
-        self.write(
-            packet::configuration::serverbound::FINISH_CONFIGURATION,
-            |_| {},
-        );
-        assert!(self.session.is_playing());
-        self.read()
-    }
-
-    fn move_to(&mut self, x: f64, z: f64) {
-        self.write(packet::play::serverbound::MOVE_PLAYER_POS, |p| {
-            p.f64(x);
-            p.f64(-60.0);
-            p.f64(z);
-            p.u8(1);
-        });
-    }
-
-    /// Confirms batches until no more chunks come. Returns the coordinates of all chunks.
-    fn collect_chunks(&mut self, first: Vec<Packet>) -> Vec<(i32, i32)> {
-        use packet::play::clientbound::*;
-        let mut chunks = Vec::new();
-        let mut packets = first;
-        let mut in_batch = None;
-        while !packets.is_empty() {
-            let mut finished = false;
-            for (id, contents) in &packets {
-                match *id {
-                    CHUNK_BATCH_START => assert_eq!(in_batch.replace(0), None),
-                    LEVEL_CHUNK_WITH_LIGHT => {
-                        *in_batch.as_mut().expect("chunk outside a batch") += 1;
-                        chunks.push(decode_chunk(contents, block::AIR, block::WATER).position);
-                    }
-                    CHUNK_BATCH_FINISHED => {
-                        assert_eq!(Reader(contents).varint(), in_batch.take());
-                        finished = true;
-                    }
-                    _ => {}
-                }
-            }
-            if !finished {
-                break;
-            }
-            self.write(packet::play::serverbound::CHUNK_BATCH_RECEIVED, |p| {
-                p.f32(5.0)
-            });
-            packets = self.read();
-        }
-        assert_eq!(in_batch, None);
-        chunks
-    }
-}
-
-const LOGIN_COMPRESSION: i32 = packet::login::clientbound::LOGIN_COMPRESSION;
 
 fn check_configuration(packets: &[Packet]) {
     use packet::configuration::clientbound::*;
@@ -241,7 +65,7 @@ fn server_list_entry() {
     let status = client.read();
     assert_eq!(status[0].0, packet::status::clientbound::STATUS_RESPONSE);
     let json = Reader(&status[0].1).string().unwrap().to_owned();
-    assert!(json.contains(r#""protocol":777"#) && json.contains(r#""max":4,"online":1"#));
+    assert!(json.contains(r#""protocol":777"#) && json.contains(r#""max":4,"online":0"#));
     assert!(json.ends_with(r#"Rust"}"#), "cut off: {json}");
 
     client.write(packet::status::serverbound::PING_REQUEST, |p| p.i64(-5));
@@ -254,17 +78,19 @@ fn server_list_entry() {
 #[test]
 fn joins_and_gets_every_chunk_once() {
     let mut client = TestClient::new();
-    let first = client.join();
+    let (configuration, first) = client.join();
+    check_configuration(&configuration);
     let ids: Vec<i32> = first.iter().map(|p| p.0).collect();
     use packet::play::clientbound::*;
     assert_eq!(
-        ids[..6],
+        ids[..7],
         [
             LOGIN,
             PLAYER_INFO_UPDATE,
             SET_TIME,
             PLAYER_POSITION,
             GAME_EVENT,
+            SYSTEM_CHAT,
             SET_CHUNK_CACHE_CENTER
         ]
     );
@@ -282,13 +108,8 @@ fn joins_and_gets_every_chunk_once() {
 fn walking_loads_only_new_chunks() {
     use packet::play::clientbound::FORGET_LEVEL_CHUNK;
     let mut client = TestClient::new();
-    let first = client.join();
+    let (_, first) = client.join();
     client.collect_chunks(first);
-
-    // Not yet: the client has not confirmed its position.
-    client.move_to(40.0, 8.5);
-    assert_eq!(client.read(), []);
-    client.write(packet::play::serverbound::ACCEPT_TELEPORTATION, |_| {});
 
     client.move_to(-0.5, 8.5);
     let packets = client.read();
@@ -309,7 +130,9 @@ fn walking_loads_only_new_chunks() {
     assert_eq!(client.read(), []);
 
     // Far away, and at the limits of the coordinates.
-    for x in [1e6, 1e300, -1e300, f64::NAN] {
+    client.move_to(f64::NAN, 0.0);
+    assert_eq!(client.read(), []);
+    for x in [1e6, 1e300, -1e300] {
         client.move_to(x, x);
         let packets = client.read();
         assert_eq!(client.collect_chunks(packets).len(), 121);
@@ -319,7 +142,7 @@ fn walking_loads_only_new_chunks() {
 #[test]
 fn keeps_the_connection_alive_and_notices_silence() {
     let mut client = TestClient::new();
-    let first = client.join();
+    let (_, first) = client.join();
     client.collect_chunks(first);
     for _ in 0..60 {
         client.now += 10_000;
@@ -355,14 +178,13 @@ fn refuses_other_versions() {
 
 #[test]
 fn accepts_data_in_any_pieces_and_skips_long_packets() {
-    for piece in [1, 2, 3, 7, 100, 511, 512, 513, 5000] {
+    for piece in [1, 2, 3, 7, 100, 1023, 1024, 1025, 5000] {
         let mut client = TestClient::new();
-        let first = client.join();
+        let (_, first) = client.join();
         client.collect_chunks(first);
-        client.write(packet::play::serverbound::ACCEPT_TELEPORTATION, |_| {});
 
         let mut data = Vec::new();
-        for (x, long) in [(20.0, 1800), (40.0, 600), (60.0, 505), (80.0, 0)] {
+        for (x, long) in [(20.0, 1800), (40.0, 1100), (60.0, 1017), (80.0, 0)] {
             data.extend(
                 client.frame(packet::play::serverbound::CUSTOM_PAYLOAD, |p| {
                     p.repeat(&[1], long);
@@ -378,7 +200,10 @@ fn accepts_data_in_any_pieces_and_skips_long_packets() {
         }
         let mut centers = Vec::new();
         for part in data.chunks(piece) {
-            client.session.receive(part).unwrap();
+            client
+                .session
+                .receive(part, &mut client.game.borrow_mut())
+                .unwrap();
             for (id, contents) in client.read() {
                 if id == packet::play::clientbound::SET_CHUNK_CACHE_CENTER {
                     let mut center = Reader(&contents);
@@ -404,13 +229,14 @@ fn survives_garbage() {
         seed
     };
     let mut refused = 0;
+    let game = start(&Ram::new());
     for round in 0..3000 {
-        let mut client = TestClient::new();
+        let mut client = TestClient::on(&game, "Tester_1");
         if round % 3 > 0 {
             client.handshake(PROTOCOL, 2);
         }
         if round % 3 > 1 {
-            client = TestClient::new();
+            client = TestClient::on(&game, "Tester_1");
             client.join();
         }
         for _ in 0..20 {
@@ -418,13 +244,13 @@ fn survives_garbage() {
             if random() % 2 == 0 && !data.is_empty() {
                 data[0] = data.len() as u8 - 1; // looks like a complete packet
             }
-            if client.session.receive(&data) == Err(Invalid) {
+            if client.session.receive(&data, &mut game.borrow_mut()) == Err(Invalid) {
                 refused += 1;
                 break;
             }
             for _ in 0..3 {
                 let (session, work) = (&mut client.session, &mut client.work);
-                match session.send(0, INFO, &client.world, work) {
+                match session.send(0, &mut game.borrow_mut(), work) {
                     Output::Idle | Output::Close => break,
                     _ => {}
                 }

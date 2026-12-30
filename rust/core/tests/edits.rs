@@ -1,0 +1,274 @@
+//! Compares the stored changes with a simple model, also after power cuts at random moments.
+
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+
+use mc_core::{
+    edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
+    generated::ids::BLOCK_STATES,
+};
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self, below: u32) -> u32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as u32) % below
+    }
+}
+
+/// Flash memory in RAM that follows the rules of the real one.
+struct Chip {
+    words: Vec<u32>,
+    erased: Vec<u32>,
+    /// How often something was written or erased.
+    steps: u32,
+    /// Writing steps until the power fails, and random numbers for the damage that does.
+    power: Option<u32>,
+    random: Random,
+}
+
+#[derive(Clone)]
+struct Shared(Rc<RefCell<Chip>>);
+
+fn new_chip(sectors: usize, fill: u32) -> Shared {
+    Shared(Rc::new(RefCell::new(Chip {
+        words: vec![fill; sectors * SECTOR_BYTES as usize / 4],
+        erased: vec![0; sectors],
+        steps: 0,
+        power: None,
+        random: Random(7),
+    })))
+}
+
+impl Chip {
+    /// Whether the power fails during this step.
+    fn fails(&mut self) -> bool {
+        self.steps += 1;
+        match &mut self.power {
+            Some(0) => panic!("used after the power cut"),
+            Some(steps) => {
+                *steps -= 1;
+                *steps == 0
+            }
+            None => false,
+        }
+    }
+
+    fn noise(&mut self) -> u32 {
+        // Mostly few or most bits, sometimes a mix.
+        let noise = |r: &mut Random| r.next(1 << 16) << 16 | r.next(1 << 16);
+        match self.random.next(4) {
+            0 => 0,
+            1 => u32::MAX,
+            2 => noise(&mut self.random),
+            _ => noise(&mut self.random) | noise(&mut self.random),
+        }
+    }
+}
+
+impl Flash for Shared {
+    fn read(&mut self, offset: u32, words: &mut [u32]) -> Result<(), Failed> {
+        let start = offset as usize / 4;
+        words.copy_from_slice(&self.0.borrow().words[start..start + words.len()]);
+        Ok(())
+    }
+
+    fn write(&mut self, offset: u32, words: &[u32]) -> Result<(), Failed> {
+        assert_eq!(offset % 4, 0);
+        assert!(
+            offset % 256 + words.len() as u32 * 4 <= 256,
+            "crosses a page"
+        );
+        let mut chip = self.0.borrow_mut();
+        let fails = chip.fails();
+        for (i, &word) in words.iter().enumerate() {
+            let at = offset as usize / 4 + i;
+            let kept = if fails { chip.noise() } else { 0 };
+            chip.words[at] &= word | kept;
+        }
+        if fails { Err(Failed::Broken) } else { Ok(()) }
+    }
+
+    fn erase_sector(&mut self, offset: u32) -> Result<(), Failed> {
+        assert_eq!(offset % SECTOR_BYTES, 0);
+        let mut chip = self.0.borrow_mut();
+        let fails = chip.fails();
+        chip.erased[(offset / SECTOR_BYTES) as usize] += 1;
+        let start = offset as usize / 4;
+        for at in start..start + SECTOR_BYTES as usize / 4 {
+            let set = if fails { chip.noise() } else { u32::MAX };
+            chip.words[at] |= set;
+        }
+        if fails { Err(Failed::Broken) } else { Ok(()) }
+    }
+}
+
+type Model = BTreeMap<(i32, i32, i32), u16>;
+
+fn check(edits: &mut Edits<Shared>, model: &Model) {
+    let mut chunks: BTreeMap<(i32, i32), BTreeMap<u32, u16>> = BTreeMap::new();
+    for (&(x, y, z), &state) in model {
+        assert_eq!(edits.get(x, y, z), Ok(Some(state)), "at {x} {y} {z}");
+        let position = mc_core::edits::position(x, y, z);
+        chunks
+            .entry((x >> 4, z >> 4))
+            .or_default()
+            .insert(position, state);
+    }
+    for (chunk, expected) in chunks {
+        let mut found = BTreeMap::new();
+        let add = |position, state| {
+            found.entry(position).or_insert(state);
+        };
+        edits.for_each(chunk, add).unwrap();
+        let wrong = |(p, s): &(u32, u16)| expected.get(p) != Some(s);
+        let wrong: Vec<(u32, u16)> = found.clone().into_iter().filter(wrong).collect();
+        assert_eq!(wrong, [], "in chunk {chunk:?}");
+        assert_eq!(found.len(), expected.len(), "in chunk {chunk:?}");
+    }
+}
+
+fn random_change(random: &mut Random, chunks: u32, blocks: u32) -> ((i32, i32, i32), u16) {
+    let chunk = random.next(chunks) as i32 * 7919 - 20_000;
+    let block = random.next(blocks) as i32;
+    let x = chunk * 16 + block % 16;
+    let y = [-64, 60, 319][random.next(3) as usize];
+    let z = -chunk * 16 + block / 16 % 16;
+    ((x, y, z), random.next(BLOCK_STATES) as u16)
+}
+
+#[test]
+fn stores_changes_and_finds_them_again() {
+    // Rubbish on a new chip must not get in the way.
+    for fill in [u32::MAX, 0, 0x1234_5678] {
+        let chip = new_chip(12, fill);
+        let mut index = Index::new();
+        let mut edits = Edits::open(chip.clone(), 12, 1, &mut index).unwrap();
+        assert_eq!(edits.get(1, 2, 3), Ok(None));
+        let mut model = Model::new();
+        let mut random = Random(fill.into());
+        for _ in 0..20_000 {
+            let ((x, y, z), state) = random_change(&mut random, 8, 256);
+            edits.set(x, y, z, state).unwrap();
+            model.insert((x, y, z), state);
+        }
+        check(&mut edits, &model);
+
+        let mut index = Index::new();
+        let mut edits = Edits::open(chip.clone(), 12, 1, &mut index).unwrap();
+        check(&mut edits, &model);
+
+        // Another world must not see them.
+        let mut index = Index::new();
+        let mut edits = Edits::open(chip.clone(), 12, 2, &mut index).unwrap();
+        assert_eq!(edits.usage().0, 0);
+        let &(x, y, z) = model.keys().next().unwrap();
+        assert_eq!(edits.get(x, y, z), Ok(None));
+
+        let erased = &chip.0.borrow().erased;
+        let (least, most) = (erased.iter().min().unwrap(), erased.iter().max().unwrap());
+        println!("sectors erased {least} to {most} times");
+        assert!(*most <= least * 2 + 4, "uneven wear: {erased:?}");
+    }
+}
+
+#[test]
+fn a_full_world_keeps_what_it_has() {
+    let chip = new_chip(6, u32::MAX);
+    let mut index = Index::new();
+    let mut edits = Edits::open(chip.clone(), 6, 1, &mut index).unwrap();
+    let (mut model, mut random) = (Model::new(), Random(3));
+    let mut refused = 0;
+    for _ in 0..20_000 {
+        let ((x, y, z), state) = random_change(&mut random, 40, 256);
+        match edits.set(x, y, z, state) {
+            Ok(()) => drop(model.insert((x, y, z), state)),
+            Err(e) => {
+                assert_eq!(e, Failed::Full);
+                refused += 1;
+            }
+        }
+    }
+    println!("{} changes stored, {refused} refused", model.len());
+    assert!(refused > 0);
+    check(&mut edits, &model);
+    let mut index = Index::new();
+    let mut edits = Edits::open(chip, 6, 1, &mut index).unwrap();
+    check(&mut edits, &model);
+}
+
+/// The same blocks change again and again, until several times the space has been written.
+#[test]
+fn space_of_outdated_changes_comes_back() {
+    const SECTORS: usize = 64;
+    let chip = new_chip(SECTORS, u32::MAX);
+    let mut index = Index::new();
+    let mut edits = Edits::open(chip.clone(), SECTORS as u16, 1, &mut index).unwrap();
+    let mut model = Model::new();
+    let mut random = Random(5);
+    let steps = || chip.0.borrow().steps;
+    let (mut longest_set, mut longest_tidy) = (0, 0);
+    for i in 0..300_000 {
+        let at = [60, 24, 33].map(|size| random.next(size) as i32);
+        let state = random.next(BLOCK_STATES) as u16;
+        let before = steps();
+        edits.set(at[0], at[1], at[2], state).unwrap();
+        longest_set = longest_set.max(steps() - before);
+        model.insert((at[0], at[1], at[2]), state);
+        if i % 5 == 0 {
+            let before = steps();
+            edits.tidy_up().unwrap();
+            longest_tidy = longest_tidy.max(steps() - before);
+        }
+    }
+    let used = model.len() * 100 / (SECTORS * 16 * 58);
+    println!("{used}% used, {longest_set} steps per change, {longest_tidy} for tidying");
+    assert!(used >= 79);
+    assert!(longest_set <= 4, "changes had to wait: {longest_set} steps");
+    assert!(longest_tidy <= 64);
+    check(&mut edits, &model);
+}
+
+#[test]
+fn power_cuts_lose_nothing() {
+    let chip = new_chip(10, u32::MAX);
+    let (mut model, mut random) = (Model::new(), Random(11));
+    let (mut cuts, mut lost) = (0, 0);
+    while cuts < 3000 {
+        let mut index = Index::new();
+        let mut edits = Edits::open(chip.clone(), 10, 1, &mut index).unwrap();
+        check(&mut edits, &model);
+        // Long and short times between power cuts, to hit every step.
+        let longest = [5, 200, 1500][random.next(3) as usize];
+        let steps = 1 + random.next(longest);
+        chip.0.borrow_mut().power = Some(steps);
+        loop {
+            if random.next(8) == 0 && edits.tidy_up().is_err() {
+                chip.0.borrow_mut().power = None;
+                break;
+            }
+            let ((x, y, z), state) = random_change(&mut random, 8, 160);
+            match edits.set(x, y, z, state) {
+                Ok(()) => drop(model.insert((x, y, z), state)),
+                Err(Failed::Full) => panic!("should not be full"),
+                Err(Failed::Broken) => {
+                    // The interrupted change may or may not have made it.
+                    chip.0.borrow_mut().power = None;
+                    let mut index = Index::new();
+                    let mut edits = Edits::open(chip.clone(), 10, 1, &mut index).unwrap();
+                    if edits.get(x, y, z) == Ok(Some(state)) {
+                        model.insert((x, y, z), state);
+                    } else {
+                        lost += 1;
+                    }
+                    break;
+                }
+            }
+        }
+        cuts += 1;
+    }
+    println!("{cuts} power cuts, {lost} of the interrupted changes were lost");
+}

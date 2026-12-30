@@ -8,7 +8,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 1: done** (2026-12-30). Speed, RAM and stability pass. Wi-Fi drops in earlier long tests are fixed (see step 5 below): the final settings ran for 75 minutes under full load without one.
 - **Milestone 2: done** (2026-12-30). A real 26.3 client stayed in the world for over 20 minutes on the PC version and for 10 minutes on the board.
 - **Milestone 3: done** (2026-12-30). A real 26.3 client walked around the generated world on the PC version and on the board.
-- **Next:** milestone 4, building.
+- **Milestone 4: nearly done** (2026-12-30). A real 26.3 client built on the board together with a simulated second player, and everything was still there after the board was unplugged. Two real players at once are still to be tested.
 
 First measurement on the board: 741 ns to encode, decode and check one VarInt (100,000 rounds, mostly 5-byte values, flash at 40 MHz DIO).
 
@@ -72,7 +72,6 @@ The ESP-IDF version of the test was about 20% faster than Rust before step 3 and
 - **The board never decompresses.** The compression threshold is above the size of every client packet that matters, and longer ones are skipped.
 - **The real client needed two things the wiki got wrong or left unclear:** the `decorated_pot_pattern` registry is required, and bit sets are prefixed with their length in bytes.
 - **The first keep-alive has to wait.** Sent right after the join data, as in v0.1.0, it can reach the client before the client is able to answer, which ends the connection.
-- Players are in adventure mode for now, because the server doesn't handle building yet.
 
 ### Milestone 3 results (2026-12-30)
 
@@ -88,9 +87,31 @@ The baseline for later optimisation, measured on a second, identical board while
 | Peak use of the 117 KB Wi-Fi heap | 72 KB | fits |
 
 - **The world is a function of the seed and the position**, with 11 kinds of landscape and trees, and no caves yet. Nothing is stored.
-- **Ores are left out of the chunks**, because they would make them several times larger. The plan is to reveal them when someone digs next to them.
+- **Ores are left out of the chunks**, because they would make them several times larger. Since milestone 4, they appear when someone digs next to them.
 - **All players share one work area**, and a slow client can't hold up the others.
 - **Working out chunks is now the slowest part of joining**, so it comes first in milestone 5. Ideas: move the code to instruction RAM, use the second core, calculate the noise on a coarser grid.
+
+### Milestone 4 results so far (2026-12-30)
+
+Measured with two simulated players on the second board.
+
+| Check | Result |
+|---|---|
+| Until a change is stored and confirmed | 9 to 13 ms (median), 100 ms at worst |
+| Until the other player sees it | 25 to 27 ms (median), 92 ms at worst |
+| Changes per second, two players sending as fast as they can | 122 |
+| Space for changes | about 300,000 blocks in 1.4 MB of flash |
+| Time to store one change while old space is being reused | 0.4 ms on average, 4 ms at worst |
+| Opening a full world after a restart | 0.3 s |
+| Resets in the middle of building, on the board | 8 of 8 without a lost confirmed change |
+| Unplugging the board after building with a real client | nothing missing |
+| Simulated power cuts at any step, on the PC | 3,000 of 3,000 without a lost confirmed change |
+
+- **Each change is 4 bytes, written straight to flash** (`rust/core/src/edits.rs`). RAM only holds 17 KB of links between the pages of each chunk.
+- **Space comes back while nothing else happens.** Erasing takes about 40 ms, so the server works in steps of up to 0.11 s, before space runs out. The first version did it all at once, which could have stopped everyone for up to 4 seconds *(est.)*, and it gave up while over 40% of the space was still recoverable.
+- **Stored changes follow their chunk as normal block changes**, so the client works out light and shadows itself.
+- **Blocks follow their surroundings**: stairs, slabs, doors, beds, torches, fences and more. The rules come from tables made from the official server's reports. Falling blocks, flowing water and redstone are not included.
+- **Players are not protected from each other.** Everyone can change everything within reach.
 
 ## Goal
 
@@ -182,11 +203,11 @@ rust/
 |---|---|
 | Wi-Fi driver heap (worst case with the limits from milestone 1) | 100 |
 | TCP buffers, 4 players at 10 KB | 40 |
-| World edits | 32 |
+| World edits | 17 |
 | Task stacks | 32 |
 | Chunk encoder and output buffer | 12 |
 | Players and entities | 4 |
-| **Total** | **220** |
+| **Total** | **205** |
 
 A minimal Rust build with the Wi-Fi library leaves about 261 KB for all of this (165 KB main RAM plus 96 KB reclaimed from the bootloader), read from the compiled program. Milestone 1 confirmed it on the board: Wi-Fi ran at full speed with 4 players' TCP buffers and 84 KB reserved for the rest, including 20 KB spare.
 
@@ -252,7 +273,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | `esp-radio` is a release candidate | Keep `Cargo.lock` and update the `esp-*` crates as a set. The installed Xtensa compiler (1.100) meets its minimum, and a trial build works |
 | Client rejects reduced registries or tags (sources disagree on what is required) | Start with the full set, remove entries one at a time |
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
-| Flash wear and slow erases | Append-only log with batched writes |
+| Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
 
 ## Sources

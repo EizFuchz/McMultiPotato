@@ -1,0 +1,347 @@
+//! Plays the client's part and decodes everything the server sends, following the protocol
+//! documentation rather than the server's code.
+
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+
+use mc_core::{
+    bytes::{Put, Reader, Writer},
+    edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
+    game::Game,
+    generated::ids::{COMPRESSION_THRESHOLD, PROTOCOL, block, packet},
+    session::{Output, Session, Workspace},
+};
+
+const LOGIN_COMPRESSION: i32 = packet::login::clientbound::LOGIN_COMPRESSION;
+
+fn pack_position((x, y, z): (i32, i32, i32)) -> i64 {
+    (i64::from(x) & 0x3FF_FFFF) << 38 | (i64::from(z) & 0x3FF_FFFF) << 12 | i64::from(y) & 0xFFF
+}
+
+fn unpack_position(p: i64) -> (i32, i32, i32) {
+    (
+        (p >> 38) as i32,
+        (p << 52 >> 52) as i32,
+        (p << 26 >> 38) as i32,
+    )
+}
+
+/// Flash memory that needs no real chip.
+#[derive(Clone)]
+pub struct Ram(Rc<RefCell<Vec<u32>>>);
+
+impl Ram {
+    const SECTORS: u16 = 64;
+
+    pub fn new() -> Self {
+        let words = usize::from(Self::SECTORS) * SECTOR_BYTES as usize / 4;
+        Self(Rc::new(RefCell::new(vec![u32::MAX; words])))
+    }
+}
+
+impl Flash for Ram {
+    fn read(&mut self, offset: u32, words: &mut [u32]) -> Result<(), Failed> {
+        let start = offset as usize / 4;
+        words.copy_from_slice(&self.0.borrow()[start..start + words.len()]);
+        Ok(())
+    }
+    fn write(&mut self, offset: u32, words: &[u32]) -> Result<(), Failed> {
+        let stored = &mut self.0.borrow_mut()[offset as usize / 4..];
+        stored.iter_mut().zip(words).for_each(|(s, w)| *s &= w);
+        Ok(())
+    }
+    fn erase_sector(&mut self, offset: u32) -> Result<(), Failed> {
+        let start = offset as usize / 4;
+        self.0.borrow_mut()[start..start + SECTOR_BYTES as usize / 4].fill(u32::MAX);
+        Ok(())
+    }
+}
+
+pub type SharedGame = Rc<RefCell<Game<'static, Ram>>>;
+
+/// Starts a server with what is stored in `flash`.
+pub fn start(flash: &Ram) -> SharedGame {
+    let index = Box::leak(Box::new(Index::new()));
+    let edits = Edits::open(flash.clone(), Ram::SECTORS, 1, index).unwrap();
+    Rc::new(RefCell::new(Game::new(1, edits)))
+}
+
+pub struct TestClient {
+    pub game: SharedGame,
+    pub session: Session,
+    pub work: Box<Workspace>,
+    pub now: u64,
+    compressed: bool,
+    received: Vec<u8>,
+    pub bytes: usize,
+    pub closed: bool,
+    name: String,
+    /// The blocks that differ from the generated world, as far as the client knows.
+    pub changes: BTreeMap<(i32, i32, i32), u16>,
+    action: i32,
+}
+
+/// A packet's ID and contents.
+pub type Packet = (i32, Vec<u8>);
+
+impl TestClient {
+    /// A client that is alone on a new server.
+    pub fn new() -> Self {
+        Self::on(&start(&Ram::new()), "Tester_1")
+    }
+
+    pub fn on(game: &SharedGame, name: &str) -> Self {
+        Self {
+            game: game.clone(),
+            session: Session::new(),
+            work: Box::new(Workspace::new()),
+            now: 0,
+            compressed: false,
+            received: Vec::new(),
+            bytes: 0,
+            closed: false,
+            name: name.to_owned(),
+            changes: BTreeMap::new(),
+            action: 0,
+        }
+    }
+
+    pub fn frame(&self, id: i32, contents: impl FnOnce(&mut Writer)) -> Vec<u8> {
+        let mut buffer = [0; 2048];
+        let mut out = Writer::new(&mut buffer);
+        if self.compressed {
+            out.varint(0);
+        }
+        out.varint(id);
+        contents(&mut out);
+        assert!(!out.overflowed());
+        let mut prefix = [0; 5];
+        let mut frame = Writer::new(&mut prefix);
+        frame.varint(out.len() as i32);
+        [frame.written(), out.written()].concat()
+    }
+
+    pub fn write(&mut self, id: i32, contents: impl FnOnce(&mut Writer)) {
+        let frame = self.frame(id, contents);
+        self.session
+            .receive(&frame, &mut self.game.borrow_mut())
+            .unwrap();
+    }
+
+    /// Everything the server sends until it waits for the client.
+    pub fn read(&mut self) -> Vec<Packet> {
+        let mut packets = Vec::new();
+        while !self.closed {
+            let (session, work) = (&mut self.session, &mut self.work);
+            match session.send(self.now, &mut self.game.borrow_mut(), work) {
+                Output::Buffer(n) => self.received.extend(&work.out[..n]),
+                Output::Static(bytes) => self.received.extend(bytes),
+                Output::Idle => break,
+                Output::Close => self.closed = true,
+            }
+            self.bytes += self.received.len();
+            let received = std::mem::take(&mut self.received);
+            let mut rest = Reader(&received);
+            while !rest.0.is_empty() {
+                let len = rest.varint().unwrap() as usize;
+                let frame = rest.take(len).expect("a packet was cut off");
+                packets.push(self.unpack(frame));
+                // the login switches to the other format in the middle of the data
+                if !self.compressed && packets.last().unwrap().0 == LOGIN_COMPRESSION {
+                    let threshold = Reader(&packets.last().unwrap().1).varint().unwrap();
+                    assert_eq!(threshold as usize, COMPRESSION_THRESHOLD);
+                    self.compressed = true;
+                }
+            }
+        }
+        packets
+            .iter()
+            .for_each(|packet| self.follow_changes(packet));
+        packets
+    }
+
+    fn follow_changes(&mut self, (id, contents): &Packet) {
+        use packet::play::clientbound::*;
+        if !self.session.is_playing() {
+            return;
+        }
+        let mut p = Reader(contents);
+        match *id {
+            LEVEL_CHUNK_WITH_LIGHT => {
+                let position = p.i64().unwrap();
+                let (x, z) = ((position >> 32) as i32, position as i32);
+                self.changes
+                    .retain(|&(cx, _, cz), _| (cx >> 4, cz >> 4) != (x, z));
+            }
+            BLOCK_UPDATE => {
+                let at = unpack_position(p.i64().unwrap());
+                self.changes.insert(at, p.varint().unwrap() as u16);
+                assert!(p.0.is_empty());
+            }
+            SECTION_BLOCKS_UPDATE => {
+                let section = p.i64().unwrap();
+                let (x, z) = ((section >> 42) as i32, (section << 22 >> 42) as i32);
+                let y = (section << 44 >> 44) as i32;
+                for _ in 0..p.varint().unwrap() {
+                    let block = p.varint().unwrap() as u32;
+                    let part = |shift: u32| (block >> shift & 15) as i32;
+                    let at = (x * 16 + part(8), y * 16 + part(0), z * 16 + part(4));
+                    self.changes.insert(at, (block >> 12) as u16);
+                }
+                assert!(p.0.is_empty());
+            }
+            _ => {}
+        }
+    }
+
+    pub fn hold(&mut self, item: i32) {
+        self.write(packet::play::serverbound::SET_CREATIVE_MODE_SLOT, |p| {
+            p.i16(36);
+            p.varint(1);
+            p.varint(item);
+            p.put(&[0, 0]);
+        });
+    }
+
+    /// Clicks on a block and returns the number of the action.
+    pub fn click(&mut self, at: (i32, i32, i32), face: i32, cursor: [f32; 3]) -> i32 {
+        self.action += 1;
+        let action = self.action;
+        self.write(packet::play::serverbound::USE_ITEM_ON, |p| {
+            p.varint(0);
+            p.i64(pack_position(at));
+            p.varint(face);
+            cursor.iter().for_each(|&c| p.f32(c));
+            p.put(&[0, 0]);
+            p.varint(action);
+        });
+        action
+    }
+
+    pub fn dig(&mut self, at: (i32, i32, i32)) -> i32 {
+        self.action += 1;
+        let action = self.action;
+        self.write(packet::play::serverbound::PLAYER_ACTION, |p| {
+            p.varint(0);
+            p.i64(pack_position(at));
+            p.u8(1);
+            p.varint(action);
+        });
+        action
+    }
+
+    pub fn stand(&mut self, at: [f64; 3], yaw: f32, pitch: f32) {
+        self.write(packet::play::serverbound::MOVE_PLAYER_POS_ROT, |p| {
+            at.iter().for_each(|&c| p.f64(c));
+            p.f32(yaw);
+            p.f32(pitch);
+            p.u8(1);
+        });
+    }
+
+    fn unpack(&self, frame: &[u8]) -> Packet {
+        let contents = if self.compressed {
+            super::unpack(frame, COMPRESSION_THRESHOLD)
+        } else {
+            frame.to_vec()
+        };
+        let mut reader = Reader(&contents);
+        let id = reader.varint().unwrap();
+        (id, reader.0.to_vec())
+    }
+
+    pub fn handshake(&mut self, protocol: i32, intent: i32) {
+        self.write(packet::handshake::serverbound::INTENTION, |p| {
+            p.varint(protocol);
+            p.string("localhost");
+            p.u16(25565);
+            p.varint(intent);
+        });
+    }
+
+    /// Joins, and confirms where the player stands.
+    pub fn join(&mut self) -> (Vec<Packet>, Vec<Packet>) {
+        let packets = self.join_unchecked();
+        self.write(packet::play::serverbound::ACCEPT_TELEPORTATION, |_| {});
+        packets
+    }
+
+    /// Goes through the login. Returns the configuration, and what comes on entering the world.
+    pub fn join_unchecked(&mut self) -> (Vec<Packet>, Vec<Packet>) {
+        self.handshake(PROTOCOL, 2);
+        assert_eq!(self.read(), []);
+        let (name, uuid) = (self.name.clone(), [self.name.as_bytes()[7]; 16]);
+        self.write(packet::login::serverbound::HELLO, |p| {
+            p.string(&name);
+            p.put(&uuid);
+        });
+        let login = self.read();
+        assert_eq!(login.len(), 2);
+        assert_eq!(login[1].0, packet::login::clientbound::LOGIN_FINISHED);
+        let mut success = Reader(&login[1].1);
+        assert_eq!(success.uuid(), Some(uuid));
+        assert_eq!(success.string(), Some(name.as_str()));
+        assert_eq!(success.varint(), Some(0));
+        assert!(success.uuid().is_some() && success.0.is_empty());
+
+        self.write(packet::login::serverbound::LOGIN_ACKNOWLEDGED, |_| {});
+        let configuration = self.read();
+        self.write(
+            packet::configuration::serverbound::FINISH_CONFIGURATION,
+            |_| {},
+        );
+        let first = self.read();
+        (configuration, first)
+    }
+
+    /// Joins and receives all chunks.
+    pub fn enter(game: &SharedGame, name: &str) -> Self {
+        let mut client = Self::on(game, name);
+        let (_, first) = client.join();
+        client.collect_chunks(first);
+        client
+    }
+
+    pub fn move_to(&mut self, x: f64, z: f64) {
+        self.write(packet::play::serverbound::MOVE_PLAYER_POS, |p| {
+            p.f64(x);
+            p.f64(-60.0);
+            p.f64(z);
+            p.u8(1);
+        });
+    }
+
+    /// Confirms batches until no more chunks come. Returns the coordinates of all chunks.
+    pub fn collect_chunks(&mut self, first: Vec<Packet>) -> Vec<(i32, i32)> {
+        use packet::play::clientbound::*;
+        let mut chunks = Vec::new();
+        let mut packets = first;
+        let mut in_batch = None;
+        while !packets.is_empty() {
+            let mut finished = false;
+            for (id, contents) in &packets {
+                match *id {
+                    CHUNK_BATCH_START => assert_eq!(in_batch.replace(0), None),
+                    LEVEL_CHUNK_WITH_LIGHT => {
+                        *in_batch.as_mut().expect("chunk outside a batch") += 1;
+                        chunks
+                            .push(super::decode_chunk(contents, block::AIR, block::WATER).position);
+                    }
+                    CHUNK_BATCH_FINISHED => {
+                        assert_eq!(Reader(contents).varint(), in_batch.take());
+                        finished = true;
+                    }
+                    _ => {}
+                }
+            }
+            if !finished {
+                break;
+            }
+            self.write(packet::play::serverbound::CHUNK_BATCH_RECEIVED, |p| {
+                p.f32(5.0)
+            });
+            packets = self.read();
+        }
+        assert_eq!(in_batch, None);
+        chunks
+    }
+}

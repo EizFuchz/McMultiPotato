@@ -5,4 +5,4 @@ phy_init, data, phy,     0xf000,   0x1000
 # Two program slots: an update goes into the one that is not running.
 ota_0,    app,  ota_0,   0x10000,  0x140000
 ota_1,    app,  ota_1,   0x150000, 0x140000
-# 0x290000 to 0x400000 (1.4 MB) is free for the world.
+# 0x290000 to 0x400000 (1.4 MB) stores what players build, see src/storage.rs.

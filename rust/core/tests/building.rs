@@ -1,0 +1,640 @@
+//! Several clients build, chat and see each other on one server.
+
+mod common;
+
+use common::client::{Packet, Ram, SharedGame, TestClient, start};
+use mc_core::{
+    blocks::{Block, Blocks, Pos, Property, item_for},
+    bytes::{Put, Reader},
+    generated::{
+        blocks::{BLOCKS, ITEMS},
+        ids::{block, packet::play},
+    },
+};
+
+const NORTH: i32 = 2;
+const SOUTH: i32 = 3;
+const WEST: i32 = 4;
+const EAST: i32 = 5;
+const UP: i32 = 1;
+const DOWN: i32 = 0;
+
+type At = (i32, i32, i32);
+
+fn look(game: &SharedGame, (x, y, z): At) -> u16 {
+    game.borrow_mut().world.block(Pos { x, y, z })
+}
+
+fn value(state: u16, property: Property) -> u8 {
+    Block::of(state).get(state, property).unwrap()
+}
+
+fn ids(packets: &[Packet]) -> Vec<i32> {
+    packets.iter().map(|p| p.0).collect()
+}
+
+/// A player high up in the air, next to a single stone block.
+struct Site {
+    game: SharedGame,
+    client: TestClient,
+    stone: At,
+}
+
+impl Site {
+    fn new() -> Self {
+        let game = start(&Ram::new());
+        let mut client = TestClient::enter(&game, "Tester_1");
+        let (x, _, z) = game.borrow().spawn;
+        let stone = (x, 200, z);
+        game.borrow_mut()
+            .world
+            .edits
+            .set(x, 200, z, block::STONE)
+            .unwrap();
+        client.stand([f64::from(x) + 0.5, 202.0, f64::from(z) + 3.5], 180.0, 0.0);
+        client.read();
+        Self {
+            game,
+            client,
+            stone,
+        }
+    }
+
+    /// Places a block and returns the state it got, or `None` if nothing changed.
+    fn place(&mut self, block: u16, at: At, face: i32, height: f32) -> Option<u16> {
+        self.client.hold(item_for(block).unwrap());
+        self.client.changes.clear();
+        let action = self.client.click(at, face, [0.5, height, 0.5]);
+        let packets = self.client.read();
+        let (last, contents) = packets.last().unwrap();
+        assert_eq!(*last, play::clientbound::BLOCK_CHANGED_ACK);
+        assert_eq!(Reader(contents).varint(), Some(action));
+        let state = |at| self.client.changes.get(&at).copied();
+        state(step(at, face)).or(state(at))
+    }
+
+    fn turn(&mut self, yaw: f32) {
+        let (x, y, z) = self.stone;
+        let at = [f64::from(x) + 0.5, f64::from(y) + 2.0, f64::from(z) + 3.5];
+        self.client.stand(at, yaw, 0.0);
+    }
+}
+
+fn step((x, y, z): At, face: i32) -> At {
+    match face {
+        DOWN => (x, y - 1, z),
+        UP => (x, y + 1, z),
+        NORTH => (x, y, z - 1),
+        SOUTH => (x, y, z + 1),
+        WEST => (x - 1, y, z),
+        _ => (x + 1, y, z),
+    }
+}
+
+#[test]
+fn the_tables_make_sense() {
+    assert!(BLOCKS.is_sorted_by_key(|b| b.first));
+    for block in &BLOCKS {
+        assert_eq!(Block::of(block.default).first, block.first);
+        for info in block.properties {
+            for value in 0..info.1 {
+                let state = block.with(block.default, info.0, value);
+                assert_eq!(Block::of(state).first, block.first);
+                assert_eq!(block.get(state, info.0), Some(value));
+            }
+        }
+    }
+    let placed = ITEMS.iter().filter(|&&i| i != u16::MAX).count();
+    println!("{placed} of {} items place a block", ITEMS.len());
+    assert_eq!(ITEMS[0], u16::MAX, "the empty hand");
+}
+
+#[test]
+fn blocks_face_the_right_way() {
+    use Property::*;
+    let mut site = Site::new();
+    let stone = site.stone;
+    let mut place = |block, face, height, yaw| {
+        site.turn(yaw);
+        let state = site.place(block, stone, face, height);
+        let at = step(stone, face);
+        site.game
+            .borrow_mut()
+            .world
+            .edits
+            .set(at.0, at.1, at.2, block::AIR)
+            .unwrap();
+        state.unwrap_or_else(|| panic!("block {block} was not placed"))
+    };
+    // The order of the values: north, south, west, east.
+    let stairs = place(block::OAK_STAIRS, UP, 1.0, 180.0);
+    assert_eq!((value(stairs, Facing), value(stairs, Half)), (0, 1));
+    let stairs = place(block::OAK_STAIRS, EAST, 0.8, 90.0);
+    assert_eq!((value(stairs, Facing), value(stairs, Half)), (2, 0));
+    assert_eq!(value(place(block::FURNACE, UP, 1.0, 180.0), Facing), 1);
+    assert_eq!(value(place(block::OAK_LOG, EAST, 0.5, 0.0), Axis), 0);
+    assert_eq!(value(place(block::OAK_LOG, UP, 1.0, 0.0), Axis), 1);
+    assert_eq!(value(place(block::OAK_SLAB, UP, 1.0, 0.0), Slab), 1);
+    assert_eq!(value(place(block::OAK_SLAB, NORTH, 0.9, 0.0), Slab), 0);
+    assert_eq!(value(place(block::LANTERN, DOWN, 0.0, 0.0), Hanging), 0);
+    assert_eq!(value(place(block::OAK_SIGN, UP, 1.0, 0.0), Rotation), 8);
+    assert_eq!(place(block::TORCH, UP, 1.0, 0.0), block::TORCH);
+    let torch = place(block::TORCH, WEST, 0.5, 0.0);
+    assert_eq!(Block::of(torch).first, Block::of(block::WALL_TORCH).first);
+    assert_eq!(value(torch, Facing), 2);
+    let button = place(block::STONE_BUTTON, SOUTH, 0.5, 0.0);
+    assert_eq!((value(button, Face), value(button, Facing)), (1, 1));
+    let ladder = place(block::LADDER, NORTH, 0.5, 0.0);
+    assert_eq!(value(ladder, Facing), 0);
+    assert_eq!(value(place(block::OAK_LEAVES, UP, 1.0, 0.0), Persistent), 0);
+}
+
+#[test]
+fn slabs_and_candles_add_up() {
+    let mut site = Site::new();
+    let above = step(site.stone, UP);
+    site.place(block::OAK_SLAB, site.stone, UP, 1.0).unwrap();
+    let double = site.place(block::OAK_SLAB, above, UP, 0.5).unwrap();
+    assert_eq!(value(double, Property::Slab), 2);
+    assert_eq!(look(&site.game, above), double);
+    // The next one goes on top.
+    site.place(block::OAK_SLAB, above, UP, 1.0).unwrap();
+    assert_eq!(value(look(&site.game, step(above, UP)), Property::Slab), 1);
+
+    let beside = step(site.stone, EAST);
+    site.game
+        .borrow_mut()
+        .world
+        .edits
+        .set(beside.0, beside.1, beside.2, block::STONE)
+        .unwrap();
+    let candles = step(beside, UP);
+    site.place(block::CANDLE, beside, UP, 1.0).unwrap();
+    for amount in 1..4 {
+        site.place(block::CANDLE, candles, UP, 0.5).unwrap();
+        assert_eq!(value(look(&site.game, candles), Property::Amount), amount);
+    }
+}
+
+#[test]
+fn doors_and_beds_have_two_parts() {
+    let mut site = Site::new();
+    let lower = step(site.stone, UP);
+    let upper = step(lower, UP);
+    let door = site.place(block::OAK_DOOR, site.stone, UP, 1.0).unwrap();
+    assert_eq!(value(door, Property::Tall), 1);
+    assert_eq!(value(look(&site.game, upper), Property::Tall), 0);
+
+    // A click opens both halves, with any item in the hand.
+    site.place(block::STONE, upper, SOUTH, 0.5);
+    for half in [lower, upper] {
+        assert_eq!(value(look(&site.game, half), Property::Open), 0);
+    }
+    // Without the block below, the door breaks.
+    site.client.dig(site.stone);
+    site.client.read();
+    for at in [site.stone, lower, upper] {
+        assert_eq!(look(&site.game, at), block::AIR);
+        assert_eq!(site.client.changes[&at], block::AIR);
+    }
+
+    let floor = site.stone;
+    site.game
+        .borrow_mut()
+        .world
+        .edits
+        .set(floor.0, floor.1, floor.2, block::STONE)
+        .unwrap();
+    site.turn(180.0);
+    site.place(block::WHITE_BED, floor, UP, 1.0).unwrap();
+    let (foot, head) = (lower, step(lower, NORTH));
+    assert_eq!(value(look(&site.game, foot), Property::Part), 1);
+    assert_eq!(value(look(&site.game, head), Property::Part), 0);
+    site.client.dig(head);
+    assert_eq!(look(&site.game, foot), block::AIR);
+}
+
+#[test]
+fn neighbours_connect() {
+    let mut site = Site::new();
+    let first = step(site.stone, UP);
+    let second = step(first, EAST);
+    site.place(block::OAK_FENCE, site.stone, UP, 1.0).unwrap();
+    site.place(block::OAK_FENCE, first, EAST, 0.5).unwrap();
+    assert_eq!(value(look(&site.game, first), Property::East), 0);
+    assert_eq!(value(look(&site.game, second), Property::West), 0);
+    assert_eq!(value(look(&site.game, second), Property::East), 1);
+    site.client.dig(second);
+    assert_eq!(value(look(&site.game, first), Property::East), 1);
+    site.client.dig(first);
+
+    // Stairs form a corner.
+    site.turn(180.0); // north
+    site.place(block::OAK_STAIRS, site.stone, UP, 1.0).unwrap();
+    site.turn(270.0); // east
+    let behind = step(first, NORTH);
+    let stone = step(site.stone, NORTH);
+    site.game
+        .borrow_mut()
+        .world
+        .edits
+        .set(stone.0, stone.1, stone.2, block::STONE)
+        .unwrap();
+    site.place(block::OAK_STAIRS, stone, UP, 1.0).unwrap();
+    let outer_right = 4;
+    assert_eq!(
+        value(look(&site.game, first), Property::Stairs),
+        outer_right
+    );
+    assert_eq!(value(look(&site.game, behind), Property::Stairs), 0);
+}
+
+#[test]
+fn refuses_what_is_not_possible() {
+    let mut site = Site::new();
+    let stone = site.stone;
+    let far = (stone.0 + 20, stone.1, stone.2);
+    site.client.dig(far);
+    site.client.dig((stone.0, 5000, stone.2));
+    assert_eq!(site.place(block::STONE, far, UP, 1.0), None);
+    assert_eq!(site.place(block::TORCH, stone, DOWN, 0.0), None);
+    // Not into the player.
+    let feet = [
+        f64::from(stone.0) + 0.5,
+        f64::from(stone.1) + 1.0,
+        f64::from(stone.2) + 0.5,
+    ];
+    site.client.stand(feet, 0.0, 90.0);
+    assert_eq!(site.place(block::STONE, stone, UP, 1.0), None);
+    assert!(site.place(block::TORCH, stone, UP, 1.0).is_some());
+    // The top and the bottom of the world.
+    let top = (stone.0, 319, stone.2);
+    site.client.stand([feet[0], 320.0, feet[2]], 0.0, 90.0);
+    site.game
+        .borrow_mut()
+        .world
+        .edits
+        .set(top.0, 319, top.2, block::STONE)
+        .unwrap();
+    assert_eq!(site.place(block::STONE, top, UP, 1.0), None);
+}
+
+#[test]
+fn digging_under_water_and_plants() {
+    let game = start(&Ram::new());
+    let mut client = TestClient::enter(&game, "Tester_1");
+    let find = |wanted: u16, depth: i32| {
+        let terrain = game.borrow().world.terrain;
+        let near = (0..200i32).flat_map(|x| (0..200i32).map(move |z| (x * 8, z * 8)));
+        let mut columns = near.map(|(x, z)| (x, i32::from(terrain.column(x, z).ground), z));
+        columns.find(|&(x, y, z)| (1..=depth).all(|i| terrain.block(x, y + i, z) == wanted))
+    };
+    let mut dig = |(x, y, z): At| {
+        client.stand(
+            [f64::from(x) + 0.5, f64::from(y) + 1.0, f64::from(z) + 0.5],
+            0.0,
+            90.0,
+        );
+        client.dig((x, y, z));
+        client.read();
+        look(&game, (x, y, z))
+    };
+    let sea = find(block::WATER, 5).unwrap();
+    assert_eq!(dig(sea), block::WATER);
+    let meadow = find(block::SHORT_GRASS, 1).unwrap();
+    assert_eq!(dig(meadow), block::AIR);
+    assert_eq!(look(&game, step(meadow, UP)), block::AIR);
+}
+
+#[test]
+fn players_see_each_other() {
+    use play::clientbound::*;
+    let game = start(&Ram::new());
+    let mut first = TestClient::enter(&game, "Tester_1");
+    let mut second = TestClient::on(&game, "Tester_2");
+    let (_, packets) = second.join();
+    let count = |packets: &[Packet], id| packets.iter().filter(|p| p.0 == id).count();
+    assert_eq!(
+        count(&packets, PLAYER_INFO_UPDATE),
+        2,
+        "both are in the list"
+    );
+    assert_eq!(count(&packets, ADD_ENTITY), 1);
+    second.collect_chunks(packets);
+
+    let tick = |first: &mut TestClient| {
+        first.now += 50;
+        first.read()
+    };
+    let packets = tick(&mut first);
+    let list = [SYSTEM_CHAT, PLAYER_INFO_UPDATE, ADD_ENTITY, SET_ENTITY_DATA];
+    assert_eq!(ids(&packets), list);
+    let mut entity = Reader(&packets[2].1);
+    let id = entity.varint();
+    assert_eq!(entity.uuid(), Some([b'2'; 16]));
+    let (x, y, z) = game.borrow().spawn;
+    entity.varint();
+    assert_eq!(entity.f64(), Some(f64::from(x) + 0.5));
+
+    // Small and large moves, and none.
+    let at = [f64::from(x) + 1.5, f64::from(y), f64::from(z) + 0.5];
+    second.stand(at, 90.0, 0.0);
+    let packets = tick(&mut first);
+    assert_eq!(ids(&packets), [MOVE_ENTITY_POS_ROT, ROTATE_HEAD]);
+    let mut moved = Reader(&packets[0].1);
+    assert_eq!((moved.varint(), moved.varint()), (id, Some(1)));
+    assert_eq!(
+        (moved.i16(), moved.i16(), moved.i16()),
+        (Some(4096), Some(0), Some(0))
+    );
+    assert_eq!((moved.u8(), moved.u8()), (Some(64), Some(0)));
+    assert_eq!(tick(&mut first), []);
+    second.stand([at[0] + 20.0, at[1], at[2]], 90.0, 0.0);
+    assert_eq!(ids(&tick(&mut first)), [ENTITY_POSITION_SYNC]);
+
+    // The item in the hand, sneaking and waving.
+    second.hold(5);
+    second.write(play::serverbound::PLAYER_INPUT, |p| p.u8(0x20));
+    second.write(play::serverbound::PUNCH, |_| {});
+    let packets = tick(&mut first);
+    assert_eq!(
+        ids(&packets),
+        [SWING_ANIMATION, SET_ENTITY_DATA, SET_EQUIPMENT]
+    );
+    let own = ids(&second.read());
+    assert!(!own.contains(&SWING_ANIMATION), "not to the player itself");
+
+    // Out of sight and back.
+    second.stand([at[0] + 500.0, at[1], at[2]], 0.0, 0.0);
+    assert_eq!(ids(&tick(&mut first)), [REMOVE_ENTITIES]);
+    second.stand(at, 0.0, 0.0);
+    assert_eq!(
+        ids(&tick(&mut first)),
+        [ADD_ENTITY, SET_ENTITY_DATA, SET_EQUIPMENT]
+    );
+
+    second.session.leave(&mut game.borrow_mut());
+    let packets = tick(&mut first);
+    assert_eq!(
+        ids(&packets),
+        [SYSTEM_CHAT, REMOVE_ENTITIES, PLAYER_INFO_REMOVE]
+    );
+    assert_eq!(game.borrow().online(), 1);
+}
+
+#[test]
+fn chat_reaches_everyone() {
+    let game = start(&Ram::new());
+    let mut clients = [1, 2].map(|i| TestClient::enter(&game, &format!("Tester_{i}")));
+    clients.iter_mut().for_each(|c| drop(c.read()));
+    let long = "ü".repeat(256);
+    for text in ["hello", &long] {
+        clients[0].write(play::serverbound::CHAT, |p| {
+            p.string(text);
+            p.repeat(&[0], 16 + 1 + 1 + 3 + 1);
+        });
+        for client in &mut clients {
+            let packets = client.read();
+            assert_eq!(packets.len(), 1);
+            let expected = format!("<Tester_1> {text}");
+            let contents = &packets[0].1;
+            assert_eq!(contents[1..3], (expected.len() as u16).to_be_bytes());
+            assert_eq!(&contents[3..contents.len() - 1], expected.as_bytes());
+        }
+    }
+}
+
+#[test]
+fn a_name_is_only_used_once_and_places_are_limited() {
+    let game = start(&Ram::new());
+    let mut old = TestClient::enter(&game, "Tester_1");
+    let mut others = [1, 2, 3, 4].map(|i| TestClient::enter(&game, &format!("Tester_{i}")));
+    old.read();
+    assert!(old.closed);
+    old.session.leave(&mut game.borrow_mut());
+    assert_eq!(game.borrow().online(), 4);
+    let mut fifth = TestClient::on(&game, "Tester_5");
+    let (_, packets) = fifth.join_unchecked();
+    assert_eq!(ids(&packets), [play::clientbound::DISCONNECT]);
+    assert!(fifth.closed);
+    others.iter_mut().for_each(|c| drop(c.read()));
+    assert!(others.iter().all(|c| !c.closed));
+}
+
+#[test]
+fn middle_click_picks_the_block() {
+    use play::clientbound::*;
+    let mut site = Site::new();
+    let (x, y, z) = site.stone;
+    let packed = i64::from(x) << 38 | i64::from(z) << 12 | i64::from(y);
+    site.client
+        .write(play::serverbound::PICK_ITEM_FROM_BLOCK, |p| {
+            p.i64(packed);
+            p.u8(0);
+        });
+    let packets = site.client.read();
+    assert_eq!(ids(&packets), [SET_PLAYER_INVENTORY, SET_HELD_SLOT]);
+    let mut slot = Reader(&packets[0].1);
+    assert_eq!((slot.varint(), slot.varint()), (Some(0), Some(1)));
+    assert_eq!(slot.varint(), item_for(block::STONE));
+}
+
+/// Many random clicks by two players must look the same to everyone, also after a restart.
+#[test]
+fn everyone_sees_the_same_world() {
+    let mut seed = 5u32;
+    let mut random = move |below: i32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        (seed >> 1) as i32 % below
+    };
+    let flash = Ram::new();
+    let game = start(&flash);
+    let mut clients = [1, 2].map(|i| TestClient::enter(&game, &format!("Tester_{i}")));
+    let (x, y, z) = game.borrow().spawn;
+    let mut built = 0;
+    for round in 0..30_000 {
+        // The second client is often slow, and misses news.
+        let who = random(2) as usize;
+        let (dx, dy, dz) = (random(12) - 6, random(8) - 4, random(12) - 6);
+        let at = (x + dx, y + dy, z + dz);
+        let client = &mut clients[who];
+        if random(50) == 0 {
+            let place = [dx, dy, dz].map(f64::from);
+            let place = [
+                f64::from(x) + place[0],
+                f64::from(y) + place[1],
+                f64::from(z) + place[2],
+            ];
+            client.stand(place, random(720) as f32 - 360.0, random(180) as f32 - 90.0);
+        }
+        if random(3) == 0 {
+            client.dig(at);
+        } else {
+            client.hold(random(ITEMS.len() as i32 + 5));
+            let cursor = [0; 3].map(|_| random(100) as f32 / 100.0);
+            client.click(at, random(6), cursor);
+            built += 1;
+        }
+        clients[0].read();
+        if round % 500 == 0 {
+            clients[1].now += 50;
+            let packets = clients[1].read();
+            clients[1].collect_chunks(packets);
+        }
+    }
+    for client in &mut clients {
+        let packets = client.read();
+        client.collect_chunks(packets);
+    }
+    let third = TestClient::enter(&game, "Tester_3");
+    let changed = third.changes.len();
+    println!("{built} clicks left {changed} changed blocks");
+    assert!(changed > 500);
+    for (&at, &state) in &third.changes {
+        assert_eq!(look(&game, at), state, "{at:?}");
+    }
+    let terrain = game.borrow().world.terrain;
+    for client in &clients {
+        for (&(x, y, z), &state) in &client.changes {
+            let expected = third.changes.get(&(x, y, z)).copied();
+            assert_eq!(state, expected.unwrap_or_else(|| terrain.block(x, y, z)));
+        }
+        assert!(
+            third
+                .changes
+                .keys()
+                .all(|at| client.changes.contains_key(at))
+        );
+    }
+    let again = start(&flash);
+    let after_restart = TestClient::enter(&again, "Tester_1");
+    assert_eq!(after_restart.changes.len(), changed);
+    assert!(
+        after_restart.changes == third.changes,
+        "the restart lost changes"
+    );
+}
+
+/// More changes in one section than fit into one packet.
+#[test]
+fn large_buildings_arrive_completely() {
+    let game = start(&Ram::new());
+    {
+        let mut game = game.borrow_mut();
+        for i in 0..9000 {
+            let (x, y, z) = (i % 16, 100 + i / 256, i / 16 % 16);
+            game.world.edits.set(x, y, z, block::OAK_PLANKS).unwrap();
+            game.world
+                .edits
+                .set(x, y, z, block::STONE + (i % 7) as u16)
+                .unwrap();
+        }
+    }
+    let client = TestClient::enter(&game, "Tester_1");
+    assert_eq!(client.changes.len(), 9000);
+    for (&(x, y, z), &state) in &client.changes {
+        let i = (y - 100) * 256 + z * 16 + x;
+        assert_eq!(state, block::STONE + (i % 7) as u16);
+    }
+    println!("{} bytes for the join", client.bytes);
+}
+
+#[test]
+fn ores_appear_next_to_dug_blocks() {
+    let game = start(&Ram::new());
+    let terrain = game.borrow().world.terrain;
+    let mut client = TestClient::enter(&game, "Tester_1");
+    let (x, y, z) = game.borrow().spawn;
+    // A block that a player placed must stay what it is, even where an ore could be.
+    let near = (0..10_000).map(|i| (x + i % 10, y - 6 - i / 100, z + i / 10 % 10));
+    let mut near = near.filter(|&(x, y, z)| terrain.ore(x, y, z).is_some());
+    let own = near.next().unwrap();
+    game.borrow_mut()
+        .world
+        .edits
+        .set(own.0, own.1, own.2, block::STONE)
+        .unwrap();
+
+    for depth in 1..=(y - 1 + 64) {
+        let at = [
+            f64::from(x) + 0.5,
+            f64::from(y - depth) + 1.0,
+            f64::from(z) + 0.5,
+        ];
+        client.stand(at, 0.0, 90.0);
+        client.dig((x, y - depth, z));
+        client.read();
+    }
+    // The bottom of the shaft is bedrock, which is not protected in creative mode.
+    assert_eq!(look(&game, (x, -63, z)), block::AIR);
+    let mut ores = 0;
+    for (&at, &state) in &client.changes {
+        if at.0 == x && at.2 == z {
+            assert_eq!(state, block::AIR);
+        } else {
+            assert_eq!(Some(state), terrain.ore(at.0, at.1, at.2));
+            ores += 1;
+        }
+    }
+    assert!(ores > 2, "{ores}");
+    for face in [NORTH, SOUTH, WEST, EAST] {
+        for y in -63..y - 5 {
+            let at = step((x, y, z), face);
+            assert_eq!(
+                client.changes.get(&at).copied(),
+                terrain.ore(at.0, at.1, at.2)
+            );
+        }
+    }
+    client.stand(
+        [f64::from(own.0), f64::from(own.1) + 1.0, f64::from(own.2)],
+        0.0,
+        0.0,
+    );
+    client.dig(step(own, UP));
+    client.read();
+    assert_eq!(look(&game, own), block::STONE);
+}
+
+#[test]
+fn ores_are_as_common_as_they_should_be() {
+    let terrain = mc_core::terrain::Terrain::new(1);
+    let mut counts = std::collections::BTreeMap::new();
+    for y in -64..176 {
+        for (x, z) in (0..256 * 256).map(|i| (i % 256 - 100, i / 256 - 100)) {
+            if let Some(ore) = terrain.ore(x, y, z) {
+                *counts.entry((y >> 4, ore)).or_insert(0) += 1;
+            }
+        }
+    }
+    for level in -4..11 {
+        let mut line = format!("{:4}:", level * 16);
+        for (&(_, ore), &count) in counts.range((level, 0)..(level + 1, 0)) {
+            let share = f64::from(count) / f64::from(256 * 256 * 16) * 100.0;
+            line += &format!(" {ore} {share:.2}%");
+            assert!(share < 2.0);
+        }
+        println!("{line}");
+    }
+    let diamonds = |level| counts.get(&(level, block::DEEPSLATE_DIAMOND_ORE));
+    assert!(diamonds(-4) > diamonds(-2));
+    assert_eq!(counts.get(&(2, block::DIAMOND_ORE)), None);
+}
+
+#[test]
+fn players_appear_on_top_of_a_built_over_spawn_point() {
+    let game = start(&Ram::new());
+    let (x, y, z) = game.borrow().spawn;
+    for height in [0, 1, 3, 4, 5] {
+        let mut game = game.borrow_mut();
+        game.world
+            .edits
+            .set(x, y + height, z, block::STONE)
+            .unwrap();
+    }
+    let _client = TestClient::enter(&game, "Tester_1");
+    let at = game.borrow().players[0].as_ref().unwrap().at;
+    assert_eq!(at[1], f64::from(y + 6));
+}

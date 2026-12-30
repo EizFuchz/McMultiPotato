@@ -1,25 +1,28 @@
 //! One client's connection, from the first byte until it leaves.
 //!
 //! Knows nothing about sockets. The caller passes received bytes to [`Session::receive`], and then
-//! calls [`Session::send`] until it returns [`Output::Idle`].
+//! calls [`Session::send`] until it returns [`Output::Idle`]. All sessions share one [`Game`].
 
 use core::fmt::Write as _;
 
 use crate::{
+    blocks::{Direction, item_for},
     bytes::{Put, Reader, Writer},
     chunk,
+    edits::{Failed, Flash},
+    game::{Game, MAX_PLAYERS, Name, World, chat_message, unpack},
     generated::{
         CONFIGURATION,
         ids::{COMPRESSION_THRESHOLD, PROTOCOL, VERSION, packet, registry},
     },
-    terrain::Terrain,
+    others::{Others, item, list_player},
     varint,
 };
 
 /// Enough for the largest chunk. The tests check that this leaves room to spare.
 pub const SEND_BUFFER: usize = 4 * 1024;
 /// Longer packets are skipped. None of the ones the server needs come close.
-const MAX_RECEIVED: usize = 512;
+const MAX_RECEIVED: usize = 1024;
 /// The protocol's own limit.
 const MAX_PACKET: i32 = (1 << 21) - 1;
 
@@ -35,25 +38,10 @@ const SILENCE_MS: u64 = 30_000;
 
 /// Players can't go further from the middle of the world than this.
 const WORLD_LIMIT: f64 = 29_999_984.0;
-const ADVENTURE_MODE: i32 = 2;
+pub const CREATIVE_MODE: i32 = 1;
 const NOON: i32 = 6000;
-
-/// The world all players share.
-pub struct World {
-    pub terrain: Terrain,
-    /// Where players appear: the block at their feet.
-    pub spawn: (i32, i32, i32),
-}
-
-impl World {
-    pub fn new(seed: u32) -> Self {
-        let terrain = Terrain::new(seed);
-        Self {
-            spawn: terrain.spawn(),
-            terrain,
-        }
-    }
-}
+/// How often others are seen to move.
+const LOOK_MS: u64 = 50;
 
 /// Memory for producing the bytes to send. All sessions can share one.
 pub struct Workspace {
@@ -84,7 +72,7 @@ pub enum Output {
     Buffer(usize),
     /// Send these bytes, then call again.
     Static(&'static [u8]),
-    /// Nothing to send. Call again after receiving something, and at least once a second.
+    /// Nothing to send. Call again after receiving something, and every 50 ms.
     Idle,
     /// Close the connection.
     Close,
@@ -94,25 +82,22 @@ pub enum Output {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Invalid;
 
-/// Server-wide facts for the server list.
-#[derive(Debug, Clone, Copy)]
-pub struct ServerInfo {
-    pub online: usize,
-    pub max_players: usize,
-}
-
 pub struct Session {
     frames: Frames,
     client: Client,
 }
 
+impl Default for Session {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Session {
-    /// `id` must be unique among the players that are online.
-    pub fn new(id: i32) -> Self {
+    pub fn new() -> Self {
         Self {
             frames: Frames::new(),
             client: Client {
-                id,
                 state: State::Handshake,
                 compressed: false,
                 closing: false,
@@ -125,6 +110,16 @@ impl Session {
         }
     }
 
+    /// Gives up the player's place. Call this when the connection has ended.
+    pub fn leave<F: Flash>(&mut self, game: &mut Game<F>) {
+        if let State::Play(play) = &self.client.state
+            && play.is_current(game)
+        {
+            game.leave(play.slot);
+        }
+        self.client.closing = true;
+    }
+
     /// Whether the client is in the world.
     pub fn is_playing(&self) -> bool {
         matches!(self.client.state, State::Play(_))
@@ -133,7 +128,7 @@ impl Session {
     /// Number of chunks sent so far.
     pub fn chunks_sent(&self) -> u32 {
         match &self.client.state {
-            State::Play(play) => play.chunks.as_ref().map_or(0, |chunks| chunks.total),
+            State::Play(play) => play.chunks.total,
             _ => 0,
         }
     }
@@ -144,23 +139,16 @@ impl Session {
     }
 
     /// Takes any number of received bytes.
-    pub fn receive(&mut self, data: &[u8]) -> Result<(), Invalid> {
+    pub fn receive<F: Flash>(&mut self, data: &[u8], game: &mut Game<F>) -> Result<(), Invalid> {
         self.client.heard = true;
-        self.frames.receive(data, |frame| self.client.handle(frame))
+        self.frames
+            .receive(data, |frame| self.client.handle(frame, game))
     }
 
     /// Produces the next bytes to send. `now` is in milliseconds since any fixed moment.
-    pub fn send(
-        &mut self,
-        now: u64,
-        info: ServerInfo,
-        world: &World,
-        work: &mut Workspace,
-    ) -> Output {
+    pub fn send<F: Flash>(&mut self, now: u64, game: &mut Game<F>, work: &mut Workspace) -> Output {
         let mut out = Writer::new(&mut work.out);
-        let output = self
-            .client
-            .send(now, info, world, &mut work.chunk, &mut out);
+        let output = self.client.send(now, game, &mut work.chunk, &mut out);
         if out.overflowed() {
             debug_assert!(false, "the send buffer is too small");
             return Output::Close;
@@ -229,9 +217,8 @@ impl Frames {
 }
 
 struct Client {
-    id: i32,
     state: State,
-    /// Whether packets use the format with compression.
+    /// Whether packets use the format with compression, see [`Writer::packet`].
     compressed: bool,
     closing: bool,
     /// The answer to the client's last request. Clients wait for it before they go on.
@@ -242,11 +229,14 @@ struct Client {
     name: Name,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is no heap to move it to")]
 enum State {
     Handshake,
     Status,
     Login,
     Configuration,
+    /// The client is ready, but has no place in the game yet.
+    Joining,
     Play(Play),
 }
 
@@ -262,16 +252,31 @@ enum Reply {
 
 /// A client that is in the world.
 struct Play {
+    /// The place in [`Game::players`], and the number of the player's entity.
+    slot: usize,
+    id: i32,
     /// Whether the client has confirmed where it stands. Until then it reports old positions.
     placed: bool,
-    /// Set once the client knows where it appears.
-    chunks: Option<Chunks>,
+    chunks: Chunks,
     /// Starts with the time of joining.
     last_keep_alive: Option<u64>,
+    /// Up to where the player has read the news.
+    news: u32,
+    others: Others,
+    next_look: u64,
+    /// The last action of the client that has been handled.
+    done: Option<i32>,
+    /// The items in the hotbar, and after them the one in the other hand. 0 is none.
+    items: [i32; 10],
+    selected: usize,
+    /// Whether the client has to be told about a new item in the selected place.
+    picked: bool,
+    /// Whether a change could not be stored.
+    failed: Option<Failed>,
 }
 
 impl Client {
-    fn handle(&mut self, mut frame: &[u8]) -> Result<(), Invalid> {
+    fn handle<F: Flash>(&mut self, mut frame: &[u8], game: &mut Game<F>) -> Result<(), Invalid> {
         if self.compressed {
             let mut reader = Reader(frame);
             if reader.varint().ok_or(Invalid)? != 0 {
@@ -288,16 +293,13 @@ impl Client {
             State::Login => self.login(id, packet),
             State::Configuration => {
                 if id == packet::configuration::serverbound::FINISH_CONFIGURATION {
-                    self.state = State::Play(Play {
-                        placed: false,
-                        chunks: None,
-                        last_keep_alive: None,
-                    });
+                    self.state = State::Joining;
                     self.reply = Some(Reply::Join);
                 }
                 Some(())
             }
-            State::Play(ref mut play) => play.handle(id, packet),
+            State::Joining => Some(()),
+            State::Play(ref mut play) => play.handle(id, packet, game),
         }
         .ok_or(Invalid)
     }
@@ -352,11 +354,10 @@ impl Client {
         Some(())
     }
 
-    fn send(
+    fn send<F: Flash>(
         &mut self,
         now: u64,
-        info: ServerInfo,
-        world: &World,
+        game: &mut Game<F>,
         scratch: &mut chunk::Scratch,
         out: &mut Writer,
     ) -> Output {
@@ -373,15 +374,25 @@ impl Client {
         match self.reply.take() {
             Some(Reply::Configuration) => return Output::Static(CONFIGURATION),
             Some(Reply::Join) => {
-                self.write_join(info, world, out);
-                if let State::Play(play) = &mut self.state {
-                    play.chunks = Some(Chunks::around(world.spawn.0 >> 4, world.spawn.2 >> 4));
+                let news = game.news.now(); // includes that this player has joined
+                if let Some(slot) = game.join(&self.name, self.uuid) {
+                    write_join(slot, game, out);
+                    self.state = State::Play(Play::new(slot, news, game));
+                } else {
+                    out.packet(true, |p| {
+                        p.varint(packet::play::clientbound::DISCONNECT);
+                        p.text(&["The server is full"]);
+                    });
+                    self.closing = true;
                 }
             }
-            Some(reply) => self.write_reply(reply, info, out),
+            Some(reply) => self.write_reply(reply, game.online(), out),
             None => {
                 if let State::Play(play) = &mut self.state {
-                    play.send(now, world, scratch, out);
+                    if !play.is_current(game) {
+                        return Output::Close; // someone with the same name has joined
+                    }
+                    play.send(now, game, scratch, out);
                 }
             }
         }
@@ -391,28 +402,27 @@ impl Client {
         }
     }
 
-    fn write_reply(&mut self, reply: Reply, info: ServerInfo, out: &mut Writer) {
+    fn write_reply(&mut self, reply: Reply, online: usize, out: &mut Writer) {
         use packet::{login, status};
         match reply {
-            Reply::Status => packet(out, false, |p| {
+            Reply::Status => out.packet(false, |p| {
                 let mut json = Text::default();
                 let _ = write!(
                     json,
-                    r#"{{"version":{{"name":"{VERSION}","protocol":{PROTOCOL}}},"players":{{"max":{},"online":{}}},"description":"Minecraft on an ESP32, written in Rust"}}"#,
-                    info.max_players, info.online
+                    r#"{{"version":{{"name":"{VERSION}","protocol":{PROTOCOL}}},"players":{{"max":{MAX_PLAYERS},"online":{online}}},"description":"Minecraft on an ESP32, written in Rust"}}"#
                 );
                 p.varint(status::clientbound::STATUS_RESPONSE);
                 p.string(json.as_str());
             }),
             Reply::Pong(value) => {
-                packet(out, false, |p| {
+                out.packet(false, |p| {
                     p.varint(status::clientbound::PONG_RESPONSE);
                     p.i64(value);
                 });
                 self.closing = true;
             }
             Reply::WrongVersion => {
-                packet(out, false, |p| {
+                out.packet(false, |p| {
                     let mut json = Text::default();
                     let _ = write!(
                         json,
@@ -424,12 +434,12 @@ impl Client {
                 self.closing = true;
             }
             Reply::LoginSuccess => {
-                packet(out, false, |p| {
+                out.packet(false, |p| {
                     p.varint(login::clientbound::LOGIN_COMPRESSION);
                     p.varint(COMPRESSION_THRESHOLD as i32);
                 });
                 self.compressed = true;
-                packet(out, true, |p| {
+                out.packet(true, |p| {
                     p.varint(login::clientbound::LOGIN_FINISHED);
                     p.put(&self.uuid);
                     p.string(self.name.as_str());
@@ -440,95 +450,197 @@ impl Client {
             Reply::Join | Reply::Configuration => unreachable!("handled by `send`"),
         }
     }
+}
 
-    /// Everything the client needs before the first chunk.
-    fn write_join(&self, info: ServerInfo, world: &World, out: &mut Writer) {
-        use packet::play::clientbound::*;
-        const OVERWORLD: &str = "minecraft:overworld";
-        packet(out, true, |p| {
-            p.varint(LOGIN);
-            p.i32(self.id);
-            p.bool(false); // hardcore
-            p.varint(1);
-            p.string(OVERWORLD); // all dimensions
-            p.varint(info.max_players as i32);
-            p.varint(VIEW_DISTANCE);
-            p.varint(VIEW_DISTANCE); // simulation distance
-            p.bool(false); // reduced debug info
-            p.bool(true); // respawn screen
-            p.bool(false); // limited crafting
-            p.varint(registry::DIMENSION_OVERWORLD);
-            p.string(OVERWORLD); // this dimension
-            p.i64(0); // hashed seed
-            p.varint(ADVENTURE_MODE);
-            p.varint(0); // no previous game mode
-            p.bool(false); // debug world
-            p.bool(false); // flat world
-            p.bool(false); // no death location
-            p.varint(0); // portal cooldown
-            p.varint(63); // sea level
-            p.bool(false); // online mode
-            p.bool(false); // enforces secure chat
-        });
-        packet(out, true, |p| {
-            const ADD_PLAYER: u8 = 0x01;
-            const GAME_MODE: u8 = 0x04;
-            const LISTED: u8 = 0x08;
-            p.varint(PLAYER_INFO_UPDATE);
-            p.u8(ADD_PLAYER | GAME_MODE | LISTED);
-            p.varint(1);
-            p.put(&self.uuid);
-            p.string(self.name.as_str());
-            p.varint(0); // no properties
-            p.varint(ADVENTURE_MODE);
-            p.bool(true);
-        });
-        packet(out, true, |p| {
-            p.varint(SET_TIME);
-            p.i64(0); // age of the world
-            p.varint(1);
-            p.varint(registry::CLOCK_OVERWORLD);
-            p.varint(NOON);
-            p.f32(0.0);
-            p.f32(0.0); // the clock stands still
-        });
-        packet(out, true, |p| {
-            p.varint(PLAYER_POSITION);
-            p.varint(1); // number of this teleport
-            let (x, y, z) = world.spawn;
-            for value in [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5] {
-                p.f64(value);
-            }
-            for _ in 0..3 {
-                p.f64(0.0); // velocity
-            }
-            p.f32(0.0); // yaw
-            p.f32(0.0); // pitch
-            p.i32(0); // all values are absolute
-        });
-        packet(out, true, |p| {
-            const START_WAITING_FOR_CHUNKS: u8 = 13;
-            p.varint(GAME_EVENT);
-            p.u8(START_WAITING_FOR_CHUNKS);
-            p.f32(0.0);
-        });
-    }
+/// Everything the client needs before the first chunk.
+fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
+    let Some(player) = &game.players[slot] else {
+        return;
+    };
+    use packet::play::clientbound::*;
+    const OVERWORLD: &str = "minecraft:overworld";
+    out.packet(true, |p| {
+        p.varint(LOGIN);
+        p.i32(player.id);
+        p.bool(false); // hardcore
+        p.varint(1);
+        p.string(OVERWORLD); // all dimensions
+        p.varint(MAX_PLAYERS as i32);
+        p.varint(VIEW_DISTANCE);
+        p.varint(VIEW_DISTANCE); // simulation distance
+        p.bool(false); // reduced debug info
+        p.bool(true); // respawn screen
+        p.bool(false); // limited crafting
+        p.varint(registry::DIMENSION_OVERWORLD);
+        p.string(OVERWORLD); // this dimension
+        p.i64(0); // hashed seed
+        p.varint(CREATIVE_MODE);
+        p.varint(0); // no previous game mode
+        p.bool(false); // debug world
+        p.bool(false); // flat world
+        p.bool(false); // no death location
+        p.varint(0); // portal cooldown
+        p.varint(63); // sea level
+        p.bool(false); // online mode
+        p.bool(false); // enforces secure chat
+    });
+    list_player(out, player);
+    out.packet(true, |p| {
+        p.varint(SET_TIME);
+        p.i64(0); // age of the world
+        p.varint(1);
+        p.varint(registry::CLOCK_OVERWORLD);
+        p.varint(NOON);
+        p.f32(0.0);
+        p.f32(0.0); // the clock stands still
+    });
+    out.packet(true, |p| {
+        p.varint(PLAYER_POSITION);
+        p.varint(1); // number of this teleport
+        player.at.iter().for_each(|&c| p.f64(c));
+        for _ in 0..3 {
+            p.f64(0.0); // velocity
+        }
+        p.f32(0.0); // yaw
+        p.f32(0.0); // pitch
+        p.i32(0); // all values are absolute
+    });
+    out.packet(true, |p| {
+        const START_WAITING_FOR_CHUNKS: u8 = 13;
+        p.varint(GAME_EVENT);
+        p.u8(START_WAITING_FOR_CHUNKS);
+        p.f32(0.0);
+    });
 }
 
 impl Play {
-    fn handle(&mut self, id: i32, mut packet: Reader) -> Option<()> {
+    fn new<F>(slot: usize, news: u32, game: &Game<F>) -> Self {
+        Self {
+            slot,
+            id: game.players[slot].as_ref().map_or(0, |player| player.id),
+            placed: false,
+            chunks: Chunks::around(game.spawn.0 >> 4, game.spawn.2 >> 4),
+            last_keep_alive: None,
+            news,
+            others: Others::new(),
+            next_look: 0,
+            done: None,
+            items: [0; 10],
+            selected: 0,
+            picked: false,
+            failed: None,
+        }
+    }
+
+    /// Whether the place in the game still belongs to this connection.
+    fn is_current<F>(&self, game: &Game<F>) -> bool {
+        let player = game.players[self.slot].as_ref();
+        player.is_some_and(|player| player.id == self.id)
+    }
+
+    fn handle<F: Flash>(&mut self, id: i32, packet: Reader, game: &mut Game<F>) -> Option<()> {
+        if !self.is_current(game) {
+            return Some(());
+        }
+        self.act(id, packet, game)?;
+        // The item in the hand can change in several ways.
+        if let Some(player) = &mut game.players[self.slot] {
+            player.held = self.items[self.selected];
+        }
+        Some(())
+    }
+
+    fn act<F: Flash>(&mut self, id: i32, mut packet: Reader, game: &mut Game<F>) -> Option<()> {
         use packet::play::serverbound::*;
+        const SNEAK_KEY: u8 = 0x20;
+        let player = game.players[self.slot].as_mut()?;
         match id {
             ACCEPT_TELEPORTATION => self.placed = true,
-            MOVE_PLAYER_POS | MOVE_PLAYER_POS_ROT if self.placed => {
-                let (x, _y, z) = (packet.f64()?, packet.f64()?, packet.f64()?);
-                if let Some(chunks) = &mut self.chunks {
-                    chunks.target = (chunk_of(x), chunk_of(z));
+            MOVE_PLAYER_POS | MOVE_PLAYER_POS_ROT | MOVE_PLAYER_ROT if self.placed => {
+                if id != MOVE_PLAYER_ROT {
+                    let mut at = [packet.f64()?, packet.f64()?, packet.f64()?];
+                    if at.iter().any(|c| c.is_nan()) {
+                        return Some(());
+                    }
+                    at.iter_mut()
+                        .for_each(|c| *c = c.clamp(-WORLD_LIMIT, WORLD_LIMIT));
+                    player.at = at;
+                    self.chunks.target = (chunk_of(at[0]), chunk_of(at[2]));
+                }
+                if id != MOVE_PLAYER_POS {
+                    let (yaw, pitch) = (packet.f32()?, packet.f32()?);
+                    if yaw.is_finite() && pitch.is_finite() {
+                        (player.yaw, player.pitch) = (yaw, pitch);
+                    }
                 }
             }
-            CHUNK_BATCH_RECEIVED => {
-                if let Some(chunks) = &mut self.chunks {
-                    chunks.awaiting_client = false;
+            PLAYER_INPUT => player.sneaking = packet.u8()? & SNEAK_KEY != 0,
+            CHUNK_BATCH_RECEIVED => self.chunks.awaiting_client = false,
+            PLAYER_ACTION => {
+                const START_DIGGING: i32 = 0;
+                let action = packet.varint()?;
+                let at = unpack(packet.i64()?);
+                packet.u8()?; // the side
+                if action == START_DIGGING {
+                    // In creative mode, blocks break right away.
+                    let result = game.dig(self.slot, at);
+                    self.finish(result, packet.varint()?);
+                }
+            }
+            USE_ITEM_ON => {
+                let hand = packet.varint()?;
+                let at = unpack(packet.i64()?);
+                let face = Direction::new(packet.varint()?)?;
+                let cursor = [packet.f32()?, packet.f32()?, packet.f32()?];
+                packet.take(2)?; // inside a block, at the world border
+                let place = if hand == 0 { self.selected } else { 9 };
+                let result = game.click(self.slot, self.items[place], at, face, cursor);
+                self.finish(result, packet.varint()?);
+            }
+            USE_ITEM => {
+                packet.varint()?; // the hand
+                self.finish(Ok(()), packet.varint()?);
+            }
+            SET_CARRIED_ITEM => {
+                let selected = usize::try_from(packet.i16()?).ok()?;
+                self.selected = selected.min(8);
+            }
+            SET_CREATIVE_MODE_SLOT => {
+                let place = match packet.i16()? {
+                    slot @ 36..=45 => slot as usize - 36,
+                    _ => return Some(()), // only the hands matter
+                };
+                let count = packet.varint()?;
+                self.items[place] = if count > 0 { packet.varint()? } else { 0 };
+            }
+            PICK_ITEM_FROM_BLOCK => {
+                use crate::blocks::Blocks as _;
+                let at = unpack(packet.i64()?);
+                if let Some(item) = item_for(game.world.block(at)) {
+                    match self.items[..9].iter().position(|&i| i == item) {
+                        Some(place) => self.selected = place,
+                        None => self.items[self.selected] = item,
+                    }
+                    self.picked = true;
+                }
+            }
+            PUNCH => {
+                let entity = self.id;
+                game.news.publish(Some(self.slot), |p| {
+                    const WHACK: i32 = 1;
+                    const TICKS: i32 = 6;
+                    p.varint(packet::play::clientbound::SWING_ANIMATION);
+                    p.varint(entity);
+                    p.varint(0); // main hand
+                    p.varint(WHACK);
+                    p.varint(TICKS);
+                });
+            }
+            CHAT => {
+                let name = player.name;
+                let message = packet.string()?;
+                if message.chars().count() <= 256 {
+                    game.say(&["<", name.as_str(), "> ", message]);
                 }
             }
             _ => {}
@@ -536,18 +648,76 @@ impl Play {
         Some(())
     }
 
-    fn send(&mut self, now: u64, world: &World, scratch: &mut chunk::Scratch, out: &mut Writer) {
+    /// Remembers to confirm an action, once everything it changed has been sent.
+    fn finish(&mut self, result: Result<(), Failed>, action: i32) {
+        self.done = self.done.max(Some(action));
+        if let Err(failed) = result {
+            self.failed = Some(failed);
+        }
+    }
+
+    fn send<F: Flash>(
+        &mut self,
+        now: u64,
+        game: &mut Game<F>,
+        scratch: &mut chunk::Scratch,
+        out: &mut Writer,
+    ) {
+        use packet::play::clientbound::*;
         // The first one waits a full interval too. The client answers these right away, even in the
         // moment after joining when it can't send yet, and then it gives up the connection.
         let last = *self.last_keep_alive.get_or_insert(now);
         if now >= last + KEEP_ALIVE_MS {
             self.last_keep_alive = Some(now);
-            packet(out, true, |p| {
-                p.varint(packet::play::clientbound::KEEP_ALIVE);
+            out.packet(true, |p| {
+                p.varint(KEEP_ALIVE);
                 p.i64(now as i64);
             });
-        } else if let Some(chunks) = &mut self.chunks {
-            chunks.send(world, scratch, out);
+        }
+        if game.news.read(&mut self.news, self.slot, out).is_err() {
+            // Some blocks may have changed, so everything has to be sent again.
+            self.news = game.news.now();
+            self.chunks.sent = 0;
+        }
+        if self.news == game.news.now()
+            && let Some(action) = self.done.take()
+        {
+            // The client now replaces its own guess with what the server sent.
+            out.packet(true, |p| {
+                p.varint(BLOCK_CHANGED_ACK);
+                p.varint(action);
+            });
+        }
+        if let Some(failed) = self.failed.take() {
+            let reason = match failed {
+                Failed::Full => "There is no space left to save changes",
+                Failed::Broken => "The change could not be saved",
+            };
+            out.packet(true, |p| chat_message(p, &[reason]));
+        }
+        if core::mem::take(&mut self.picked) {
+            let place = self.selected as i32;
+            out.packet(true, |p| {
+                p.varint(SET_PLAYER_INVENTORY);
+                p.varint(place);
+                item(p, self.items[self.selected]);
+            });
+            out.packet(true, |p| {
+                p.varint(SET_HELD_SLOT);
+                p.varint(place);
+            });
+        }
+        if now >= self.next_look && out.space() >= 1024 {
+            self.next_look = now + LOOK_MS;
+            let (x, z) = self.chunks.target;
+            let is_visible = |at: &[f64; 3]| {
+                let (dx, dz) = (chunk_of(at[0]) - x, chunk_of(at[2]) - z);
+                dx.abs().max(dz.abs()) <= VIEW_DISTANCE
+            };
+            self.others.send(self.slot, &game.players, is_visible, out);
+        }
+        if out.is_empty() {
+            self.chunks.send(&mut game.world, scratch, out);
         }
     }
 }
@@ -565,6 +735,20 @@ struct Chunks {
     awaiting_client: bool,
     /// Chunks sent since the player joined.
     total: u32,
+    /// The chunk that was sent last, if players changed something there.
+    changed: Option<Changed>,
+}
+
+/// What still has to be sent of the changes in a chunk.
+///
+/// The changes follow the chunk instead of being part of it. That way the client works out the
+/// light itself, just as it does when someone builds.
+struct Changed {
+    chunk: (i32, i32),
+    /// One bit for each section with changes.
+    sections: u32,
+    /// The first layer to send of the lowest of these sections.
+    layer: usize,
 }
 
 const _: () = assert!(WINDOW * WINDOW <= u128::BITS as i32);
@@ -578,6 +762,7 @@ impl Chunks {
             batch: None,
             awaiting_client: false,
             total: 0,
+            changed: None,
         }
     }
 
@@ -596,7 +781,7 @@ impl Chunks {
             return;
         }
         let (x, z) = self.target;
-        packet(out, true, |p| {
+        out.packet(true, |p| {
             p.varint(SET_CHUNK_CACHE_CENTER);
             p.varint(x);
             p.varint(z);
@@ -608,7 +793,7 @@ impl Chunks {
                 if new_x.abs().max(new_z.abs()) <= VIEW_DISTANCE {
                     sent |= 1 << ((new_z + VIEW_DISTANCE) * WINDOW + new_x + VIEW_DISTANCE);
                 } else {
-                    packet(out, true, |p| {
+                    out.packet(true, |p| {
                         p.varint(FORGET_LEVEL_CHUNK);
                         p.i32(old_z + oz); // yes, in this order
                         p.i32(old_x + ox);
@@ -621,8 +806,19 @@ impl Chunks {
     }
 
     /// Writes the next chunk, if there is one and the client is ready for it.
-    fn send(&mut self, world: &World, scratch: &mut chunk::Scratch, out: &mut Writer) {
+    fn send<F: Flash>(
+        &mut self,
+        world: &mut World<F>,
+        scratch: &mut chunk::Scratch,
+        out: &mut Writer,
+    ) {
         use packet::play::clientbound::*;
+        if let Some(changed) = &mut self.changed {
+            if changed.send(world, out).is_err() || changed.sections == 0 {
+                self.changed = None;
+            }
+            return;
+        }
         self.follow(out);
         if !out.is_empty() || self.awaiting_client {
             return;
@@ -633,16 +829,18 @@ impl Chunks {
         match (nearest, self.batch) {
             (Some(((x, z), bit)), batch) if batch.is_none_or(|n| n < MAX_BATCH) => {
                 if batch.is_none() {
-                    packet(out, true, |p| p.varint(CHUNK_BATCH_START));
+                    out.packet(true, |p| p.varint(CHUNK_BATCH_START));
                 }
                 let (cx, cz) = self.target;
-                chunk::write(out, scratch, &world.terrain, cx + x, cz + z);
+                let chunk = (cx + x, cz + z);
+                chunk::write(out, scratch, &world.terrain, chunk.0, chunk.1);
+                self.changed = Changed::find(world, chunk);
                 self.sent |= bit;
                 self.total += 1;
                 self.batch = Some(batch.unwrap_or(0) + 1);
             }
             (_, Some(count)) => {
-                packet(out, true, |p| {
+                out.packet(true, |p| {
                     p.varint(CHUNK_BATCH_FINISHED);
                     p.varint(count.into());
                 });
@@ -653,48 +851,102 @@ impl Chunks {
         }
     }
 }
+impl Changed {
+    fn find<F: Flash>(world: &mut World<F>, chunk: (i32, i32)) -> Option<Self> {
+        let mut sections = 0;
+        let found = world
+            .edits
+            .for_each(chunk, |position, _| sections |= 1 << (position / 4096));
+        (found.is_ok() && sections != 0).then_some(Self {
+            chunk,
+            sections,
+            layer: 0,
+        })
+    }
+
+    /// Writes the changes in as many layers of a section as fit into one packet.
+    fn send<F: Flash>(&mut self, world: &mut World<F>, out: &mut Writer) -> Result<(), Failed> {
+        /// Each one takes up to 4 bytes.
+        const MOST: usize = (SEND_BUFFER - 32) / 4;
+        let section = self.sections.trailing_zeros();
+        let first = self.layer;
+
+        // Only the newest change at each position counts, and it comes first.
+        let mut positions = Positions::new(section);
+        let layer = |position: u32| position as usize % 4096 / 256;
+        let mut counts = [0; 16];
+        world.edits.for_each(self.chunk, |position, _| {
+            if positions.insert(position) {
+                counts[layer(position)] += 1;
+            }
+        })?;
+        let mut end = first;
+        let mut count = 0;
+        while end < 16 && count + counts[end] <= MOST {
+            count += counts[end];
+            end += 1;
+        }
+
+        let mut positions = Positions::new(section);
+        let mut result = Ok(());
+        if count > 0 {
+            out.packet(true, |p| {
+                p.varint(packet::play::clientbound::SECTION_BLOCKS_UPDATE);
+                let bits = |value: i32, count: u32| i64::from(value) & ((1 << count) - 1);
+                let y = section as i32 + (crate::terrain::MIN_Y >> 4);
+                let (x, z) = self.chunk;
+                p.i64(bits(x, 22) << 42 | bits(z, 22) << 20 | bits(y, 20));
+                p.varint(count as i32);
+                result = world.edits.for_each(self.chunk, |position, state| {
+                    if positions.insert(position) && (first..end).contains(&layer(position)) {
+                        let (x, z, y) = (position & 15, position >> 4 & 15, position >> 8 & 15);
+                        p.varint((u32::from(state) << 12 | x << 8 | z << 4 | y) as i32);
+                    }
+                });
+            });
+        }
+        if end == 16 {
+            self.sections &= self.sections - 1;
+            self.layer = 0;
+        } else {
+            self.layer = end;
+        }
+        result
+    }
+}
+
+/// A set of block positions in one section of a chunk.
+struct Positions {
+    section: u32,
+    bits: [u32; 128],
+}
+
+impl Positions {
+    fn new(section: u32) -> Self {
+        Self {
+            section,
+            bits: [0; 128],
+        }
+    }
+
+    /// Returns whether the position is in the section and was not in the set before.
+    fn insert(&mut self, position: u32) -> bool {
+        let word = &mut self.bits[position as usize % 4096 / 32];
+        let bit = 1 << (position % 32);
+        let is_new = position / 4096 == self.section && *word & bit == 0;
+        if is_new {
+            *word |= bit;
+        }
+        is_new
+    }
+}
+
 /// The chunk coordinate that contains block coordinate `position`.
 fn chunk_of(position: f64) -> i32 {
     let position = position.clamp(-WORLD_LIMIT, WORLD_LIMIT);
     let truncated = position as i32;
     let block = truncated - i32::from(f64::from(truncated) > position);
     block >> 4
-}
-
-/// Writes one uncompressed packet. `compressed` picks the format, see [`Client::compressed`].
-fn packet(out: &mut Writer, compressed: bool, contents: impl FnOnce(&mut Writer)) {
-    let start = out.len();
-    if compressed {
-        out.u8(0); // this packet is not compressed
-    }
-    contents(out);
-    let mut len = [0; varint::MAX_LEN];
-    let n = varint::write((out.len() - start) as i32, &mut len);
-    out.insert(start, &len[..n]);
-}
-
-/// A player name: 1 to 16 letters, digits and underscores.
-#[derive(Default)]
-struct Name {
-    bytes: [u8; 16],
-    len: usize,
-}
-
-impl Name {
-    fn new(text: &str) -> Option<Self> {
-        let valid = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-        if text.is_empty() || text.len() > 16 || !text.bytes().all(valid) {
-            return None;
-        }
-        let mut name = Self::default();
-        name.bytes[..text.len()].copy_from_slice(text.as_bytes());
-        name.len = text.len();
-        Some(name)
-    }
-
-    fn as_str(&self) -> &str {
-        str::from_utf8(&self.bytes[..self.len]).unwrap_or_default()
-    }
 }
 
 /// A short formatted text. Anything that does not fit is cut off.

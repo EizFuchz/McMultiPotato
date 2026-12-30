@@ -11,15 +11,21 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod blocks;
 pub mod bytes;
 pub mod chunk;
 pub mod deflate;
+pub mod edits;
+pub mod game;
+mod ores;
+mod others;
 pub mod session;
 pub mod terrain;
 pub mod varint;
 
 /// Numbers from the official server's data reports. See the `codegen` crate.
 pub mod generated {
+    pub mod blocks;
     pub mod ids;
 
     /// Every packet of the configuration phase, ready to send.

@@ -173,7 +173,7 @@ impl Tree {
 
 /// Different numbers for each use of the seed, so that they are independent.
 #[derive(Clone, Copy)]
-enum Salt {
+pub(crate) enum Salt {
     Land = 1,
     Mountains,
     Ridges,
@@ -182,6 +182,7 @@ enum Salt {
     Humidity,
     Plants,
     Trees,
+    Ores,
 }
 
 impl Terrain {
@@ -190,7 +191,7 @@ impl Terrain {
     }
 
     /// A repeatable random number for a position.
-    fn random(&self, salt: Salt, x: i32, z: i32) -> u32 {
+    pub(crate) fn random(&self, salt: Salt, x: i32, z: i32) -> u32 {
         let mut h = self.seed ^ (salt as u32).wrapping_mul(0x9E37_79B9);
         h = (h ^ x as u32).wrapping_mul(0x85EB_CA77);
         h ^= h >> 15;

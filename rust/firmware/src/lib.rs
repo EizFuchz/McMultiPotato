@@ -3,5 +3,6 @@
 #![no_std]
 
 pub mod status;
+pub mod storage;
 pub mod update;
 pub mod wifi;

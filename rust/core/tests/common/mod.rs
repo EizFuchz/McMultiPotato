@@ -2,6 +2,8 @@
 
 #![allow(dead_code, reason = "each test program uses a different part")]
 
+pub mod client;
+
 use mc_core::bytes::Reader;
 
 pub struct Chunk {

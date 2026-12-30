@@ -22,6 +22,9 @@ pub trait Put {
     fn u16(&mut self, value: u16) {
         self.put(&value.to_be_bytes());
     }
+    fn i16(&mut self, value: i16) {
+        self.put(&value.to_be_bytes());
+    }
     fn i32(&mut self, value: i32) {
         self.put(&value.to_be_bytes());
     }
@@ -48,6 +51,30 @@ pub trait Put {
     fn string(&mut self, text: &str) {
         self.varint(text.len() as i32);
         self.put(text.as_bytes());
+    }
+    /// Writes a text component without any formatting, made of several parts.
+    fn text(&mut self, parts: &[&str]) {
+        const NBT_STRING: u8 = 8;
+        let chars = || parts.iter().flat_map(|part| part.chars());
+        let mut len = Counter::default();
+        chars().for_each(|c| java_char(&mut len, c));
+        self.u8(NBT_STRING);
+        self.u16(len.0 as u16);
+        chars().for_each(|c| java_char(self, c));
+    }
+}
+
+/// Writes a character in Java's own variant of UTF-8, which has no codes of 4 bytes.
+fn java_char<P: Put + ?Sized>(out: &mut P, c: char) {
+    if c == '\0' {
+        out.put(&[0xC0, 0x80]);
+    } else if c.len_utf8() < 4 {
+        out.put(c.encode_utf8(&mut [0; 4]).as_bytes());
+    } else {
+        for half in c.encode_utf16(&mut [0; 2]) {
+            let bits = |shift: u16| 0x80 | (*half >> shift & 0x3F) as u8;
+            out.put(&[0xE0 | (*half >> 12) as u8, bits(6), bits(0)]);
+        }
     }
 }
 
@@ -86,6 +113,23 @@ impl<'a> Writer<'a> {
 
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    /// How many more bytes fit.
+    pub fn space(&self) -> usize {
+        self.buffer.len() - self.len
+    }
+
+    /// Writes one uncompressed packet. `compression` says whether that has to be marked.
+    pub fn packet(&mut self, compression: bool, contents: impl FnOnce(&mut Self)) {
+        let start = self.len;
+        if compression {
+            self.u8(0); // this packet is not compressed
+        }
+        contents(self);
+        let mut len = [0; varint::MAX_LEN];
+        let n = varint::write((self.len - start) as i32, &mut len);
+        self.insert(start, &len[..n]);
     }
 
     /// Whether something did not fit. The contents are useless then.
@@ -140,6 +184,12 @@ impl<'a> Reader<'a> {
     pub fn u16(&mut self) -> Option<u16> {
         self.array().map(u16::from_be_bytes)
     }
+    pub fn i16(&mut self) -> Option<i16> {
+        self.array().map(i16::from_be_bytes)
+    }
+    pub fn f32(&mut self) -> Option<f32> {
+        self.array().map(f32::from_be_bytes)
+    }
     pub fn i64(&mut self) -> Option<i64> {
         self.array().map(i64::from_be_bytes)
     }
@@ -173,6 +223,16 @@ mod tests {
         assert_eq!(writer.written(), b"abcdef");
         writer.insert(0, b"xyz");
         assert!(writer.overflowed());
+    }
+
+    #[test]
+    fn text_uses_javas_encoding() {
+        let mut buffer = [0; 20];
+        let mut writer = Writer::new(&mut buffer);
+        writer.text(&["aé", "\u{1F600}"]);
+        let grin = [0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80];
+        assert_eq!(writer.written()[..6], [8, 0, 9, b'a', 0xC3, 0xA9]);
+        assert_eq!(writer.written()[6..], grin);
     }
 
     #[test]

@@ -13,3 +13,6 @@ update-key.txt
 
 # Mojang's server file and the lists made from it
 mc-data/
+
+# What was built on the PC version
+world-*.dat

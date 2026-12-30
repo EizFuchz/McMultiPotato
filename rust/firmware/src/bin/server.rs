@@ -3,7 +3,7 @@
 #![no_std]
 #![no_main]
 
-use core::sync::atomic::{AtomicI32, AtomicUsize, Ordering::Relaxed};
+use core::sync::atomic::Ordering::Relaxed;
 
 use embassy_executor::Spawner;
 use embassy_net::{Stack, StackResources, tcp::TcpSocket};
@@ -13,35 +13,40 @@ use esp_backtrace as _;
 use esp_hal::{clock::CpuClock, timer::timg::TimerGroup};
 use firmware::{
     status::{self, write_all},
+    storage::{self, WorldFlash},
     update, wifi,
 };
 use log::info;
-use mc_core::session::{Output, SEND_BUFFER, ServerInfo, Session, Workspace, World};
+use mc_core::{
+    edits::{Edits, Index},
+    game::{Game, MAX_PLAYERS},
+    session::{Output, SEND_BUFFER, Session, Workspace},
+};
 use static_cell::{ConstStaticCell, StaticCell};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 const PORT: u16 = 25565;
-const MAX_PLAYERS: usize = 4;
-/// Decides what the world looks like.
+/// Decides what the world looks like. Changing it also removes everything that was built.
 const SEED: u32 = 1;
 /// Heap for the Wi-Fi driver, on top of what the bootloader leaves behind.
 const EXTRA_HEAP_BYTES: usize = 18 * 1024;
-
-static ONLINE: AtomicUsize = AtomicUsize::new(0);
-static NEXT_ID: AtomicI32 = AtomicI32::new(1);
+/// How often to look for news while a client sends nothing.
+const TICK: Duration = Duration::from_millis(50);
 
 struct Buffers {
     rx: [u8; 2 * 1024],
     tx: [u8; 8 * 1024],
 }
 
-/// What all players share.
+/// What all players share. It is only locked while nothing has to be waited for, so a slow client
+/// never holds up the others.
 struct Shared {
-    world: World,
-    /// Held only while nothing has to be waited for, so a slow client never holds up the others.
-    work: Mutex<NoopRawMutex, &'static mut Workspace>,
+    game: Game<'static, WorldFlash>,
+    work: &'static mut Workspace,
 }
+
+type SharedMutex = Mutex<NoopRawMutex, Shared>;
 
 impl Buffers {
     const fn new() -> Self {
@@ -67,18 +72,32 @@ async fn main(spawner: Spawner) -> ! {
         RESOURCES.init(StackResources::new()),
     );
 
+    // SAFETY: The updater also uses the flash chip, but a different part of it. Neither can
+    // interrupt the other, because both run in this executor and never wait during an operation.
+    let flash = unsafe { peripherals.FLASH.clone_unchecked() };
+    static INDEX: ConstStaticCell<Index> = ConstStaticCell::new(Index::new());
+    let begin = Instant::now();
+    let flash = WorldFlash::new(flash).expect("unknown flash chip");
+    let edits = Edits::open(flash, storage::SECTORS, SEED, INDEX.take()).expect("broken storage");
+    let (used, size) = edits.usage();
+    status::WORLD_PAGES.store(used, Relaxed);
+    let time = begin.elapsed().as_millis();
+    info!("World opened in {time} ms, {used} of {size} pages used");
+
     static WORKSPACE: ConstStaticCell<Workspace> = ConstStaticCell::new(Workspace::new());
-    static SHARED: StaticCell<Shared> = StaticCell::new();
-    let shared = SHARED.init(Shared {
-        world: World::new(SEED),
-        work: Mutex::new(WORKSPACE.take()),
-    });
+    static SHARED: StaticCell<SharedMutex> = StaticCell::new();
+    let shared = SHARED.init(Mutex::new(Shared {
+        game: Game::new(SEED, edits),
+        work: WORKSPACE.take(),
+    }));
 
     static BUFFERS: ConstStaticCell<[Buffers; MAX_PLAYERS]> =
         ConstStaticCell::new([const { Buffers::new() }; MAX_PLAYERS]);
     for buffers in BUFFERS.take() {
         spawner.spawn(serve_player(stack, buffers, shared).unwrap());
     }
+
+    spawner.spawn(tidy_up(shared).unwrap());
 
     static UPDATE: ConstStaticCell<update::Buffers> = ConstStaticCell::new(update::Buffers::new());
     spawner.spawn(update::serve(stack, peripherals.FLASH, UPDATE.take()).unwrap());
@@ -90,24 +109,34 @@ async fn main(spawner: Spawner) -> ! {
     status::serve(stack).await
 }
 
+/// Keeps space free in the world storage, in small steps.
+#[embassy_executor::task]
+async fn tidy_up(shared: &'static SharedMutex) {
+    loop {
+        Timer::after_millis(500).await;
+        // Errors are in the log already, and the next change reports them to the player.
+        let _ = shared.lock().await.game.world.edits.tidy_up();
+    }
+}
+
 /// Serves one connection at a time.
 #[embassy_executor::task(pool_size = MAX_PLAYERS)]
 async fn serve_player(
     stack: Stack<'static>,
     buffers: &'static mut Buffers,
-    shared: &'static Shared,
+    shared: &'static SharedMutex,
 ) {
     loop {
         let mut socket = TcpSocket::new(stack, &mut buffers.rx, &mut buffers.tx);
         socket.set_timeout(Some(Duration::from_secs(30)));
         socket.set_nagle_enabled(false);
         if socket.accept(PORT).await.is_ok() {
-            let mut session = Session::new(NEXT_ID.fetch_add(1, Relaxed));
+            let mut session = Session::new();
             let reason = run(&mut socket, &mut session, shared).await;
             if session.is_playing() {
-                ONLINE.fetch_sub(1, Relaxed);
                 info!("{} left: {reason}", session.name());
             }
+            session.leave(&mut shared.lock().await.game);
             // Lets the client read the last packet before the connection ends.
             socket.close();
             let _ = with_timeout(Duration::from_secs(2), socket.flush()).await;
@@ -121,52 +150,50 @@ async fn serve_player(
 async fn run(
     socket: &mut TcpSocket<'_>,
     session: &mut Session,
-    shared: &'static Shared,
+    shared: &'static SharedMutex,
 ) -> &'static str {
     let mut received = [0; 256];
     loop {
-        let info = ServerInfo {
-            online: ONLINE.load(Relaxed),
-            max_players: MAX_PLAYERS,
-        };
         // With enough space for the largest result, writing it below never has to wait.
         while socket.may_send() && socket.send_capacity() - socket.send_queue() < SEND_BUFFER {
             Timer::after_millis(2).await;
         }
-        let mut work = shared.work.lock().await;
-        let chunks = session.chunks_sent();
+        let mut guard = shared.lock().await;
+        let Shared { game, work } = &mut *guard;
+        let (chunks, was_playing) = (session.chunks_sent(), session.is_playing());
         let begin = Instant::now();
-        let output = session.send(begin.as_millis(), info, &shared.world, &mut work);
+        let output = session.send(begin.as_millis(), game, work);
         if let Output::Buffer(n) = output
             && session.chunks_sent() != chunks
         {
             status::count_chunk(begin.elapsed(), n);
         }
+        if session.is_playing() && !was_playing {
+            info!("{} joined", session.name());
+        }
         let written = match output {
             Output::Buffer(n) => write_all(socket, &work.out[..n]).await,
             Output::Static(bytes) => {
-                drop(work);
+                drop(guard);
                 write_all(socket, bytes).await
             }
             Output::Close => return "closed by the server",
             Output::Idle => {
-                drop(work);
+                drop(guard);
                 let read = socket.read(&mut received);
-                let n = match with_timeout(Duration::from_millis(500), read).await {
+                let n = match with_timeout(TICK, read).await {
                     Ok(Ok(0)) => return "disconnected",
                     Ok(Ok(n)) => n,
                     Ok(Err(_)) => return "connection lost",
-                    Err(_) => continue, // time to check for due packets
+                    Err(_) => continue,
                 };
-                let was_playing = session.is_playing();
-                let result = session.receive(&received[..n]);
-                if session.is_playing() && !was_playing {
-                    ONLINE.fetch_add(1, Relaxed);
-                    info!("{} joined", session.name());
-                }
-                if result.is_err() {
+                let game = &mut shared.lock().await.game;
+                let begin = Instant::now();
+                if session.receive(&received[..n], game).is_err() {
                     return "sent invalid data";
                 }
+                status::count_action(begin.elapsed());
+                status::WORLD_PAGES.store(game.world.edits.usage().0, Relaxed);
                 continue;
             }
         };

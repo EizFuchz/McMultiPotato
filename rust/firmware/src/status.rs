@@ -19,6 +19,9 @@ static CHUNKS: AtomicU32 = AtomicU32::new(0);
 static CHUNK_BYTES: AtomicU32 = AtomicU32::new(0);
 static CHUNK_MICROS: AtomicU32 = AtomicU32::new(0);
 static SLOWEST_CHUNK: AtomicU32 = AtomicU32::new(0);
+static SLOWEST_ACTION: AtomicU32 = AtomicU32::new(0);
+/// How many pages of the world storage are in use.
+pub static WORLD_PAGES: AtomicU32 = AtomicU32::new(0);
 
 /// Adds a chunk to the statistics. Interruptions by Wi-Fi count towards its time.
 pub fn count_chunk(time: Duration, bytes: usize) {
@@ -29,18 +32,23 @@ pub fn count_chunk(time: Duration, bytes: usize) {
     SLOWEST_CHUNK.fetch_max(micros, Relaxed);
 }
 
+/// Notes how long it took to handle received data, including storing changes.
+pub fn count_action(time: Duration) {
+    SLOWEST_ACTION.fetch_max(time.as_micros() as u32, Relaxed);
+}
+
 pub async fn serve(stack: Stack<'static>) -> ! {
     let mut rx = [0; 64];
-    let mut tx = [0; 256];
+    let mut tx = [0; 300];
     loop {
         let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
         socket.set_timeout(Some(Duration::from_secs(5)));
         if socket.accept(PORT).await.is_ok() {
             let heap = esp_alloc::HEAP.stats();
-            let mut line = heapless::String::<300>::new();
+            let mut line = heapless::String::<360>::new();
             let _ = writeln!(
                 line,
-                "uptime_s={} heap_size={} heap_used={} heap_peak={} wifi_failures={} rssi={} power={} chunks={} chunk_bytes={} chunk_us={} chunk_us_max={}",
+                "uptime_s={} heap_size={} heap_used={} heap_peak={} wifi_failures={} rssi={} power={} chunks={} chunk_bytes={} chunk_us={} chunk_us_max={} action_us_max={} world_pages={}",
                 Instant::now().as_secs(),
                 heap.size,
                 heap.current_usage,
@@ -52,6 +60,8 @@ pub async fn serve(stack: Stack<'static>) -> ! {
                 CHUNK_BYTES.load(Relaxed) / CHUNKS.load(Relaxed).max(1),
                 CHUNK_MICROS.load(Relaxed) / CHUNKS.load(Relaxed).max(1),
                 SLOWEST_CHUNK.load(Relaxed),
+                SLOWEST_ACTION.load(Relaxed),
+                WORLD_PAGES.load(Relaxed),
             );
             if write_all(&mut socket, line.as_bytes()).await.is_ok() {
                 socket.close();

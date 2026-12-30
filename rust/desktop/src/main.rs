@@ -1,41 +1,73 @@
 //! Runs the server on a PC, for testing with a real client.
 //!
 //! Usage: `desktop [address] [seed]`. By default only programs on this PC can connect.
+//! What players build is kept in `world-<seed>.dat` in the current folder.
+
+mod storage;
 
 use std::{
     env,
     io::{self, ErrorKind, Read, Write},
     net::{TcpListener, TcpStream},
-    sync::atomic::{AtomicI32, AtomicUsize, Ordering::Relaxed},
+    sync::{Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
 };
 
-use mc_core::session::{Output, ServerInfo, Session, Workspace, World};
+use mc_core::{
+    edits::{Edits, Index},
+    game::Game,
+    session::{Output, Session, Workspace},
+};
+use storage::FileFlash;
 
-/// As many as the ESP32 has buffers for.
-const MAX_PLAYERS: usize = 4;
+struct Server {
+    game: Mutex<Game<'static, FileFlash>>,
+    begin: Instant,
+}
 
-static ONLINE: AtomicUsize = AtomicUsize::new(0);
-static NEXT_ID: AtomicI32 = AtomicI32::new(1);
+impl Server {
+    /// If one connection crashed, the others can go on.
+    fn game(&self) -> MutexGuard<'_, Game<'static, FileFlash>> {
+        self.game.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 fn main() -> io::Result<()> {
     let address = env::args().nth(1).unwrap_or("127.0.0.1:25565".into());
     let seed = env::args()
         .nth(2)
         .map_or(1, |s| s.parse().expect("the seed must be a number"));
-    let world: &World = Box::leak(Box::new(World::new(seed)));
+    let file = format!("world-{seed}.dat");
+    let flash = FileFlash::open(&file)?;
+    let index = Box::leak(Box::new(Index::new()));
+    let edits = Edits::open(flash, storage::SECTORS, seed, index)
+        .map_err(|_| io::Error::other(format!("cannot use {file}")))?;
+    let (used, size) = edits.usage();
+    println!("World {seed} is in {file}, {used} of {size} pages used");
+
+    let server: &Server = Box::leak(Box::new(Server {
+        game: Mutex::new(Game::new(seed, edits)),
+        begin: Instant::now(),
+    }));
+    thread::spawn(|| {
+        loop {
+            thread::sleep(Duration::from_millis(500));
+            if server.game().world.edits.tidy_up().is_err() {
+                println!("The world storage failed");
+            }
+        }
+    });
     let listener = TcpListener::bind(&address)?;
-    println!("Listening on {address}, world {seed}");
+    println!("Listening on {address}");
     for stream in listener.incoming() {
         let stream = stream?;
         thread::spawn(move || {
-            let mut session = Session::new(NEXT_ID.fetch_add(1, Relaxed));
+            let mut session = Session::new();
             let begin = Instant::now();
             let mut sent = 0;
-            let result = serve(stream, &mut session, world, begin, &mut sent);
+            let result = serve(stream, &mut session, server, &mut sent);
             if session.is_playing() {
-                ONLINE.fetch_sub(1, Relaxed);
                 println!(
                     "{} left after {:.0} s and {sent} bytes: {}",
                     session.name(),
@@ -43,6 +75,7 @@ fn main() -> io::Result<()> {
                     result.map_or_else(|e| e.to_string(), |()| "closed by the server".into()),
                 );
             }
+            session.leave(&mut server.game());
         });
     }
     Ok(())
@@ -51,22 +84,22 @@ fn main() -> io::Result<()> {
 fn serve(
     mut stream: TcpStream,
     session: &mut Session,
-    world: &World,
-    begin: Instant,
+    server: &Server,
     sent: &mut usize,
 ) -> io::Result<()> {
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(Duration::from_millis(500)))?;
+    stream.set_read_timeout(Some(Duration::from_millis(50)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     let mut work = Box::new(Workspace::new());
     let mut received = [0; 1024];
     loop {
-        let info = ServerInfo {
-            online: ONLINE.load(Relaxed),
-            max_players: MAX_PLAYERS,
-        };
-        let now = begin.elapsed().as_millis() as u64;
-        let bytes = match session.send(now, info, world, &mut work) {
+        let now = server.begin.elapsed().as_millis() as u64;
+        let was_playing = session.is_playing();
+        let output = session.send(now, &mut server.game(), &mut work);
+        if session.is_playing() && !was_playing {
+            println!("{} joined", session.name());
+        }
+        let bytes = match output {
             Output::Buffer(n) => &work.out[..n],
             Output::Static(bytes) => bytes,
             Output::Close => return Ok(()),
@@ -74,20 +107,14 @@ fn serve(
                 let n = match stream.read(&mut received) {
                     Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
                     Ok(n) => n,
-                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => 0,
+                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                        continue;
+                    }
                     Err(e) => return Err(e),
                 };
-                let was_playing = session.is_playing();
-                let result = if n > 0 {
-                    session.receive(&received[..n])
-                } else {
-                    Ok(())
-                };
-                if session.is_playing() && !was_playing {
-                    ONLINE.fetch_add(1, Relaxed);
-                    println!("{} joined", session.name());
-                }
-                result.map_err(|_| io::Error::from(ErrorKind::InvalidData))?;
+                session
+                    .receive(&received[..n], &mut server.game())
+                    .map_err(|_| io::Error::from(ErrorKind::InvalidData))?;
                 continue;
             }
         };

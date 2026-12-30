@@ -1,0 +1,815 @@
+//! How blocks are placed, broken and used.
+//!
+//! The generated table in [`crate::generated::blocks`] has the facts about every block. The rules
+//! here follow the original game where that matters for building, without redstone, growing or
+//! flowing water.
+
+use crate::{
+    generated::{
+        blocks::{BLOCKS, ITEMS},
+        ids::block::{AIR, WATER},
+    },
+    terrain::MIN_Y,
+};
+
+/// Stands for "no block" in the generated tables.
+pub const NONE: u16 = u16::MAX;
+
+pub mod flags {
+    /// Another block can take its place without breaking it first.
+    pub const REPLACEABLE: u8 = 1;
+    /// Players can't walk through it.
+    pub const SOLID: u8 = 2;
+    /// It breaks without a block below.
+    pub const STANDING: u8 = 4;
+    /// Fences connect to all of its sides.
+    pub const FULL: u8 = 8;
+    /// A click opens or closes it, or flips it.
+    pub const SWITCH: u8 = 16;
+    /// A click opens a window in the original game.
+    pub const MENU: u8 = 32;
+}
+
+/// How the direction of a new block is found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    Plain,
+    /// The front points to the player.
+    Front,
+    /// The front points away from the player.
+    Away,
+    /// It points away from the block that was clicked.
+    Side,
+    /// It points where the player looks.
+    Look,
+    Anvil,
+    Fence,
+    Gate,
+    HangingSign,
+    Hopper,
+    Pane,
+    Sign,
+    Stairs,
+    Trapdoor,
+    Vine,
+    Wall,
+    WoodenFence,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Property {
+    Amount,
+    Axis,
+    Bell,
+    Chest,
+    Down,
+    East,
+    Face,
+    Facing,
+    Half,
+    Hanging,
+    Hinge,
+    North,
+    Open,
+    Part,
+    Persistent,
+    Pointing,
+    Powered,
+    Rails,
+    Rotation,
+    Slab,
+    South,
+    Stairs,
+    Tall,
+    Up,
+    Waterlogged,
+    West,
+}
+
+/// A property, how many values it has, and by how much the state's number grows with each one.
+pub struct PropertyInfo(pub Property, pub u8, pub u16);
+
+pub struct Block {
+    /// The first of its states. They are numbered in a row.
+    pub first: u16,
+    pub default: u16,
+    /// The block that takes its place at a wall, or [`NONE`].
+    pub wall: u16,
+    pub rule: Rule,
+    pub flags: u8,
+    pub properties: &'static [PropertyInfo],
+}
+
+impl Block {
+    fn index(state: u16) -> usize {
+        BLOCKS.partition_point(|block| block.first <= state) - 1
+    }
+
+    pub fn of(state: u16) -> &'static Self {
+        &BLOCKS[Self::index(state)]
+    }
+
+    pub fn has(&self, flag: u8) -> bool {
+        self.flags & flag != 0
+    }
+
+    fn info(&self, property: Property) -> Option<&PropertyInfo> {
+        self.properties.iter().find(|info| info.0 == property)
+    }
+
+    /// The number of a property's value in one of the block's states.
+    pub fn get(&self, state: u16, property: Property) -> Option<u8> {
+        let &PropertyInfo(_, count, stride) = self.info(property)?;
+        Some(((state - self.first) / stride % u16::from(count)) as u8)
+    }
+
+    /// The state with another value. Nothing changes if the block doesn't have the property.
+    pub fn with(&self, state: u16, property: Property, value: u8) -> u16 {
+        match (self.info(property), self.get(state, property)) {
+            (Some(&PropertyInfo(_, count, stride)), Some(old)) if value < count => {
+                state - u16::from(old) * stride + u16::from(value) * stride
+            }
+            _ => state,
+        }
+    }
+
+    /// The values of `Facing`, which not all blocks have in the same order.
+    fn directions(&self) -> &'static [Direction] {
+        use Direction::*;
+        match self.info(Property::Facing).map(|info| info.1) {
+            Some(4) => &[North, South, West, East],
+            Some(5) => &[Down, North, South, West, East],
+            Some(6) => &[North, East, South, West, Up, Down],
+            _ => &[],
+        }
+    }
+
+    fn facing(&self, state: u16) -> Option<Direction> {
+        let value = self.get(state, Property::Facing)?;
+        self.directions().get(usize::from(value)).copied()
+    }
+
+    fn with_facing(&self, state: u16, direction: Direction) -> u16 {
+        match self.directions().iter().position(|&d| d == direction) {
+            Some(value) => self.with(state, Property::Facing, value as u8),
+            None => state,
+        }
+    }
+
+    fn is(&self, other: &Self) -> bool {
+        self.first == other.first
+    }
+}
+
+/// Property values that are true or false list `true` first.
+const TRUE: u8 = 0;
+const FALSE: u8 = 1;
+
+/// In the order the protocol uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Down,
+    Up,
+    North,
+    South,
+    West,
+    East,
+}
+
+use Direction::*;
+
+impl Direction {
+    pub const ALL: [Self; 6] = [Down, Up, North, South, West, East];
+
+    pub fn new(number: i32) -> Option<Self> {
+        Self::ALL.get(usize::try_from(number).ok()?).copied()
+    }
+
+    /// The nearest horizontal direction.
+    fn from_yaw(yaw: f32) -> Self {
+        [South, West, North, East][segment(yaw, 4)]
+    }
+
+    pub fn opposite(self) -> Self {
+        match self {
+            Down => Up,
+            Up => Down,
+            North => South,
+            South => North,
+            West => East,
+            East => West,
+        }
+    }
+
+    /// The next horizontal direction to the right.
+    fn clockwise(self) -> Self {
+        match self {
+            North => East,
+            East => South,
+            South => West,
+            West => North,
+            vertical => vertical,
+        }
+    }
+
+    fn step(self) -> (i32, i32, i32) {
+        match self {
+            Down => (0, -1, 0),
+            Up => (0, 1, 0),
+            North => (0, 0, -1),
+            South => (0, 0, 1),
+            West => (-1, 0, 0),
+            East => (1, 0, 0),
+        }
+    }
+
+    /// Whether it lies along X, Y or Z.
+    fn axis(self) -> u8 {
+        match self {
+            West | East => 0,
+            Down | Up => 1,
+            North | South => 2,
+        }
+    }
+
+    fn is_horizontal(self) -> bool {
+        self.axis() != 1
+    }
+
+    /// The property that says whether a block is connected in this direction.
+    fn property(self) -> Property {
+        match self {
+            Down => Property::Down,
+            Up => Property::Up,
+            North => Property::North,
+            South => Property::South,
+            West => Property::West,
+            East => Property::East,
+        }
+    }
+}
+
+const SIDES: [Direction; 4] = [North, East, South, West];
+
+/// Which of `count` equal parts of a full turn is nearest to an angle in degrees.
+fn segment(angle: f32, count: i32) -> usize {
+    // Rounds down, also below zero.
+    let scaled = angle.clamp(-1e6, 1e6) * count as f32 / 360.0 + 0.5;
+    let whole = scaled as i32;
+    let whole = whole - i32::from(whole as f32 > scaled);
+    whole.rem_euclid(count) as usize
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pos {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+}
+
+impl Pos {
+    pub fn next(self, direction: Direction) -> Self {
+        let (x, y, z) = direction.step();
+        Self {
+            x: self.x + x,
+            y: self.y + y,
+            z: self.z + z,
+        }
+    }
+
+    pub fn is_in_world(self) -> bool {
+        (MIN_Y..MIN_Y + 384).contains(&self.y)
+    }
+}
+
+/// Anything that knows which block is where.
+pub trait Blocks {
+    fn block(&mut self, at: Pos) -> u16;
+}
+
+/// A click on a block.
+#[derive(Clone, Copy, Debug)]
+pub struct Click {
+    pub at: Pos,
+    /// The side that was clicked.
+    pub face: Direction,
+    /// Where on the block, from 0 to 1 in each direction.
+    pub cursor: [f32; 3],
+    /// Where the player looks, in degrees.
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+impl Click {
+    fn player(&self) -> Direction {
+        Direction::from_yaw(self.yaw)
+    }
+
+    fn look(&self) -> Direction {
+        match self.pitch {
+            45.0.. => Down,
+            ..=-45.0 => Up,
+            _ => self.player(),
+        }
+    }
+
+    fn is_in_upper_half(&self) -> bool {
+        match self.face {
+            Up => false,
+            Down => true,
+            _ => self.cursor[1] > 0.5,
+        }
+    }
+}
+
+/// Most blocks that change at once. Taller stacks of plants stay in the air.
+const MAX_CHANGES: usize = 32;
+
+/// Blocks that change together.
+pub struct Changes {
+    changes: [(Pos, u16); MAX_CHANGES],
+    len: usize,
+}
+
+impl Changes {
+    pub fn iter(&self) -> impl Iterator<Item = (Pos, u16)> {
+        self.changes[..self.len].iter().copied()
+    }
+}
+
+/// Changes that belong together, on top of a world that stays as it is.
+pub struct Draft<'a, W> {
+    world: &'a mut W,
+    changes: [(Pos, u16); MAX_CHANGES],
+    len: usize,
+}
+
+impl<W: Blocks> Blocks for Draft<'_, W> {
+    fn block(&mut self, at: Pos) -> u16 {
+        match self.changes().iter().find(|change| change.0 == at) {
+            Some(change) => change.1,
+            None if at.is_in_world() => self.world.block(at),
+            None => AIR,
+        }
+    }
+}
+
+impl<'a, W: Blocks> Draft<'a, W> {
+    pub fn new(world: &'a mut W) -> Self {
+        let nowhere = Pos { x: 0, y: 0, z: 0 };
+        Self {
+            world,
+            changes: [(nowhere, AIR); MAX_CHANGES],
+            len: 0,
+        }
+    }
+
+    fn changes(&self) -> &[(Pos, u16)] {
+        &self.changes[..self.len]
+    }
+
+    pub fn finish(self) -> Changes {
+        Changes {
+            changes: self.changes,
+            len: self.len,
+        }
+    }
+
+    fn set(&mut self, at: Pos, state: u16) {
+        let known = self.changes().iter().position(|change| change.0 == at);
+        if !at.is_in_world() || known.is_none() && self.len == MAX_CHANGES {
+            return;
+        }
+        self.changes[known.unwrap_or(self.len)] = (at, state);
+        self.len += usize::from(known.is_none());
+    }
+
+    /// Breaks a block, and everything that can't stay without it.
+    pub fn remove(&mut self, at: Pos) {
+        let state = self.block(at);
+        let block = Block::of(state);
+        self.clear(at);
+        let partner = match (
+            block.get(state, Property::Tall),
+            block.get(state, Property::Part),
+            block.facing(state),
+        ) {
+            (Some(0), ..) => Some(at.next(Down)),
+            (Some(_), ..) => Some(at.next(Up)),
+            (_, Some(0), Some(facing)) => Some(at.next(facing.opposite())),
+            (_, Some(_), Some(facing)) => Some(at.next(facing)),
+            _ => None,
+        };
+        if let Some(partner) = partner
+            && Block::of(self.block(partner)).is(block)
+        {
+            self.clear(partner);
+        }
+        if let Some((other, single)) = self.other_half_of_chest(at, state) {
+            self.set(other, single);
+        }
+        let mut above = at.next(Up);
+        while self.len < MAX_CHANGES && Block::of(self.block(above)).has(flags::STANDING) {
+            self.clear(above);
+            above = above.next(Up);
+        }
+        self.settle();
+    }
+
+    /// Leaves air, or water if there is water around.
+    fn clear(&mut self, at: Pos) {
+        let state = self.block(at);
+        let wet = Block::of(state).get(state, Property::Waterlogged) == Some(TRUE);
+        let flooded = |draft: &mut Self| {
+            let around = [Up, North, South, West, East];
+            state != WATER
+                && around
+                    .iter()
+                    .any(|&side| draft.block(at.next(side)) == WATER)
+        };
+        let empty = if wet || flooded(self) { WATER } else { AIR };
+        self.set(at, empty);
+    }
+
+    /// The other half of a double chest, and its state as a single one.
+    fn other_half_of_chest(&mut self, at: Pos, state: u16) -> Option<(Pos, u16)> {
+        let block = Block::of(state);
+        let facing = block.facing(state)?;
+        let side = match block.get(state, Property::Chest)? {
+            1 => facing.clockwise(),
+            2 => facing.clockwise().opposite(),
+            _ => return None,
+        };
+        let other = at.next(side);
+        let state = self.block(other);
+        let same = Block::of(state).is(block);
+        same.then(|| (other, block.with(state, Property::Chest, 0)))
+    }
+
+    /// Opens, closes or flips the clicked block. Returns whether the click had a purpose.
+    pub fn interact(&mut self, click: &Click) -> bool {
+        let state = self.block(click.at);
+        let block = Block::of(state);
+        if !block.has(flags::SWITCH) {
+            return block.has(flags::MENU);
+        }
+        let property = match block.info(Property::Open) {
+            Some(_) => Property::Open,
+            None => Property::Powered,
+        };
+        let new = 1 - block.get(state, property).unwrap_or(FALSE);
+        let mut state = block.with(state, property, new);
+        if block.rule == Rule::Gate
+            && new == TRUE
+            && block.facing(state) == Some(click.player().opposite())
+        {
+            state = block.with_facing(state, click.player()); // gates open away from the player
+        }
+        self.set(click.at, state);
+        if let Some(half) = block.get(state, Property::Tall) {
+            let other = click.at.next(if half == 0 { Down } else { Up });
+            let other_state = self.block(other);
+            if Block::of(other_state).is(block) {
+                self.set(other, block.with(other_state, property, new));
+            }
+        }
+        true
+    }
+
+    /// Places the block that belongs to an item. Leaves no changes if that is not possible.
+    pub fn place(&mut self, item: i32, click: &Click) {
+        let index = usize::try_from(item).ok().and_then(|i| ITEMS.get(i));
+        let Some(block) = index.and_then(|&i| BLOCKS.get(usize::from(i))) else {
+            return;
+        };
+        let target = self.block(click.at);
+        if let Some(more) = add_to(block, target, Some(click)) {
+            self.set(click.at, more);
+            return;
+        }
+        let at = if is_replaceable(target) {
+            click.at
+        } else {
+            click.at.next(click.face)
+        };
+        let old = self.block(at);
+        if let Some(more) = add_to(block, old, None) {
+            self.set(at, more);
+            return;
+        }
+        if !at.is_in_world() || !is_replaceable(old) {
+            return;
+        }
+        let Some(state) = self.oriented(block, click, at) else {
+            return;
+        };
+        let block = Block::of(state); // a sign or torch at a wall is a different block
+        let water = if old == WATER { TRUE } else { FALSE };
+        let state = block.with(state, Property::Waterlogged, water);
+
+        let below = self.block(at.next(Down));
+        let stands = |below: u16| Block::of(below).has(flags::SOLID) || Block::of(below).is(block);
+        if block.has(flags::STANDING) && !stands(below) {
+            return;
+        }
+        let (state, second) = if block.info(Property::Tall).is_some() {
+            let upper = block.with(state, Property::Tall, 0);
+            let lower = block.with(state, Property::Tall, 1);
+            (lower, Some((at.next(Up), upper)))
+        } else if block.info(Property::Part).is_some() {
+            let head = block.with(state, Property::Part, 0);
+            let foot = block.with(state, Property::Part, 1);
+            (foot, Some((at.next(click.player()), head)))
+        } else {
+            (state, None)
+        };
+        if let Some((other, other_state)) = second {
+            let old = self.block(other);
+            if !other.is_in_world() || !is_replaceable(old) {
+                return;
+            }
+            let water = if old == WATER { TRUE } else { FALSE };
+            self.set(other, block.with(other_state, Property::Waterlogged, water));
+        }
+        let state = self.joined_to_chest(at, state);
+        self.set(at, state);
+        self.settle();
+    }
+
+    /// The state of a new block, as far as it depends on the click.
+    fn oriented(&mut self, block: &'static Block, click: &Click, at: Pos) -> Option<u16> {
+        use Property::{
+            Axis, Bell, Face, Half, Hanging, Hinge, Persistent, Pointing, Rails, Rotation, Slab,
+        };
+        let (face, player) = (click.face, click.player());
+        let mut block = block;
+        if block.wall != NONE {
+            match face {
+                Down if block.rule != Rule::HangingSign => return None,
+                Up if block.rule == Rule::HangingSign => return None,
+                Down | Up => {}
+                _ => block = &BLOCKS[usize::from(block.wall)],
+            }
+        }
+        let mut state = block.default;
+        let turn = |angle| segment(angle, 16) as u8;
+        match block.rule {
+            Rule::Front if block.directions().len() == 6 => {
+                state = block.with_facing(state, click.look().opposite());
+            }
+            Rule::Front => state = block.with_facing(state, player.opposite()),
+            Rule::Away | Rule::Gate | Rule::Stairs => state = block.with_facing(state, player),
+            Rule::Side => state = block.with_facing(state, face),
+            Rule::Look => state = block.with_facing(state, click.look()),
+            Rule::Anvil => state = block.with_facing(state, player.clockwise()),
+            Rule::Hopper => {
+                let out = if face.is_horizontal() {
+                    face.opposite()
+                } else {
+                    Down
+                };
+                state = block.with_facing(state, out);
+            }
+            Rule::Trapdoor => {
+                let front = if face.is_horizontal() {
+                    face
+                } else {
+                    player.opposite()
+                };
+                state = block.with_facing(state, front);
+            }
+            Rule::HangingSign if face.is_horizontal() => {
+                state = block.with_facing(state, face.clockwise());
+            }
+            Rule::Sign | Rule::HangingSign => {
+                state = block.with(state, Rotation, turn(click.yaw + 180.0));
+            }
+            Rule::Vine => {
+                let property = face.opposite().property();
+                block.info(property)?;
+                state = block.with(state, property, TRUE);
+            }
+            Rule::Plain => state = block.with(state, Rotation, turn(click.yaw)),
+            Rule::Fence | Rule::WoodenFence | Rule::Pane | Rule::Wall => {}
+        }
+        let upper = click.is_in_upper_half();
+        let hangs = face == Down;
+        for &PropertyInfo(property, ..) in block.properties {
+            let value = match property {
+                Axis => face.axis(),
+                Half | Slab => u8::from(!upper),
+                Face => {
+                    if face.is_horizontal() {
+                        state = block.with_facing(state, face);
+                    } else {
+                        state = block.with_facing(state, player);
+                    }
+                    [2, 0, 1, 1, 1, 1][face as usize]
+                }
+                Bell => {
+                    let side = if face.is_horizontal() {
+                        face.opposite()
+                    } else {
+                        player
+                    };
+                    state = block.with_facing(state, side);
+                    [1, 0, 2, 2, 2, 2][face as usize]
+                }
+                Hanging => u8::from(!hangs),
+                Pointing => u8::from(hangs),
+                Persistent => TRUE,
+                Rails => u8::from(player.axis() == 0),
+                Hinge => self.hinge(block, click, at),
+                _ => continue,
+            };
+            state = block.with(state, property, value);
+        }
+        Some(state)
+    }
+
+    /// Doors next to each other open to different sides. Otherwise the click decides.
+    fn hinge(&mut self, block: &Block, click: &Click, at: Pos) -> u8 {
+        let right = click.player().clockwise();
+        let mut is_door = |side| Block::of(self.block(at.next(side))).is(block);
+        match (is_door(right.opposite()), is_door(right)) {
+            (true, false) => return 1,
+            (false, true) => return 0,
+            _ => {}
+        }
+        let is_right = match click.player() {
+            North => click.cursor[0] > 0.5,
+            South => click.cursor[0] < 0.5,
+            West => click.cursor[2] < 0.5,
+            _ => click.cursor[2] > 0.5,
+        };
+        u8::from(is_right)
+    }
+
+    /// Joins a new chest with a single one beside it.
+    fn joined_to_chest(&mut self, at: Pos, state: u16) -> u16 {
+        let block = Block::of(state);
+        let (Some(0), Some(facing)) = (block.get(state, Property::Chest), block.facing(state))
+        else {
+            return state;
+        };
+        for (side, own, others) in [
+            (facing.clockwise(), 1, 2),
+            (facing.clockwise().opposite(), 2, 1),
+        ] {
+            let other = at.next(side);
+            let found = self.block(other);
+            if Block::of(found).is(block)
+                && block.facing(found) == Some(facing)
+                && block.get(found, Property::Chest) == Some(0)
+            {
+                self.set(other, block.with(found, Property::Chest, others));
+                return block.with(state, Property::Chest, own);
+            }
+        }
+        state
+    }
+
+    /// Adapts fences, walls, panes and stairs in and around the changed places.
+    fn settle(&mut self) {
+        for i in 0..self.len {
+            let (at, _) = self.changes[i];
+            let around = [North, East, South, West, Down].map(|side| at.next(side));
+            for at in [at].into_iter().chain(around) {
+                let old = self.block(at);
+                let new = self.connected(at, old);
+                if new != old {
+                    self.set(at, new);
+                }
+            }
+        }
+    }
+
+    /// The state of a block after looking at its neighbours.
+    fn connected(&mut self, at: Pos, mut state: u16) -> u16 {
+        let block = Block::of(state);
+        match block.rule {
+            Rule::Stairs => {
+                let shape = self.stairs_shape(at, state, block);
+                block.with(state, Property::Stairs, shape)
+            }
+            Rule::Fence | Rule::WoodenFence | Rule::Pane => {
+                for side in SIDES {
+                    let other = self.block(at.next(side));
+                    let connected = connects(block.rule, other, side);
+                    state = block.with(state, side.property(), u8::from(!connected));
+                }
+                state
+            }
+            Rule::Wall => {
+                let above = self.block(at.next(Up));
+                let above_block = Block::of(above);
+                let mut connected = [false; 4];
+                for (side, connected) in SIDES.into_iter().zip(&mut connected) {
+                    *connected = connects(block.rule, self.block(at.next(side)), side);
+                    let covered = above_block.has(flags::FULL)
+                        || above_block.rule == Rule::Wall
+                            && above_block.get(above, side.property()) != Some(0);
+                    let height = u8::from(*connected) + u8::from(*connected && covered);
+                    state = block.with(state, side.property(), height);
+                }
+                let straight = matches!(
+                    connected,
+                    [true, false, true, false] | [false, true, false, true]
+                );
+                let post_above = match above_block.rule {
+                    Rule::Wall => above_block.get(above, Property::Up) == Some(TRUE),
+                    _ => above != AIR && !above_block.has(flags::FULL),
+                };
+                let post = !straight || post_above;
+                block.with(state, Property::Up, u8::from(!post))
+            }
+            _ => state,
+        }
+    }
+
+    /// Stairs that meet at a corner change their shape.
+    fn stairs_shape(&mut self, at: Pos, state: u16, block: &Block) -> u8 {
+        let Some(facing) = block.facing(state) else {
+            return 0;
+        };
+        let half = block.get(state, Property::Half);
+        // The direction of stairs in the same half.
+        let mut direction = |side: Direction| {
+            let other = self.block(at.next(side));
+            let other_block = Block::of(other);
+            let fits =
+                other_block.rule == Rule::Stairs && other_block.get(other, Property::Half) == half;
+            other_block.facing(other).filter(|_| fits)
+        };
+        let left = facing.clockwise().opposite();
+        for (side, first_shape) in [(facing, 3), (facing.opposite(), 1)] {
+            let Some(other) = direction(side) else {
+                continue;
+            };
+            // No corner if the stairs just go on in the other direction.
+            let beside = if first_shape == 3 {
+                other.opposite()
+            } else {
+                other
+            };
+            if other.axis() != facing.axis() && direction(beside) != Some(facing) {
+                return first_shape + u8::from(other != left);
+            }
+        }
+        0
+    }
+}
+
+/// Whether a fence, wall or pane connects to its neighbour `other` at `side`.
+fn connects(rule: Rule, other: u16, side: Direction) -> bool {
+    let block = Block::of(other);
+    match (rule, block.rule) {
+        (Rule::WoodenFence, Rule::WoodenFence) | (Rule::Fence, Rule::Fence) => true,
+        (Rule::Pane | Rule::Wall, Rule::Pane | Rule::Wall) => true,
+        (Rule::Pane, Rule::Gate) => false,
+        (_, Rule::Gate) => block
+            .facing(other)
+            .is_some_and(|facing| facing.axis() != side.axis()),
+        (_, Rule::Stairs) => block.facing(other) == Some(side.opposite()),
+        _ => block.has(flags::FULL) || block.get(other, Property::Slab) == Some(2),
+    }
+}
+
+/// Whether another block can take the place of this one.
+pub fn is_replaceable(state: u16) -> bool {
+    let block = Block::of(state);
+    block.has(flags::REPLACEABLE) && block.get(state, Property::Amount).is_none_or(|n| n == 0)
+}
+
+/// Puts another slab, candle or layer into the place of the same block, if there is space.
+///
+/// `click` is set if that block itself was clicked, and not one beside it.
+fn add_to(block: &Block, state: u16, click: Option<&Click>) -> Option<u16> {
+    if !block.is(Block::of(state)) {
+        return None;
+    }
+    if let Some(slab) = block.get(state, Property::Slab) {
+        let open = click.is_none_or(|click| {
+            let upper = click.cursor[1] > 0.5;
+            match slab {
+                0 => click.face == Down || click.face != Up && !upper,
+                _ => click.face == Up || click.face != Down && upper,
+            }
+        });
+        return (slab < 2 && open).then(|| block.with(state, Property::Slab, 2));
+    }
+    let &PropertyInfo(_, count, _) = block.info(Property::Amount)?;
+    let amount = block.get(state, Property::Amount)?;
+    (amount + 1 < count).then(|| block.with(state, Property::Amount, amount + 1))
+}
+
+/// The item that places a block, for picking it with the middle mouse button.
+pub fn item_for(state: u16) -> Option<i32> {
+    let index = Block::index(state) as u16;
+    let find = |index: u16| ITEMS.iter().position(|&block| block == index);
+    let at_wall = || {
+        let standing = BLOCKS.iter().position(|block| block.wall == index)?;
+        find(standing as u16)
+    };
+    Some(find(index).or_else(at_wall)? as i32)
+}

@@ -1,0 +1,365 @@
+//! Makes the table that says how each block is placed and behaves.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+    path::Path,
+};
+
+use serde_json::Value;
+
+use crate::{Registries, Result, VERSION, resolve_tag};
+
+/// The properties that `core` works with: its name there, the property, and all values in order.
+const PROPERTIES: &[(&str, &str, &str)] = &[
+    ("Axis", "axis", "x y z"),
+    ("Facing", "facing", "north south west east"),
+    ("Facing", "facing", "down north south west east"),
+    ("Facing", "facing", "north east south west up down"),
+    ("Half", "half", "top bottom"),
+    ("Tall", "half", "upper lower"),
+    ("Slab", "type", "top bottom double"),
+    ("Chest", "type", "single left right"),
+    ("Hinge", "hinge", "left right"),
+    ("Open", "open", "true false"),
+    ("Powered", "powered", "true false"),
+    ("Part", "part", "head foot"),
+    ("Face", "face", "floor wall ceiling"),
+    (
+        "Rotation",
+        "rotation",
+        "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15",
+    ),
+    ("Waterlogged", "waterlogged", "true false"),
+    ("North", "north", "true false"),
+    ("South", "south", "true false"),
+    ("West", "west", "true false"),
+    ("East", "east", "true false"),
+    ("Up", "up", "true false"),
+    ("Down", "down", "true false"),
+    ("North", "north", "none low tall"),
+    ("South", "south", "none low tall"),
+    ("West", "west", "none low tall"),
+    ("East", "east", "none low tall"),
+    (
+        "Stairs",
+        "shape",
+        "straight inner_left inner_right outer_left outer_right",
+    ),
+    (
+        "Rails",
+        "shape",
+        "north_south east_west ascending_east ascending_west ascending_north ascending_south",
+    ),
+    (
+        "Rails",
+        "shape",
+        "north_south east_west ascending_east ascending_west ascending_north ascending_south south_east south_west north_west north_east",
+    ),
+    ("Hanging", "hanging", "true false"),
+    ("Persistent", "persistent", "true false"),
+    ("Amount", "candles", "1 2 3 4"),
+    ("Amount", "pickles", "1 2 3 4"),
+    ("Amount", "eggs", "1 2 3 4"),
+    ("Amount", "flower_amount", "1 2 3 4"),
+    ("Amount", "segment_amount", "1 2 3 4"),
+    ("Amount", "layers", "1 2 3 4 5 6 7 8"),
+    ("Pointing", "vertical_direction", "up down"),
+    (
+        "Bell",
+        "attachment",
+        "floor ceiling single_wall double_wall",
+    ),
+];
+
+/// Items that place a block with another name.
+const ITEMS: &[(&str, &str)] = &[
+    ("redstone", "redstone_wire"),
+    ("string", "tripwire"),
+    ("wheat_seeds", "wheat"),
+    ("beetroot_seeds", "beetroots"),
+    ("carrot", "carrots"),
+    ("potato", "potatoes"),
+    ("melon_seeds", "melon_stem"),
+    ("pumpkin_seeds", "pumpkin_stem"),
+    ("sweet_berries", "sweet_berry_bush"),
+    ("glow_berries", "cave_vines"),
+    ("torchflower_seeds", "torchflower_crop"),
+    ("pitcher_pod", "pitcher_crop"),
+    ("water_bucket", "water"),
+    ("lava_bucket", "lava"),
+    ("powder_snow_bucket", "powder_snow"),
+];
+
+/// Blocks that open a window, which the server doesn't have. A click on them places nothing.
+const MENUS: &str = "chest trapped_chest ender_chest barrel crafting_table furnace blast_furnace \
+    smoker brewing_stand anvil chipped_anvil damaged_anvil enchanting_table grindstone \
+    stonecutter loom cartography_table smithing_table hopper dispenser dropper beacon crafter";
+
+/// Parts of names of blocks that water washes away, but that don't stand on the block below.
+const NOT_STANDING: &[&str] = &[
+    "wall",
+    "button",
+    "lever",
+    "vine",
+    "cocoa",
+    "lichen",
+    "resin_clump",
+    "hanging",
+    "spore_blossom",
+    "air",
+    "lava",
+    "water",
+    "end_rod",
+    "heavy_core",
+    "head",
+    "skull",
+    "cobweb",
+    "powder_snow",
+    "scaffolding",
+    "statue",
+    "chorus",
+    "tripwire",
+    "shelf_mushroom",
+    "straw_bed",
+];
+
+/// Solid blocks without `waterlogged` that fences don't connect to.
+const NOT_FULL: &str = "cake anvil chipped_anvil damaged_anvil hopper brewing_stand \
+    enchanting_table daylight_detector lectern stonecutter grindstone bell cactus bamboo farmland \
+    dirt_path honey_block composter cauldron water_cauldron lava_cauldron powder_snow_cauldron \
+    end_portal_frame dragon_egg turtle_egg sniffer_egg barrier carved_pumpkin jack_o_lantern melon \
+    pumpkin moving_piston piston_head";
+
+/// The source code of `blocks.rs`.
+pub fn blocks(report: &Value, tags: &Path, built_in: &Registries) -> Result<String> {
+    let names = &built_in["block"];
+    let tag = |name: &str| -> Result<BTreeSet<&str>> {
+        let mut entries = BTreeSet::new();
+        resolve_tag(&tags.join("block"), name, names, &mut entries)?;
+        Ok(entries.into_iter().map(|i| names[i].as_str()).collect())
+    };
+    let motion = tag("blocks_motion")?;
+    let washed = tag("washed_away_by_fluids")?;
+    let replaceable = tag("replaceable")?;
+    let (stairs, doors, beds, gates) = (
+        tag("stairs")?,
+        tag("doors")?,
+        tag("beds")?,
+        tag("fence_gates")?,
+    );
+    let (trapdoors, walls, bars) = (tag("trapdoors")?, tag("walls")?, tag("bars")?);
+    let (fences, wooden_fences) = (tag("fences")?, tag("wooden_fences")?);
+    let (campfires, anvils) = (tag("campfires")?, tag("anvil")?);
+    let (shulkers, rods) = (tag("shulker_boxes")?, tag("lightning_rods")?);
+    let (signs, banners) = (tag("standing_signs")?, tag("banners")?);
+    let (leaves, plates) = (tag("leaves")?, tag("pressure_plates")?);
+    let hand_doors = tag("mob_interactable_doors")?;
+    let menus: BTreeSet<&str> = MENUS.split_whitespace().collect();
+    let not_full: BTreeSet<&str> = NOT_FULL.split_whitespace().collect();
+
+    let mut schemas: BTreeMap<String, usize> = BTreeMap::new();
+    let mut rows = String::new();
+    let mut fronts = Vec::new();
+    for name in names {
+        let block = &report[format!("minecraft:{name}")];
+        let states = block["states"].as_array().ok_or("a block has no states")?;
+        let first = states[0]["id"].as_u64().ok_or("no ID")?;
+        let default = states.iter().find(|s| s["default"] == true);
+        let default = default.and_then(|s| s["id"].as_u64()).ok_or("no default")?;
+        let properties = properties(block, first).map_err(|e| format!("{name}: {e}"))?;
+        let count = schemas.len();
+        let schema = *schemas.entry(properties.clone()).or_insert(count);
+
+        // `torch` becomes `wall_torch` at a wall, and `oak_sign` becomes `oak_wall_sign`.
+        let mut wall = None;
+        for (i, _) in name.match_indices('_').rev().chain([(usize::MAX, "")]) {
+            let split = if i == usize::MAX { 0 } else { i + 1 };
+            let candidate = format!("{}wall_{}", &name[..split], &name[split..]);
+            if !name.contains("wall_") && names.contains(&candidate) {
+                wall = Some(candidate);
+                break;
+            }
+        }
+        let wall = wall.and_then(|wall| names.iter().position(|n| *n == wall));
+
+        let name = name.as_str();
+        let part = |part: &str| name.contains(part);
+        let has = |property: &str| properties.contains(property);
+        let rule = if stairs.contains(name) {
+            "Stairs"
+        } else if trapdoors.contains(name) {
+            "Trapdoor"
+        } else if wooden_fences.contains(name) {
+            "WoodenFence"
+        } else if fences.contains(name) {
+            "Fence"
+        } else if walls.contains(name) {
+            "Wall"
+        } else if bars.contains(name) || part("glass_pane") {
+            "Pane"
+        } else if gates.contains(name) {
+            "Gate"
+        } else if doors.contains(name) || beds.contains(name) || campfires.contains(name) {
+            "Away"
+        } else if anvils.contains(name) {
+            "Anvil"
+        } else if ["vine", "glow_lichen", "resin_clump", "sculk_vein"].contains(&name) {
+            "Vine"
+        } else if part("hanging_sign") {
+            "HangingSign"
+        } else if part("wall_")
+            || shulkers.contains(name)
+            || rods.contains(name)
+            || ["ladder", "tripwire_hook", "end_rod", "amethyst_cluster"].contains(&name)
+            || part("amethyst_bud")
+        {
+            "Side"
+        } else if name == "observer" {
+            "Look"
+        } else if name == "hopper" {
+            "Hopper"
+        } else if part("sign") || part("banner") {
+            "Sign"
+        } else if has("Facing") {
+            fronts.push(name);
+            "Front"
+        } else {
+            "Plain"
+        };
+
+        let mut flags = Vec::new();
+        let mut flag = |name: &'static str, set: bool| {
+            if set {
+                flags.push(name);
+            }
+        };
+        flag("REPLACEABLE", replaceable.contains(name));
+        flag("SOLID", motion.contains(name));
+        let stands = washed.contains(name)
+            && !NOT_STANDING.iter().any(|p| part(p))
+            && !["light", "lily_pad"].contains(&name)
+            || doors.contains(name)
+            || plates.contains(name)
+            || signs.contains(name)
+            || banners.contains(name) && !part("wall")
+            || ["cactus", "sugar_cane", "bamboo"].contains(&name);
+        flag("STANDING", stands);
+        let full = motion.contains(name)
+            && !has("Waterlogged")
+            && !has("Rotation")
+            && !part("banner")
+            && ![&beds, &doors, &gates, &shulkers, &leaves, &plates]
+                .iter()
+                .any(|t| t.contains(name))
+            && !not_full.contains(name)
+            && !part("candle_cake");
+        flag("FULL", full);
+        let opens = (has("Open") && name != "barrel" && !part("iron_"))
+            && (!doors.contains(name) || hand_doors.contains(name));
+        flag("SWITCH", opens || name == "lever");
+        flag(
+            "MENU",
+            menus.contains(name) || shulkers.contains(name) || part("copper_chest"),
+        );
+        let flags = if flags.is_empty() {
+            "0".into()
+        } else {
+            flags.join(" | ")
+        };
+        let wall = wall.map_or("NONE".into(), |wall| wall.to_string());
+        writeln!(
+            rows,
+            "    Block {{ first: {first}, default: {default}, wall: {wall}, rule: Rule::{rule}, flags: {flags}, properties: P{schema} }}, // {name}"
+        )?;
+    }
+    println!("blocks that face the player: {}", fronts.join(" "));
+
+    let mut items = Vec::new();
+    for item in &built_in["item"] {
+        let other = ITEMS.iter().find(|(name, _)| name == item);
+        let block = other.map_or(item.as_str(), |(_, block)| block);
+        let index = names.iter().position(|n| n == block);
+        if other.is_some() && index.is_none() {
+            return Err(format!("no block {block}").into());
+        }
+        // The item `air` stands for an empty hand.
+        let index = index.filter(|_| item != "air");
+        items.push(index.map_or("NONE".into(), |index| index.to_string()));
+    }
+
+    let mut code = format!(
+        "// Generated by `codegen` from the reports of Minecraft {VERSION}. Do not edit.\n\n\
+         use crate::blocks::{{Block, NONE, Property::*, PropertyInfo as P, Rule, flags::*}};\n\n\
+         #[rustfmt::skip]\n\
+         pub static BLOCKS: [Block; {}] = [\n{rows}];\n\n\
+         /// The block each item places.\n\
+         #[rustfmt::skip]\n\
+         pub static ITEMS: [u16; {}] = [\n",
+        names.len(),
+        items.len(),
+    );
+    for line in items.chunks(16) {
+        writeln!(code, "    {},", line.join(", "))?;
+    }
+    code += "];\n\n";
+    for (properties, schema) in &schemas {
+        writeln!(
+            code,
+            "#[rustfmt::skip]\nstatic P{schema}: &[P] = &[{properties}];"
+        )?;
+    }
+    Ok(code)
+}
+
+/// The known properties of a block, as source code.
+fn properties(block: &Value, first: u64) -> Result<String> {
+    let mut code = Vec::new();
+    let Some(properties) = block["properties"].as_object() else {
+        return Ok(String::new());
+    };
+    let states = block["states"].as_array().ok_or("no states")?;
+    for (property, values) in properties {
+        let values: Vec<&str> = values
+            .as_array()
+            .ok_or("no values")?
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        // How much the state's number grows with each value. The first state has all first values.
+        let number = |value: &str| {
+            let state = states.iter().find(|s| {
+                properties.iter().all(|(other, others)| {
+                    let wanted = if other == property {
+                        value
+                    } else {
+                        others[0].as_str().unwrap_or_default()
+                    };
+                    s["properties"][other] == wanted
+                })
+            });
+            state.and_then(|s| s["id"].as_u64())
+        };
+        let stride = number(values[1]).ok_or("no such state")? - first;
+        for (i, value) in values.iter().enumerate() {
+            if number(value) != Some(first + stride * i as u64) {
+                return Err(format!("the states of {property} are not in order").into());
+            }
+        }
+        let text = values.join(" ");
+        if let Some((name, ..)) = PROPERTIES
+            .iter()
+            .find(|(_, p, v)| p == property && *v == text)
+        {
+            code.push(format!("P({name}, {}, {stride})", values.len()));
+        } else if PROPERTIES
+            .iter()
+            .any(|(_, p, v)| p == property && v.split(' ').count() == values.len())
+            && text != "up side none"
+        {
+            // Only redstone wire is an exception, and keeps its default shape.
+            return Err(format!("{property} has the unexpected values {text}").into());
+        }
+    }
+    Ok(code.join(", "))
+}

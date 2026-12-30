@@ -1594,10 +1594,11 @@ pub mod block {
 /// Number of block states.
 pub const BLOCK_STATES: u32 = 35723;
 
-/// Numbers of entries in the registries that `configuration.bin` defines.
+/// Numbers of entries in registries.
 pub mod registry {
     pub const DIMENSION_OVERWORLD: i32 = 0;
     pub const CLOCK_OVERWORLD: i32 = 0;
+    pub const ENTITY_PLAYER: i32 = 159;
 }
 
 /// Numbers of the biomes.
