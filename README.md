@@ -2,7 +2,7 @@
 
 A Minecraft Java Edition server written in Rust that runs entirely on an ESP32: 520 KB of RAM, no external memory. It is a challenge in performance optimisation.
 
-An unmodified Minecraft **26.3** client can join, and walk and fly around an endless flat world. Building, generated terrain and seeing other players are not there yet. [PLAN.md](PLAN.md) has the status, measurements, design and next steps.
+An unmodified Minecraft **26.3** client can join, and walk and fly around an endless generated world with forests, deserts, mountains and seas. Building and seeing other players are not there yet. [PLAN.md](PLAN.md) has the status, measurements, design and next steps.
 
 ## Run it on a PC
 
@@ -13,7 +13,11 @@ cd rust
 cargo run --release -p desktop
 ```
 
-Then join `localhost` with Minecraft 26.3. Only the same PC can connect, unless you pass another address, such as `0.0.0.0:25565`.
+Then join `localhost` with Minecraft 26.3. Only the same PC can connect, unless you pass another address, such as `0.0.0.0:25565`. A number after the address picks another world:
+
+```
+cargo run --release -p desktop -- 127.0.0.1:25565 5
+```
 
 **Warning:** the server does not check accounts. Don't make it reachable from the internet.
 
@@ -39,7 +43,7 @@ Git ignores both files. **Compiled firmware contains your Wi-Fi password and the
 
 | Folder | Contents |
 |---|---|
-| `rust/core` | Protocol, chunks and connections, independent of the hardware |
+| `rust/core` | Protocol, terrain, chunks and connections, independent of the hardware |
 | `rust/firmware` | The ESP32 programs: `server`, and `wifi_bench` for measurements |
 | `rust/desktop` | The same server for a PC |
 | `rust/bench` | `wifi-bench`: Wi-Fi tests, and firmware updates over Wi-Fi |

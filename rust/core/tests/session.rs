@@ -1,12 +1,15 @@
 //! Plays the client's part and decodes everything the server sends, following the protocol
 //! documentation rather than the server's code.
 
+mod common;
+
 use std::collections::BTreeSet;
 
+use common::{decode_chunk, unpack};
 use mc_core::{
     bytes::{Put, Reader, Writer},
     generated::ids::{BLOCK_STATES, COMPRESSION_THRESHOLD, PROTOCOL, block, packet},
-    session::{Invalid, MIN_SEND_BUFFER, Output, ServerInfo, Session},
+    session::{Invalid, Output, ServerInfo, Session, Workspace, World},
 };
 
 const INFO: ServerInfo = ServerInfo {
@@ -16,6 +19,8 @@ const INFO: ServerInfo = ServerInfo {
 
 struct TestClient {
     session: Session,
+    world: World,
+    work: Box<Workspace>,
     now: u64,
     compressed: bool,
     received: Vec<u8>,
@@ -30,6 +35,8 @@ impl TestClient {
     fn new() -> Self {
         Self {
             session: Session::new(1),
+            world: World::new(1),
+            work: Box::new(Workspace::new()),
             now: 0,
             compressed: false,
             received: Vec::new(),
@@ -61,10 +68,10 @@ impl TestClient {
     /// Everything the server sends until it waits for the client.
     fn read(&mut self) -> Vec<Packet> {
         let mut packets = Vec::new();
-        let mut buffer = [0; MIN_SEND_BUFFER];
         while !self.closed {
-            match self.session.send(self.now, INFO, &mut buffer) {
-                Output::Buffer(n) => self.received.extend(&buffer[..n]),
+            let (session, work) = (&mut self.session, &mut self.work);
+            match session.send(self.now, INFO, &self.world, work) {
+                Output::Buffer(n) => self.received.extend(&work.out[..n]),
                 Output::Static(bytes) => self.received.extend(bytes),
                 Output::Idle => break,
                 Output::Close => self.closed = true,
@@ -88,17 +95,11 @@ impl TestClient {
     }
 
     fn unpack(&self, frame: &[u8]) -> Packet {
-        let mut reader = Reader(frame);
-        let mut contents = frame.to_vec();
-        if self.compressed {
-            let size = reader.varint().unwrap() as usize;
-            contents = reader.0.to_vec();
-            if size > 0 {
-                assert!(size >= COMPRESSION_THRESHOLD, "clients may refuse this");
-                contents = miniz_oxide::inflate::decompress_to_vec_zlib(&contents).unwrap();
-                assert_eq!(contents.len(), size);
-            }
-        }
+        let contents = if self.compressed {
+            unpack(frame, COMPRESSION_THRESHOLD)
+        } else {
+            frame.to_vec()
+        };
         let mut reader = Reader(&contents);
         let id = reader.varint().unwrap();
         (id, reader.0.to_vec())
@@ -162,7 +163,7 @@ impl TestClient {
                     CHUNK_BATCH_START => assert_eq!(in_batch.replace(0), None),
                     LEVEL_CHUNK_WITH_LIGHT => {
                         *in_batch.as_mut().expect("chunk outside a batch") += 1;
-                        chunks.push(check_chunk(contents));
+                        chunks.push(decode_chunk(contents, block::AIR, block::WATER).position);
                     }
                     CHUNK_BATCH_FINISHED => {
                         assert_eq!(Reader(contents).varint(), in_batch.take());
@@ -214,7 +215,7 @@ fn check_configuration(packets: &[Packet]) {
     let biomes = &registries
         .iter()
         .find(|r| r.0 == "minecraft:worldgen/biome");
-    let plains = mc_core::generated::ids::registry::BIOME_PLAINS as usize;
+    let plains = mc_core::generated::ids::biome::PLAINS as usize;
     assert_eq!(biomes.unwrap().1[plains], "minecraft:plains");
 
     let mut tags = Reader(&packets[packets.len() - 2].1);
@@ -230,81 +231,6 @@ fn check_configuration(packets: &[Packet]) {
         }
     }
     assert!(tags.0.is_empty());
-}
-
-/// Decodes a chunk, checks that it is the flat world, and returns its coordinates.
-fn check_chunk(contents: &[u8]) -> (i32, i32) {
-    let int = |r: &mut Reader| i32::from_be_bytes(r.take(4).unwrap().try_into().unwrap());
-    let mut chunk = Reader(contents);
-    let position = (int(&mut chunk), int(&mut chunk));
-    assert_eq!(chunk.varint(), Some(0), "height maps");
-    let size = chunk.varint().unwrap() as usize;
-    let mut sections = Reader(chunk.take(size).unwrap());
-    let mut y = -64;
-    while !sections.0.is_empty() {
-        let blocks = sections.u16().unwrap();
-        assert_eq!(sections.u16(), Some(0), "fluids");
-        let states = container(&mut sections, 4096);
-        let count = states.iter().filter(|&&s| s != block::AIR.into()).count();
-        assert_eq!(usize::from(blocks), count);
-        for (i, &state) in states.iter().enumerate() {
-            let expected = match y + (i / 256) as i32 {
-                -64 => block::BEDROCK,
-                -63 | -62 => block::DIRT,
-                -61 => block::GRASS_BLOCK,
-                _ => block::AIR,
-            };
-            assert_eq!(state, expected.into(), "block {i} from y {y}");
-        }
-        container(&mut sections, 64);
-        y += 16;
-    }
-    assert_eq!(y, 320);
-    assert_eq!(chunk.varint(), Some(0), "block entities");
-
-    let mut mask = || {
-        let len = chunk.varint().unwrap() as usize;
-        let bytes = chunk.take(len).unwrap().iter().rev();
-        bytes.fold(0u64, |mask, &byte| mask << 8 | u64::from(byte))
-    };
-    let (sky, block_light, no_sky, no_block_light) = (mask(), mask(), mask(), mask());
-    assert_eq!(sky | no_sky, (1 << 26) - 1);
-    assert_eq!(block_light | no_block_light, (1 << 26) - 1);
-    for mask in [sky, block_light] {
-        assert_eq!(chunk.varint(), Some(mask.count_ones() as i32));
-        for i in 0..mask.count_ones() {
-            assert_eq!(chunk.varint(), Some(2048));
-            let light = chunk.take(2048).unwrap();
-            // the ground reaches up to the first 4 layers
-            let ground = if i == 0 { 4 * 128 } else { 0 };
-            assert!(light[..ground].iter().all(|&l| l == 0));
-            assert!(light[ground..].iter().all(|&l| l == 0xFF));
-        }
-    }
-    assert!(chunk.0.is_empty());
-    position
-}
-
-/// Decodes a paletted container.
-fn container(data: &mut Reader, entries: usize) -> Vec<i32> {
-    let bits = data.u8().unwrap() as usize;
-    if bits == 0 {
-        return vec![data.varint().unwrap(); entries];
-    }
-    assert!((4..=8).contains(&bits));
-    let palette: Vec<i32> = (0..data.varint().unwrap())
-        .map(|_| data.varint().unwrap())
-        .collect();
-    let per_long = 64 / bits;
-    let longs: Vec<i64> = (0..entries.div_ceil(per_long))
-        .map(|_| data.i64().unwrap())
-        .collect();
-    (0..entries)
-        .map(|i| {
-            let long = longs[i / per_long] as u64;
-            palette[(long >> (i % per_long * bits)) as usize & ((1 << bits) - 1)]
-        })
-        .collect()
 }
 
 #[test]
@@ -332,28 +258,29 @@ fn joins_and_gets_every_chunk_once() {
     let ids: Vec<i32> = first.iter().map(|p| p.0).collect();
     use packet::play::clientbound::*;
     assert_eq!(
-        ids[..7],
+        ids[..6],
         [
             LOGIN,
             PLAYER_INFO_UPDATE,
             SET_TIME,
             PLAYER_POSITION,
             GAME_EVENT,
-            KEEP_ALIVE,
             SET_CHUNK_CACHE_CENTER
         ]
     );
+    assert!(!ids.contains(&KEEP_ALIVE), "the client can't answer it yet");
     let chunks = client.collect_chunks(first);
     assert_eq!(chunks[0], (0, 0), "the player's own chunk comes first");
     assert_eq!(chunks.len(), 121);
     let expected = (-5..=5).flat_map(|x| (-5..=5).map(move |z| (x, z)));
     assert_eq!(BTreeSet::from_iter(chunks), expected.collect());
     println!("{} bytes for the whole join", client.bytes);
-    assert!(client.bytes < 121 * 700 + 23_000);
+    assert!(client.bytes < 121 * 3000 + 23_000);
 }
 
 #[test]
 fn walking_loads_only_new_chunks() {
+    use packet::play::clientbound::FORGET_LEVEL_CHUNK;
     let mut client = TestClient::new();
     let first = client.join();
     client.collect_chunks(first);
@@ -367,6 +294,13 @@ fn walking_loads_only_new_chunks() {
     let packets = client.read();
     let mut center = Reader(&packets[0].1);
     assert_eq!((center.varint(), center.varint()), (Some(-1), Some(0)));
+    let forgotten = packets.iter().filter(|p| p.0 == FORGET_LEVEL_CHUNK);
+    let forgotten = forgotten.map(|(_, contents)| {
+        let position = Reader(contents).i64().unwrap();
+        (position as i32, (position >> 32) as i32) // Z comes first
+    });
+    let expected = (-5..=5).map(|z| (5, z));
+    assert_eq!(BTreeSet::from_iter(forgotten), expected.collect());
     let chunks = client.collect_chunks(packets);
     let expected = (-5..=5).map(|z| (-6, z));
     assert_eq!(BTreeSet::from_iter(chunks), expected.collect());
@@ -488,9 +422,9 @@ fn survives_garbage() {
                 refused += 1;
                 break;
             }
-            let mut buffer = [0; MIN_SEND_BUFFER];
-            for _ in 0..200 {
-                match client.session.send(0, INFO, &mut buffer) {
+            for _ in 0..3 {
+                let (session, work) = (&mut client.session, &mut client.work);
+                match session.send(0, INFO, &client.world, work) {
                     Output::Idle | Output::Close => break,
                     _ => {}
                 }

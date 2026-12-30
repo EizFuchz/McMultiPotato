@@ -12,11 +12,12 @@ use crate::{
         CONFIGURATION,
         ids::{COMPRESSION_THRESHOLD, PROTOCOL, VERSION, packet, registry},
     },
+    terrain::Terrain,
     varint,
 };
 
-/// The buffer for [`Session::send`] must have at least this size.
-pub const MIN_SEND_BUFFER: usize = 1536;
+/// Enough for the largest chunk. The tests check that this leaves room to spare.
+pub const SEND_BUFFER: usize = 4 * 1024;
 /// Longer packets are skipped. None of the ones the server needs come close.
 const MAX_RECEIVED: usize = 512;
 /// The protocol's own limit.
@@ -32,14 +33,54 @@ const KEEP_ALIVE_MS: u64 = 10_000;
 /// A client that is silent for this long is gone. It must exceed [`KEEP_ALIVE_MS`].
 const SILENCE_MS: u64 = 30_000;
 
-const SPAWN: (f64, f64, f64) = (8.5, chunk::FLOOR_Y as f64, 8.5);
+/// Players can't go further from the middle of the world than this.
+const WORLD_LIMIT: f64 = 29_999_984.0;
 const ADVENTURE_MODE: i32 = 2;
 const NOON: i32 = 6000;
+
+/// The world all players share.
+pub struct World {
+    pub terrain: Terrain,
+    /// Where players appear: the block at their feet.
+    pub spawn: (i32, i32, i32),
+}
+
+impl World {
+    pub fn new(seed: u32) -> Self {
+        let terrain = Terrain::new(seed);
+        Self {
+            spawn: terrain.spawn(),
+            terrain,
+        }
+    }
+}
+
+/// Memory for producing the bytes to send. All sessions can share one.
+pub struct Workspace {
+    /// [`Session::send`] leaves its result here.
+    pub out: [u8; SEND_BUFFER],
+    chunk: chunk::Scratch,
+}
+
+impl Workspace {
+    pub const fn new() -> Self {
+        Self {
+            out: [0; SEND_BUFFER],
+            chunk: chunk::Scratch::new(),
+        }
+    }
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// What the caller has to do next.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Output {
-    /// Send this many bytes from the start of the buffer, then call again.
+    /// Send this many bytes from the start of [`Workspace::out`], then call again.
     Buffer(usize),
     /// Send these bytes, then call again.
     Static(&'static [u8]),
@@ -89,6 +130,14 @@ impl Session {
         matches!(self.client.state, State::Play(_))
     }
 
+    /// Number of chunks sent so far.
+    pub fn chunks_sent(&self) -> u32 {
+        match &self.client.state {
+            State::Play(play) => play.chunks.as_ref().map_or(0, |chunks| chunks.total),
+            _ => 0,
+        }
+    }
+
     /// The player's name, or an empty string before the login.
     pub fn name(&self) -> &str {
         self.client.name.as_str()
@@ -101,11 +150,17 @@ impl Session {
     }
 
     /// Produces the next bytes to send. `now` is in milliseconds since any fixed moment.
-    ///
-    /// `buffer` needs at least [`MIN_SEND_BUFFER`] bytes.
-    pub fn send(&mut self, now: u64, info: ServerInfo, buffer: &mut [u8]) -> Output {
-        let mut out = Writer::new(buffer);
-        let output = self.client.send(now, info, &mut out);
+    pub fn send(
+        &mut self,
+        now: u64,
+        info: ServerInfo,
+        world: &World,
+        work: &mut Workspace,
+    ) -> Output {
+        let mut out = Writer::new(&mut work.out);
+        let output = self
+            .client
+            .send(now, info, world, &mut work.chunk, &mut out);
         if out.overflowed() {
             debug_assert!(false, "the send buffer is too small");
             return Output::Close;
@@ -209,7 +264,9 @@ enum Reply {
 struct Play {
     /// Whether the client has confirmed where it stands. Until then it reports old positions.
     placed: bool,
-    chunks: Chunks,
+    /// Set once the client knows where it appears.
+    chunks: Option<Chunks>,
+    /// Starts with the time of joining.
     last_keep_alive: Option<u64>,
 }
 
@@ -233,7 +290,7 @@ impl Client {
                 if id == packet::configuration::serverbound::FINISH_CONFIGURATION {
                     self.state = State::Play(Play {
                         placed: false,
-                        chunks: Chunks::around(chunk_of(SPAWN.0), chunk_of(SPAWN.2)),
+                        chunks: None,
                         last_keep_alive: None,
                     });
                     self.reply = Some(Reply::Join);
@@ -295,7 +352,14 @@ impl Client {
         Some(())
     }
 
-    fn send(&mut self, now: u64, info: ServerInfo, out: &mut Writer) -> Output {
+    fn send(
+        &mut self,
+        now: u64,
+        info: ServerInfo,
+        world: &World,
+        scratch: &mut chunk::Scratch,
+        out: &mut Writer,
+    ) -> Output {
         if self.closing {
             return Output::Close;
         }
@@ -308,10 +372,16 @@ impl Client {
 
         match self.reply.take() {
             Some(Reply::Configuration) => return Output::Static(CONFIGURATION),
+            Some(Reply::Join) => {
+                self.write_join(info, world, out);
+                if let State::Play(play) = &mut self.state {
+                    play.chunks = Some(Chunks::around(world.spawn.0 >> 4, world.spawn.2 >> 4));
+                }
+            }
             Some(reply) => self.write_reply(reply, info, out),
             None => {
                 if let State::Play(play) = &mut self.state {
-                    play.send(now, out);
+                    play.send(now, world, scratch, out);
                 }
             }
         }
@@ -367,13 +437,12 @@ impl Client {
                     p.put(&self.uuid); // identifies the session
                 });
             }
-            Reply::Join => self.write_join(info, out),
-            Reply::Configuration => unreachable!("sent from flash"),
+            Reply::Join | Reply::Configuration => unreachable!("handled by `send`"),
         }
     }
 
     /// Everything the client needs before the first chunk.
-    fn write_join(&self, info: ServerInfo, out: &mut Writer) {
+    fn write_join(&self, info: ServerInfo, world: &World, out: &mut Writer) {
         use packet::play::clientbound::*;
         const OVERWORLD: &str = "minecraft:overworld";
         packet(out, true, |p| {
@@ -394,7 +463,7 @@ impl Client {
             p.varint(ADVENTURE_MODE);
             p.varint(0); // no previous game mode
             p.bool(false); // debug world
-            p.bool(true); // flat world
+            p.bool(false); // flat world
             p.bool(false); // no death location
             p.varint(0); // portal cooldown
             p.varint(63); // sea level
@@ -426,8 +495,12 @@ impl Client {
         packet(out, true, |p| {
             p.varint(PLAYER_POSITION);
             p.varint(1); // number of this teleport
-            for value in [SPAWN.0, SPAWN.1, SPAWN.2, 0.0, 0.0, 0.0] {
-                p.f64(value); // position, then velocity
+            let (x, y, z) = world.spawn;
+            for value in [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5] {
+                p.f64(value);
+            }
+            for _ in 0..3 {
+                p.f64(0.0); // velocity
             }
             p.f32(0.0); // yaw
             p.f32(0.0); // pitch
@@ -449,40 +522,49 @@ impl Play {
             ACCEPT_TELEPORTATION => self.placed = true,
             MOVE_PLAYER_POS | MOVE_PLAYER_POS_ROT if self.placed => {
                 let (x, _y, z) = (packet.f64()?, packet.f64()?, packet.f64()?);
-                self.chunks.move_to(chunk_of(x), chunk_of(z));
+                if let Some(chunks) = &mut self.chunks {
+                    chunks.target = (chunk_of(x), chunk_of(z));
+                }
             }
-            CHUNK_BATCH_RECEIVED => self.chunks.awaiting_client = false,
+            CHUNK_BATCH_RECEIVED => {
+                if let Some(chunks) = &mut self.chunks {
+                    chunks.awaiting_client = false;
+                }
+            }
             _ => {}
         }
         Some(())
     }
 
-    fn send(&mut self, now: u64, out: &mut Writer) {
-        let due = self
-            .last_keep_alive
-            .is_none_or(|t| now >= t + KEEP_ALIVE_MS);
-        if due {
+    fn send(&mut self, now: u64, world: &World, scratch: &mut chunk::Scratch, out: &mut Writer) {
+        // The first one waits a full interval too. The client answers these right away, even in the
+        // moment after joining when it can't send yet, and then it gives up the connection.
+        let last = *self.last_keep_alive.get_or_insert(now);
+        if now >= last + KEEP_ALIVE_MS {
             self.last_keep_alive = Some(now);
             packet(out, true, |p| {
                 p.varint(packet::play::clientbound::KEEP_ALIVE);
                 p.i64(now as i64);
             });
-        } else {
-            self.chunks.send(out);
+        } else if let Some(chunks) = &mut self.chunks {
+            chunks.send(world, scratch, out);
         }
     }
 }
 
 /// The square of chunks around a player, and which of them the client already has.
 struct Chunks {
-    center: (i32, i32),
-    /// Whether the client has to be told about the center.
-    moved: bool,
+    /// The middle of the square, as the client knows it. `None` before it has been told.
+    center: Option<(i32, i32)>,
+    /// The chunk the player is in.
+    target: (i32, i32),
     /// One bit per chunk, row by row.
     sent: u128,
     /// Chunks in the current batch. The client uses batches to measure its speed.
     batch: Option<u8>,
     awaiting_client: bool,
+    /// Chunks sent since the player joined.
+    total: u32,
 }
 
 const _: () = assert!(WINDOW * WINDOW <= u128::BITS as i32);
@@ -490,11 +572,12 @@ const _: () = assert!(WINDOW * WINDOW <= u128::BITS as i32);
 impl Chunks {
     fn around(x: i32, z: i32) -> Self {
         Self {
-            center: (x, z),
-            moved: true,
+            center: None,
+            target: (x, z),
             sent: 0,
             batch: None,
             awaiting_client: false,
+            total: 0,
         }
     }
 
@@ -506,38 +589,42 @@ impl Chunks {
         })
     }
 
-    fn move_to(&mut self, x: i32, z: i32) {
-        let (dx, dz) = (x.wrapping_sub(self.center.0), z.wrapping_sub(self.center.1));
-        if (dx, dz) == (0, 0) {
+    /// Moves the square to the player, and tells the client which chunks it no longer needs.
+    fn follow(&mut self, out: &mut Writer) {
+        use packet::play::clientbound::*;
+        if self.center == Some(self.target) {
             return;
         }
+        let (x, z) = self.target;
+        packet(out, true, |p| {
+            p.varint(SET_CHUNK_CACHE_CENTER);
+            p.varint(x);
+            p.varint(z);
+        });
         let mut sent = 0;
-        for ((ox, oz), bit) in Self::window() {
-            let (old_x, old_z) = (ox.wrapping_add(dx), oz.wrapping_add(dz));
-            let range = -VIEW_DISTANCE..=VIEW_DISTANCE;
-            if range.contains(&old_x) && range.contains(&old_z) {
-                let old = (old_z + VIEW_DISTANCE) * WINDOW + old_x + VIEW_DISTANCE;
-                if self.sent & 1 << old != 0 {
-                    sent |= bit;
+        if let Some((old_x, old_z)) = self.center {
+            for ((ox, oz), _) in Self::window().filter(|(_, bit)| self.sent & bit != 0) {
+                let (new_x, new_z) = (old_x + ox - x, old_z + oz - z);
+                if new_x.abs().max(new_z.abs()) <= VIEW_DISTANCE {
+                    sent |= 1 << ((new_z + VIEW_DISTANCE) * WINDOW + new_x + VIEW_DISTANCE);
+                } else {
+                    packet(out, true, |p| {
+                        p.varint(FORGET_LEVEL_CHUNK);
+                        p.i32(old_z + oz); // yes, in this order
+                        p.i32(old_x + ox);
+                    });
                 }
             }
         }
         self.sent = sent;
-        self.center = (x, z);
-        self.moved = true;
+        self.center = Some(self.target);
     }
 
     /// Writes the next chunk, if there is one and the client is ready for it.
-    fn send(&mut self, out: &mut Writer) {
+    fn send(&mut self, world: &World, scratch: &mut chunk::Scratch, out: &mut Writer) {
         use packet::play::clientbound::*;
-        if core::mem::take(&mut self.moved) {
-            packet(out, true, |p| {
-                p.varint(SET_CHUNK_CACHE_CENTER);
-                p.varint(self.center.0);
-                p.varint(self.center.1);
-            });
-        }
-        if self.awaiting_client {
+        self.follow(out);
+        if !out.is_empty() || self.awaiting_client {
             return;
         }
         let nearest = Self::window()
@@ -548,9 +635,10 @@ impl Chunks {
                 if batch.is_none() {
                     packet(out, true, |p| p.varint(CHUNK_BATCH_START));
                 }
-                let (cx, cz) = self.center;
-                chunk::write(out, cx.wrapping_add(x), cz.wrapping_add(z));
+                let (cx, cz) = self.target;
+                chunk::write(out, scratch, &world.terrain, cx + x, cz + z);
                 self.sent |= bit;
+                self.total += 1;
                 self.batch = Some(batch.unwrap_or(0) + 1);
             }
             (_, Some(count)) => {
@@ -565,11 +653,11 @@ impl Chunks {
         }
     }
 }
-
 /// The chunk coordinate that contains block coordinate `position`.
 fn chunk_of(position: f64) -> i32 {
+    let position = position.clamp(-WORLD_LIMIT, WORLD_LIMIT);
     let truncated = position as i32;
-    let block = truncated.saturating_sub(i32::from(f64::from(truncated) > position));
+    let block = truncated - i32::from(f64::from(truncated) > position);
     block >> 4
 }
 

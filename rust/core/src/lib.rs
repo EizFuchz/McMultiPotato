@@ -15,6 +15,7 @@ pub mod bytes;
 pub mod chunk;
 pub mod deflate;
 pub mod session;
+pub mod terrain;
 pub mod varint;
 
 /// Numbers from the official server's data reports. See the `codegen` crate.

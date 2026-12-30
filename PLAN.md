@@ -5,9 +5,9 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 ## Status
 
 - **Milestone 0: done** (2026-12-30). The core tests pass on the PC and the Rust firmware runs on the board.
-- **Milestone 1: open.** Speed and RAM pass, and the first 1-hour test passed. A repeat with lower buffer limits and traffic in both directions lost Wi-Fi for about a second after 2 minutes. It has not happened again in 40 minutes of the same load, 20 with each buffer setting, so the cause is still unknown. The firmware now logs the reason, and another 1-hour test is running.
+- **Milestone 1: open.** Speed and RAM pass, and the first 1-hour test passed. Two later tests, with lower buffer limits and traffic in both directions, each lost Wi-Fi for about a second, after 2 and 10 minutes. In between, 40 minutes of the same load had no drop. The driver reports no specific reason, so the cause is still unknown. The firmware now keeps its address through a drop, so connections survive with a pause of under 2 seconds instead of closing. A 75-minute test is running.
 - **Milestone 2: done** (2026-12-30). A real 26.3 client stayed in the world for over 20 minutes on the PC version and for 10 minutes on the board.
-- **Next:** milestone 3, generated terrain.
+- **Milestone 3: in progress.** Generated terrain and chunk streaming work on the PC version with a real 26.3 client. Measuring them on the board is still to do.
 
 First measurement on the board: 741 ns to encode, decode and check one VarInt (100,000 rounds, mostly 5-byte values, flash at 40 MHz DIO).
 
@@ -68,6 +68,7 @@ The ESP-IDF version of the test was about 20% faster than Rust before step 3 and
 - **The compressor needs no working memory.** It takes long runs as single steps, checksum included, so an empty section costs almost no time.
 - **The board never decompresses.** The compression threshold is above the size of every client packet that matters, and longer ones are skipped.
 - **The real client needed two things the wiki got wrong or left unclear:** the `decorated_pot_pattern` registry is required, and bit sets are prefixed with their length in bytes.
+- **The first keep-alive has to wait.** Sent right after the join data, as in v0.1.0, it can reach the client before the client is able to answer, which ends the connection.
 - Players are in adventure mode for now, because the server doesn't handle building yet.
 
 ## Goal
@@ -193,19 +194,21 @@ These used desktop zlib. A streaming ESP32 encoder will compress less well, so t
 
 ## Milestones
 
-| # | Build | Done when |
-|---|---|---|
-| 0 | Rust toolchain, workspace, core tests on the PC | Core tests pass on the PC and a Rust program runs on the ESP32 |
-| 1 | **Wi-Fi benchmark (go/no-go): go** | At least 500 kB/s upload, 220 KB budget fits with 20 KB spare, 1 hour without a disconnect |
-| 2 | Server list entry, login, flat platform | A 26.3 client stands in the world for 10 minutes |
-| 3 | Generated terrain and chunk streaming | Walking around works, with baseline numbers recorded |
-| 4 | Break and place, flash storage, multiplayer, chat | Two players build together and edits survive a power cut |
-| 5 | Optimisation passes | Targets below are met |
-| 6 | Optional: survival, mobs, 26.4.1 | |
+| # | Version | Build | Done when |
+|---|---|---|---|
+| 0 | | Rust toolchain, workspace, core tests on the PC | Core tests pass on the PC and a Rust program runs on the ESP32 |
+| 1 | | **Wi-Fi benchmark (go/no-go): go** | At least 500 kB/s upload, 220 KB budget fits with 20 KB spare, 1 hour without a disconnect |
+| 2 | 0.1 | Server list entry, login, flat platform | A 26.3 client stands in the world for 10 minutes |
+| 3 | 0.2 | Generated terrain and chunk streaming | Walking around works, with baseline numbers recorded |
+| 4 | 0.3 | Break and place, flash storage, multiplayer, chat | Two players build together and edits survive a power cut |
+| 5 | 0.4 | Optimisation passes | Targets below are met |
+| 6 | | Optional: survival, mobs, 26.4.1 | |
 
 Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble later.
 
 Milestones 2 to 4 are built on the desktop version first, then moved to the board.
+
+Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the minor number, fixes in between raise the patch number.
 
 ## Performance targets
 

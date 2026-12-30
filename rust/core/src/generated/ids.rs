@@ -1587,6 +1587,8 @@ pub mod block {
     pub const YELLOW_WOOL_STAIRS: u16 = 2756;
     pub const ZOMBIE_HEAD: u16 = 12778;
     pub const ZOMBIE_WALL_HEAD: u16 = 12795;
+    /// `grass_block` with `snowy=true`.
+    pub const SNOWY_GRASS_BLOCK: u16 = 8;
 }
 
 /// Number of block states.
@@ -1595,6 +1597,76 @@ pub const BLOCK_STATES: u32 = 35723;
 /// Numbers of entries in the registries that `configuration.bin` defines.
 pub mod registry {
     pub const DIMENSION_OVERWORLD: i32 = 0;
-    pub const BIOME_PLAINS: i32 = 41;
     pub const CLOCK_OVERWORLD: i32 = 0;
+}
+
+/// Numbers of the biomes.
+pub mod biome {
+    pub const BADLANDS: u8 = 0;
+    pub const BAMBOO_JUNGLE: u8 = 1;
+    pub const BASALT_DELTAS: u8 = 2;
+    pub const BEACH: u8 = 3;
+    pub const BIRCH_FOREST: u8 = 4;
+    pub const CHERRY_GROVE: u8 = 5;
+    pub const COLD_OCEAN: u8 = 6;
+    pub const CRIMSON_FOREST: u8 = 7;
+    pub const DAPPLED_FOREST: u8 = 8;
+    pub const DARK_FOREST: u8 = 9;
+    pub const DEEP_COLD_OCEAN: u8 = 10;
+    pub const DEEP_DARK: u8 = 11;
+    pub const DEEP_FROZEN_OCEAN: u8 = 12;
+    pub const DEEP_LUKEWARM_OCEAN: u8 = 13;
+    pub const DEEP_OCEAN: u8 = 14;
+    pub const DESERT: u8 = 15;
+    pub const DRIPSTONE_CAVES: u8 = 16;
+    pub const END_BARRENS: u8 = 17;
+    pub const END_HIGHLANDS: u8 = 18;
+    pub const END_MIDLANDS: u8 = 19;
+    pub const ERODED_BADLANDS: u8 = 20;
+    pub const FLOWER_FOREST: u8 = 21;
+    pub const FOREST: u8 = 22;
+    pub const FROZEN_OCEAN: u8 = 23;
+    pub const FROZEN_PEAKS: u8 = 24;
+    pub const FROZEN_RIVER: u8 = 25;
+    pub const GROVE: u8 = 26;
+    pub const ICE_SPIKES: u8 = 27;
+    pub const JAGGED_PEAKS: u8 = 28;
+    pub const JUNGLE: u8 = 29;
+    pub const LUKEWARM_OCEAN: u8 = 30;
+    pub const LUSH_CAVES: u8 = 31;
+    pub const MANGROVE_SWAMP: u8 = 32;
+    pub const MEADOW: u8 = 33;
+    pub const MUSHROOM_FIELDS: u8 = 34;
+    pub const NETHER_WASTES: u8 = 35;
+    pub const OCEAN: u8 = 36;
+    pub const OLD_GROWTH_BIRCH_FOREST: u8 = 37;
+    pub const OLD_GROWTH_PINE_TAIGA: u8 = 38;
+    pub const OLD_GROWTH_SPRUCE_TAIGA: u8 = 39;
+    pub const PALE_GARDEN: u8 = 40;
+    pub const PLAINS: u8 = 41;
+    pub const RIVER: u8 = 42;
+    pub const SAVANNA: u8 = 43;
+    pub const SAVANNA_PLATEAU: u8 = 44;
+    pub const SMALL_END_ISLANDS: u8 = 45;
+    pub const SNOWY_BEACH: u8 = 46;
+    pub const SNOWY_PLAINS: u8 = 47;
+    pub const SNOWY_SLOPES: u8 = 48;
+    pub const SNOWY_TAIGA: u8 = 49;
+    pub const SOUL_SAND_VALLEY: u8 = 50;
+    pub const SPARSE_JUNGLE: u8 = 51;
+    pub const STONY_PEAKS: u8 = 52;
+    pub const STONY_SHORE: u8 = 53;
+    pub const SULFUR_CAVES: u8 = 54;
+    pub const SUNFLOWER_PLAINS: u8 = 55;
+    pub const SWAMP: u8 = 56;
+    pub const TAIGA: u8 = 57;
+    pub const THE_END: u8 = 58;
+    pub const THE_VOID: u8 = 59;
+    pub const WARM_OCEAN: u8 = 60;
+    pub const WARPED_FOREST: u8 = 61;
+    pub const WINDSWEPT_FOREST: u8 = 62;
+    pub const WINDSWEPT_GRAVELLY_HILLS: u8 = 63;
+    pub const WINDSWEPT_HILLS: u8 = 64;
+    pub const WINDSWEPT_SAVANNA: u8 = 65;
+    pub const WOODED_BADLANDS: u8 = 66;
 }

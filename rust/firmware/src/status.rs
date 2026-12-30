@@ -1,6 +1,9 @@
 //! Answers each connection on port 5002 with one line of `key=value` pairs.
 
-use core::{fmt::Write, sync::atomic::Ordering::Relaxed};
+use core::{
+    fmt::Write,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
 
 use embassy_net::{
     Stack,
@@ -12,6 +15,20 @@ use crate::wifi;
 
 const PORT: u16 = 5002;
 
+static CHUNKS: AtomicU32 = AtomicU32::new(0);
+static CHUNK_BYTES: AtomicU32 = AtomicU32::new(0);
+static CHUNK_MICROS: AtomicU32 = AtomicU32::new(0);
+static SLOWEST_CHUNK: AtomicU32 = AtomicU32::new(0);
+
+/// Adds a chunk to the statistics. Interruptions by Wi-Fi count towards its time.
+pub fn count_chunk(time: Duration, bytes: usize) {
+    let micros = time.as_micros() as u32;
+    CHUNKS.fetch_add(1, Relaxed);
+    CHUNK_BYTES.fetch_add(bytes as u32, Relaxed);
+    CHUNK_MICROS.fetch_add(micros, Relaxed);
+    SLOWEST_CHUNK.fetch_max(micros, Relaxed);
+}
+
 pub async fn serve(stack: Stack<'static>) -> ! {
     let mut rx = [0; 64];
     let mut tx = [0; 256];
@@ -20,10 +37,10 @@ pub async fn serve(stack: Stack<'static>) -> ! {
         socket.set_timeout(Some(Duration::from_secs(5)));
         if socket.accept(PORT).await.is_ok() {
             let heap = esp_alloc::HEAP.stats();
-            let mut line = heapless::String::<200>::new();
+            let mut line = heapless::String::<300>::new();
             let _ = writeln!(
                 line,
-                "uptime_s={} heap_size={} heap_used={} heap_peak={} wifi_failures={} rssi={} power={}",
+                "uptime_s={} heap_size={} heap_used={} heap_peak={} wifi_failures={} rssi={} power={} chunks={} chunk_bytes={} chunk_us={} chunk_us_max={}",
                 Instant::now().as_secs(),
                 heap.size,
                 heap.current_usage,
@@ -31,6 +48,10 @@ pub async fn serve(stack: Stack<'static>) -> ! {
                 wifi::FAILURES.load(Relaxed),
                 wifi::RSSI.load(Relaxed),
                 wifi::POWER.load(Relaxed),
+                CHUNKS.load(Relaxed),
+                CHUNK_BYTES.load(Relaxed) / CHUNKS.load(Relaxed).max(1),
+                CHUNK_MICROS.load(Relaxed) / CHUNKS.load(Relaxed).max(1),
+                SLOWEST_CHUNK.load(Relaxed),
             );
             if write_all(&mut socket, line.as_bytes()).await.is_ok() {
                 socket.close();

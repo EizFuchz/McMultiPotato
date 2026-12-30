@@ -7,7 +7,8 @@ use core::sync::atomic::{AtomicI32, AtomicUsize, Ordering::Relaxed};
 
 use embassy_executor::Spawner;
 use embassy_net::{Stack, StackResources, tcp::TcpSocket};
-use embassy_time::{Duration, Instant, with_timeout};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_backtrace as _;
 use esp_hal::{clock::CpuClock, timer::timg::TimerGroup};
 use firmware::{
@@ -15,13 +16,15 @@ use firmware::{
     update, wifi,
 };
 use log::info;
-use mc_core::session::{MIN_SEND_BUFFER, Output, ServerInfo, Session};
+use mc_core::session::{Output, SEND_BUFFER, ServerInfo, Session, Workspace, World};
 use static_cell::{ConstStaticCell, StaticCell};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 const PORT: u16 = 25565;
 const MAX_PLAYERS: usize = 4;
+/// Decides what the world looks like.
+const SEED: u32 = 1;
 /// Heap for the Wi-Fi driver, on top of what the bootloader leaves behind.
 const EXTRA_HEAP_BYTES: usize = 18 * 1024;
 
@@ -31,7 +34,13 @@ static NEXT_ID: AtomicI32 = AtomicI32::new(1);
 struct Buffers {
     rx: [u8; 2 * 1024],
     tx: [u8; 8 * 1024],
-    send: [u8; MIN_SEND_BUFFER],
+}
+
+/// What all players share.
+struct Shared {
+    world: World,
+    /// Held only while nothing has to be waited for, so a slow client never holds up the others.
+    work: Mutex<NoopRawMutex, &'static mut Workspace>,
 }
 
 impl Buffers {
@@ -39,7 +48,6 @@ impl Buffers {
         Self {
             rx: [0; _],
             tx: [0; _],
-            send: [0; _],
         }
     }
 }
@@ -59,10 +67,17 @@ async fn main(spawner: Spawner) -> ! {
         RESOURCES.init(StackResources::new()),
     );
 
+    static WORKSPACE: ConstStaticCell<Workspace> = ConstStaticCell::new(Workspace::new());
+    static SHARED: StaticCell<Shared> = StaticCell::new();
+    let shared = SHARED.init(Shared {
+        world: World::new(SEED),
+        work: Mutex::new(WORKSPACE.take()),
+    });
+
     static BUFFERS: ConstStaticCell<[Buffers; MAX_PLAYERS]> =
         ConstStaticCell::new([const { Buffers::new() }; MAX_PLAYERS]);
     for buffers in BUFFERS.take() {
-        spawner.spawn(serve_player(stack, buffers).unwrap());
+        spawner.spawn(serve_player(stack, buffers, shared).unwrap());
     }
 
     static UPDATE: ConstStaticCell<update::Buffers> = ConstStaticCell::new(update::Buffers::new());
@@ -77,14 +92,18 @@ async fn main(spawner: Spawner) -> ! {
 
 /// Serves one connection at a time.
 #[embassy_executor::task(pool_size = MAX_PLAYERS)]
-async fn serve_player(stack: Stack<'static>, buffers: &'static mut Buffers) {
+async fn serve_player(
+    stack: Stack<'static>,
+    buffers: &'static mut Buffers,
+    shared: &'static Shared,
+) {
     loop {
         let mut socket = TcpSocket::new(stack, &mut buffers.rx, &mut buffers.tx);
         socket.set_timeout(Some(Duration::from_secs(30)));
         socket.set_nagle_enabled(false);
         if socket.accept(PORT).await.is_ok() {
             let mut session = Session::new(NEXT_ID.fetch_add(1, Relaxed));
-            let reason = run(&mut socket, &mut session, &mut buffers.send).await;
+            let reason = run(&mut socket, &mut session, shared).await;
             if session.is_playing() {
                 ONLINE.fetch_sub(1, Relaxed);
                 info!("{} left: {reason}", session.name());
@@ -102,7 +121,7 @@ async fn serve_player(stack: Stack<'static>, buffers: &'static mut Buffers) {
 async fn run(
     socket: &mut TcpSocket<'_>,
     session: &mut Session,
-    buffer: &mut [u8; MIN_SEND_BUFFER],
+    shared: &'static Shared,
 ) -> &'static str {
     let mut received = [0; 256];
     loop {
@@ -110,11 +129,28 @@ async fn run(
             online: ONLINE.load(Relaxed),
             max_players: MAX_PLAYERS,
         };
-        let bytes = match session.send(Instant::now().as_millis(), info, buffer) {
-            Output::Buffer(n) => &buffer[..n],
-            Output::Static(bytes) => bytes,
+        // With enough space for the largest result, writing it below never has to wait.
+        while socket.may_send() && socket.send_capacity() - socket.send_queue() < SEND_BUFFER {
+            Timer::after_millis(2).await;
+        }
+        let mut work = shared.work.lock().await;
+        let chunks = session.chunks_sent();
+        let begin = Instant::now();
+        let output = session.send(begin.as_millis(), info, &shared.world, &mut work);
+        if let Output::Buffer(n) = output
+            && session.chunks_sent() != chunks
+        {
+            status::count_chunk(begin.elapsed(), n);
+        }
+        let written = match output {
+            Output::Buffer(n) => write_all(socket, &work.out[..n]).await,
+            Output::Static(bytes) => {
+                drop(work);
+                write_all(socket, bytes).await
+            }
             Output::Close => return "closed by the server",
             Output::Idle => {
+                drop(work);
                 let read = socket.read(&mut received);
                 let n = match with_timeout(Duration::from_millis(500), read).await {
                     Ok(Ok(0)) => return "disconnected",
@@ -134,7 +170,7 @@ async fn run(
                 continue;
             }
         };
-        if write_all(socket, bytes).await.is_err() {
+        if written.is_err() {
             return "connection lost";
         }
     }

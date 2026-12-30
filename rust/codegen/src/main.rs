@@ -66,6 +66,10 @@ const SYNCHRONIZED: &[&str] = &[
     "decorated_pot_pattern",
 ];
 
+/// Block states the server needs besides the default ones: name, block, property and value.
+const EXTRA_STATES: &[(&str, &str, &str, &str)] =
+    &[("SNOWY_GRASS_BLOCK", "grass_block", "snowy", "true")];
+
 /// Entry names of each registry, without `minecraft:`. The position is the numeric ID.
 type Registries = BTreeMap<String, Vec<String>>;
 
@@ -187,6 +191,15 @@ fn ids(packets: &Value, blocks: &Value, synchronized: &Registries) -> Result<Str
         let id = &default.ok_or("a block has no default state")?["id"];
         writeln!(code, "    pub const {}: u16 = {id};", constant(name))?;
     }
+    for &(constant, block, property, value) in EXTRA_STATES {
+        let states = blocks[format!("minecraft:{block}")]["states"].as_array();
+        let mut states = states.ok_or("unknown block")?.iter();
+        let id = &states
+            .find(|s| s["properties"][property] == value)
+            .ok_or("unknown state")?["id"];
+        writeln!(code, "    /// `{block}` with `{property}={value}`.")?;
+        writeln!(code, "    pub const {constant}: u16 = {id};")?;
+    }
     writeln!(
         code,
         "}}\n\n/// Number of block states.\npub const BLOCK_STATES: u32 = {states};\n"
@@ -196,11 +209,14 @@ fn ids(packets: &Value, blocks: &Value, synchronized: &Registries) -> Result<Str
     code += "pub mod registry {\n";
     for (name, registry, entry) in [
         ("DIMENSION_OVERWORLD", "dimension_type", "overworld"),
-        ("BIOME_PLAINS", "worldgen/biome", "plains"),
         ("CLOCK_OVERWORLD", "world_clock", "overworld"),
     ] {
         let id = index(synchronized, registry, entry)?;
         writeln!(code, "    pub const {name}: i32 = {id};")?;
+    }
+    code += "}\n\n/// Numbers of the biomes.\npub mod biome {\n";
+    for (id, name) in synchronized["worldgen/biome"].iter().enumerate() {
+        writeln!(code, "    pub const {}: u8 = {id};", constant(name))?;
     }
     code += "}\n";
     Ok(code)
