@@ -53,3 +53,11 @@ Git ignores both files. **Compiled firmware contains your Wi-Fi password and the
 | `rust/bench` | `wifi-bench`: Wi-Fi tests, and firmware updates over Wi-Fi |
 | `rust/codegen` | Makes the ID lists and login data from the official server's reports |
 | `main` | The ESP-IDF web server the project started with |
+
+## Licence
+
+[MIT](LICENSE). The libraries it uses have licences of their own, all of them permissive.
+
+The lists in `rust/core/src/generated` hold names and numbers from the reports of the official Minecraft server. They are only there so that the client understands this server, and the MIT licence does not cover anything in them that belongs to Mojang. This repository contains no code, textures or sounds from Minecraft.
+
+**This is not an official Minecraft product. It is not approved by or associated with Mojang or Microsoft.**

@@ -187,9 +187,9 @@ RAM is the tightest limit, then network output. Raw CPU comes third.
 |---|---|---|
 | [bareiron](https://github.com/p2r3/bareiron) | C, protocol 772, GPL-3.0 | The one to beat. Generates terrain on demand and stores only changes |
 | [block-chain](https://github.com/DecDuck/block-chain) | Rust `no_std`, ESP32-C3, AGPL-3.0 | Closest match, but an early prototype with 7 commits, last updated Nov 2025 |
-| [Macerun](https://github.com/4ngel2769/macerun) | C, ESP32-S3 with 8 MB PSRAM, protocol 754 | Up to 4 players, on much larger hardware |
+| [Macerun](https://github.com/4ngel2769/macerun) | C, ESP32-S3 with 8 MB PSRAM, protocol 754, GPL-3.0 | Up to 4 players, on much larger hardware |
 
-I found no finished Rust server for the original ESP32. bareiron and block-chain are copyleft: use them as references, and don't copy code unless this project adopts a compatible licence.
+I found no finished Rust server for the original ESP32. All three are copyleft and this project uses the MIT licence, so don't copy code from them. A comparison on 2026-12-30 found only standard lines in common, such as imports.
 
 ### Where bareiron leaves room
 

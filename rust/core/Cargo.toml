@@ -1,6 +1,7 @@
 [package]
 name = "mc-core"
 version = "0.4.2"
+license = "MIT"
 edition = "2024"
 publish = false
 description = "Platform-independent Minecraft server logic"

@@ -1,6 +1,7 @@
 [package]
 name = "wifi-bench"
 version = "0.4.2"
+license = "MIT"
 edition = "2024"
 publish = false
 description = "Measures the ESP32's Wi-Fi speed, latency and stability"
