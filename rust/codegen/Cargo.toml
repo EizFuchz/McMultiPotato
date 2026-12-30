@@ -1,6 +1,6 @@
 [package]
 name = "codegen"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 description = "Turns the official server's data reports into code and data for mc-core"

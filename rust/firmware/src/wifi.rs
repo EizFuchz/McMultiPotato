@@ -41,6 +41,10 @@ const ADDRESS_KEPT: Duration = Duration::from_secs(60);
 
 /// Most packets the driver holds for sending, at about 1.6 KB of heap each.
 const TX_BUFFERS: u16 = 16;
+/// More buffers that only the driver uses, for small packets of its own. Without them, a busy
+/// connection can leave no space for the answer when the access point renews its encryption key,
+/// and then the driver gives up the connection.
+const TX_RESERVE: u16 = 4;
 /// Most received packets the driver holds, at up to 1.6 KB of heap each.
 const RX_BUFFERS: u16 = 12;
 
@@ -67,7 +71,7 @@ pub fn start<const SOCKETS: usize>(
         wifi,
         ControllerConfig::default()
             .with_tx_queue_size(TX_BUFFERS.into())
-            .with_dynamic_tx_buf_num(TX_BUFFERS)
+            .with_dynamic_tx_buf_num(TX_BUFFERS + TX_RESERVE)
             .with_rx_queue_size(RX_BUFFERS.into())
             .with_dynamic_rx_buf_num(RX_BUFFERS)
             .with_initial_config(Config::Station(station)),

@@ -5,9 +5,10 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 ## Status
 
 - **Milestone 0: done** (2026-12-30). The core tests pass on the PC and the Rust firmware runs on the board.
-- **Milestone 1: open.** Speed and RAM pass, and the first 1-hour test passed. Two later tests, with lower buffer limits and traffic in both directions, each lost Wi-Fi for about a second, after 2 and 10 minutes. In between, 40 minutes of the same load had no drop. The driver reports no specific reason, so the cause is still unknown. The firmware now keeps its address through a drop, so connections survive with a pause of under 2 seconds instead of closing. A 75-minute test is running.
+- **Milestone 1: done** (2026-12-30). Speed, RAM and stability pass. Wi-Fi drops in earlier long tests are fixed (see step 5 below): the final settings ran for 75 minutes under full load without one.
 - **Milestone 2: done** (2026-12-30). A real 26.3 client stayed in the world for over 20 minutes on the PC version and for 10 minutes on the board.
-- **Milestone 3: in progress.** Generated terrain and chunk streaming work on the PC version with a real 26.3 client. Measuring them on the board is still to do.
+- **Milestone 3: done** (2026-12-30). A real 26.3 client walked around the generated world on the PC version and on the board.
+- **Next:** milestone 4, building.
 
 First measurement on the board: 741 ns to encode, decode and check one VarInt (100,000 rounds, mostly 5-byte values, flash at 40 MHz DIO).
 
@@ -34,11 +35,11 @@ Measured with 84 KB of RAM reserved for the rest of the server.
 | Board sends, 4 streams in total | 1,137 kB/s | 500 kB/s |
 | Board receives | 328 kB/s | none |
 | Response time, median | 3.3 ms | none |
-| Peak use of the 117 KB Wi-Fi heap | 77 KB | fits |
+| Peak use of the 117 KB Wi-Fi heap | 87 KB | fits |
 | 20 KB of RAM kept spare | untouched | 20 KB |
-| 4 streams sending for 1 hour | 4,340 MB, no errors, disconnects or restarts | no disconnects |
+| 75 minutes of traffic both ways, final settings | 8,331 MB sent and 572 MB received, no errors, disconnects or restarts | 1 hour without a disconnect |
 
-The 1-hour run used the driver's default buffer limits (see step 4), the other rows the final ones. Speed varies between runs: during that hour, single minutes ranged from about 600 to 1,400 kB/s.
+Speed varies a lot. The table's first rows are from short runs, while the 75-minute test sent 1,851 kB/s on average, and between 1,271 and 2,118 kB/s in single minutes.
 
 What made the difference, starting from 54 kB/s with frequent timeouts:
 
@@ -54,7 +55,9 @@ What made the difference, starting from 54 kB/s with frequent timeouts:
    | 24 / 16 | 89 KB | 986 kB/s | 1,320 kB/s |
    | **16 / 12 (used)** | 77 KB | 1,006 kB/s | 1,276 kB/s |
 
-   At 16 / 12 the calculated worst case is about 94 KB, which leaves about 23 KB of the heap free. Some of that could go to the game later.
+   At 16 / 12 the calculated worst case is about 94 KB, or 100 KB with the buffers from step 5. That leaves about 17 KB of the heap free.
+
+5. **Send buffers reserved for the driver.** The access point renews an encryption key every 10 minutes, and the board has to answer. The game's data was allowed to use all 16 send buffers, so under load none was free for the answer, and then the driver gives up the connection. The last of three drops in long tests came exactly at a renewal, and this most likely caused the others too. The driver now has 4 extra buffers for its own packets, and the 75-minute test passed eight renewals without a drop. If Wi-Fi is lost anyway, the firmware keeps its address, so connections pause for under 2 seconds instead of closing.
 
 The ESP-IDF version of the test was about 20% faster than Rust before step 3 and has not been compared since.
 
@@ -71,6 +74,24 @@ The ESP-IDF version of the test was about 20% faster than Rust before step 3 and
 - **The first keep-alive has to wait.** Sent right after the join data, as in v0.1.0, it can reach the client before the client is able to answer, which ends the connection.
 - Players are in adventure mode for now, because the server doesn't handle building yet.
 
+### Milestone 3 results (2026-12-30)
+
+The baseline for later optimisation, measured on a second, identical board while the first one filled the same Wi-Fi channel with a stability test. Joining should be faster on a free channel.
+
+| Check | Result | Target |
+|---|---|---|
+| Chunk size with light, average of 14,400 | 843 bytes (largest 2.2 KB) | 3 KB |
+| Working out and compressing a chunk | 9 ms on average, 17 ms at worst | 10 ms |
+| Join with 121 chunks | 1.5 s, of which 1.1 s is working out chunks | 2 s for 81 chunks |
+| Four players joining at once | 4.4 to 4.8 s | none |
+| Wait for a new chunk, flying at 11 blocks/s | 0.1 s, 0.18 s at worst | none |
+| Peak use of the 117 KB Wi-Fi heap | 72 KB | fits |
+
+- **The world is a function of the seed and the position**, with 11 kinds of landscape and trees, and no caves yet. Nothing is stored.
+- **Ores are left out of the chunks**, because they would make them several times larger. The plan is to reveal them when someone digs next to them.
+- **All players share one work area**, and a slow client can't hold up the others.
+- **Working out chunks is now the slowest part of joining**, so it comes first in milestone 5. Ideas: move the code to instruction RAM, use the second core, calculate the noise on a coarser grid.
+
 ## Goal
 
 An unmodified Minecraft Java client joins a server running entirely on the ESP32, and several players walk around and build in a persistent, generated world at 20 ticks per second.
@@ -86,7 +107,8 @@ This stays the goal for the current board. An ESP32-S31 (16 MB of extra RAM on E
 | Chip | ESP32-D0WD-V3, two 240 MHz cores, single-precision FPU |
 | RAM | 520 KB total, of which 320 KB is data RAM shared with Wi-Fi. WROOM-32 modules have no PSRAM |
 | Flash | 4 MB |
-| Connection | `10.42.42.34`, updates over Wi-Fi. USB serial (CH340, COM5 at the moment) needs BOOT held to flash |
+| Boards | Two identical ones, `10.42.42.34` (COM5 at the moment) and `10.42.42.36` (COM6), so that long tests don't block everything else |
+| Connection | Updates over Wi-Fi. Flashing over USB serial (CH340) needs BOOT held |
 
 RAM is the tightest limit, then network output. Raw CPU comes third.
 
@@ -158,13 +180,13 @@ rust/
 
 | Use | KB |
 |---|---|
-| Wi-Fi driver heap (worst case with the limits from milestone 1) | 94 |
+| Wi-Fi driver heap (worst case with the limits from milestone 1) | 100 |
 | TCP buffers, 4 players at 10 KB | 40 |
 | World edits | 32 |
 | Task stacks | 32 |
 | Chunk encoder and output buffer | 12 |
 | Players and entities | 4 |
-| **Total** | **214** |
+| **Total** | **220** |
 
 A minimal Rust build with the Wi-Fi library leaves about 261 KB for all of this (165 KB main RAM plus 96 KB reclaimed from the bootloader), read from the compiled program. Milestone 1 confirmed it on the board: Wi-Fi ran at full speed with 4 players' TCP buffers and 84 KB reserved for the rest, including 20 KB spare.
 
@@ -203,6 +225,7 @@ These used desktop zlib. A streaming ESP32 encoder will compress less well, so t
 | 4 | 0.3 | Break and place, flash storage, multiplayer, chat | Two players build together and edits survive a power cut |
 | 5 | 0.4 | Optimisation passes | Targets below are met |
 | 6 | | Optional: survival, mobs, 26.4.1 | |
+| 7 | | Optional: several boards share one world, for more players and more edits | |
 
 Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble later.
 
