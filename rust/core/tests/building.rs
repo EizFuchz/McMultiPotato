@@ -774,3 +774,126 @@ fn players_continue_where_they_were() {
         "fell out of the world"
     );
 }
+
+/// What a client has in its slots and hand after these packets, as far as they say.
+fn items_in(packets: &[Packet]) -> (Vec<(i32, i32, i32)>, Option<i32>) {
+    use play::clientbound::{SET_HELD_SLOT, SET_PLAYER_INVENTORY};
+    let slots = packets.iter().filter(|p| p.0 == SET_PLAYER_INVENTORY);
+    let slots = slots.map(|(_, contents)| {
+        let mut p = Reader(contents);
+        let (slot, count) = (p.varint().unwrap(), p.varint().unwrap());
+        let item = if count > 0 { p.varint().unwrap() } else { 0 };
+        assert_eq!(p.0, if count > 0 { &[0, 0][..] } else { &[] });
+        (slot, item, count)
+    });
+    let selected = packets.iter().rfind(|p| p.0 == SET_HELD_SLOT);
+    let selected = selected.map(|p| Reader(&p.1).varint().unwrap());
+    (slots.collect(), selected)
+}
+
+#[test]
+fn players_keep_their_items() {
+    use play::serverbound::*;
+    const TORCH: i32 = 395;
+    const SWAP_HANDS: i32 = 7;
+    const DROP_ALL: i32 = 4;
+    const DROP_ONE: i32 = 5;
+    let flash = Ram::new();
+    let game = start(&flash);
+    let (mut client, _, _, _) = join_place(&game, "Tester_1");
+    let put = |client: &mut TestClient, slot, item, count| {
+        client.write(SET_CREATIVE_MODE_SLOT, |p| {
+            p.i16(slot);
+            p.varint(count);
+            if count > 0 {
+                p.varint(item);
+                p.put(&[0, 0]);
+            }
+        });
+    };
+    let act = |client: &mut TestClient, action| {
+        client.write(PLAYER_ACTION, |p| {
+            p.varint(action);
+            p.i64(0);
+            p.u8(0);
+            p.varint(0);
+        });
+    };
+    put(&mut client, 36, 1, 64);
+    put(&mut client, 38, TORCH, 64);
+    put(&mut client, 44, 5, 3);
+    put(&mut client, 45, 7, 1);
+    put(&mut client, 9, 8, 200); // more than possible
+    put(&mut client, 35, 9, 2);
+    put(&mut client, 5, 10, 1); // the head
+    put(&mut client, 8, 11, 1); // the feet
+    // None of these exist.
+    for (slot, item) in [(0, 1), (4, 1), (46, 1), (-1, 1), (i16::MIN, 1)] {
+        put(&mut client, slot, item, 1);
+    }
+    for (slot, item) in [(37, 1658), (39, -1), (40, i32::MAX), (41, 65_537)] {
+        put(&mut client, slot, item, 1);
+    }
+    client.write(SET_CARRIED_ITEM, |p| p.i16(2));
+    assert_eq!(
+        items_in(&client.read()),
+        (vec![], None),
+        "it knows all that"
+    );
+    client.session.leave(&mut game.borrow_mut());
+
+    let everything = |torches, other| {
+        let mut slots = vec![(39, 10, 1), (36, 11, 1), (9, 8, 99), (35, 9, 2), (0, 1, 64)];
+        slots.push((2, TORCH, torches));
+        slots.extend([(8, 5, 3), other]);
+        (slots, Some(2))
+    };
+    let rejoin = |game: &SharedGame| {
+        let mut client = TestClient::on(game, "Tester_1");
+        let (_, packets) = client.join();
+        let found = items_in(&packets);
+        client.collect_chunks(packets);
+        (client, found)
+    };
+    let game = start(&flash);
+    let (mut client, found) = rejoin(&game);
+    assert_eq!(found, everything(64, (40, 7, 1)));
+
+    // The server knows what is in the hands, without hearing about it again.
+    let (x, y, z) = game.borrow().spawn;
+    let floor = (x + 2, y + 5, z);
+    let set = |state| {
+        game.borrow_mut()
+            .world
+            .edits
+            .set(floor.0, floor.1, floor.2, state)
+    };
+    set(block::STONE).unwrap();
+    client.click(floor, UP, [0.5, 1.0, 0.5]);
+    client.read();
+    assert_eq!(look(&game, step(floor, UP)), block::TORCH);
+
+    // Swapping hands is up to the server, and dropping something to the client.
+    act(&mut client, SWAP_HANDS);
+    let (slots, _) = items_in(&client.read());
+    assert_eq!(slots, [(2, 7, 1), (40, TORCH, 64)]);
+    act(&mut client, SWAP_HANDS);
+    client.read();
+    act(&mut client, DROP_ONE);
+    assert_eq!(items_in(&client.read()), (vec![], None));
+    // The power goes out.
+    (0..64).for_each(|_| game.borrow_mut().tidy_up().unwrap());
+    let game = start(&flash);
+    let (mut client, found) = rejoin(&game);
+    assert_eq!(found, everything(63, (40, 7, 1)));
+
+    act(&mut client, DROP_ALL);
+    act(&mut client, DROP_ONE); // nothing left
+    put(&mut client, 45, 0, 0);
+    client.write(SET_CARRIED_ITEM, |p| p.i16(0));
+    client.session.leave(&mut game.borrow_mut());
+    let (slots, selected) = rejoin(&game).1;
+    assert_eq!(slots.len(), 6);
+    assert!(!slots.iter().any(|s| s.0 == 2 || s.0 == 40));
+    assert_eq!(selected, None, "the first place is the usual one");
+}

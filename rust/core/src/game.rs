@@ -8,6 +8,7 @@ use crate::{
         block::{AIR, DEEPSLATE, STONE},
         packet::play::clientbound,
     },
+    inventory::Inventory,
     places::{self, Place},
     terrain::Terrain,
 };
@@ -44,18 +45,19 @@ pub struct Player {
     pub pitch: f32,
     pub sneaking: bool,
     pub flying: bool,
-    /// The item in the main hand, or 0.
-    pub held: i32,
+    pub inventory: Inventory,
 }
 
 impl Player {
-    fn place(&self) -> Place {
-        Place {
+    /// Stores what the player should find again after coming back.
+    fn save<F: Flash>(&self, edits: &mut Edits<F>) -> Result<(), Failed> {
+        let place = Place {
             at: self.at,
             yaw: self.yaw,
             pitch: self.pitch,
             flying: self.flying,
-        }
+        };
+        places::save(edits, &self.name, &place, &self.inventory)
     }
 
     /// Whether the player is close enough to a block to change it.
@@ -126,7 +128,8 @@ impl<'a, F: Flash> Game<'a, F> {
             }
             None => self.players.iter().position(Option::is_none)?,
         };
-        let place = places::load(&mut self.world.edits, name).unwrap_or_else(|| {
+        let (place, inventory) = places::load(&mut self.world.edits, name);
+        let place = place.unwrap_or_else(|| {
             let (x, y, z) = self.free_spawn();
             Place {
                 at: [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5],
@@ -144,7 +147,7 @@ impl<'a, F: Flash> Game<'a, F> {
             pitch: place.pitch,
             sneaking: false,
             flying: place.flying,
-            held: 0,
+            inventory,
         });
         self.next_id = self.next_id.wrapping_add(1).max(1);
         self.say(&[name.as_str(), " joined the game"]);
@@ -169,7 +172,7 @@ impl<'a, F: Flash> Game<'a, F> {
         if self.rounds.is_multiple_of(ROUNDS)
             && let Some(player) = &self.players[self.rounds / ROUNDS % MAX_PLAYERS]
         {
-            places::save(&mut self.world.edits, &player.name, &player.place())?;
+            player.save(&mut self.world.edits)?;
         }
         Ok(())
     }
@@ -177,7 +180,7 @@ impl<'a, F: Flash> Game<'a, F> {
     pub fn leave(&mut self, slot: usize) {
         if let Some(player) = self.players[slot].take() {
             // If that fails, the player starts at the spawn point again.
-            let _ = places::save(&mut self.world.edits, &player.name, &player.place());
+            let _ = player.save(&mut self.world.edits);
             self.say(&[player.name.as_str(), " left the game"]);
         }
     }

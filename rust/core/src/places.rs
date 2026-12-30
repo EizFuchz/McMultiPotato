@@ -1,4 +1,5 @@
-//! Remembers where players were when they left, along with the changes to the world.
+//! Remembers where players were when they left and what they had, along with the changes to the
+//! world.
 //!
 //! Each player gets a chunk of their own far outside the world, where the numbers below are stored
 //! as if they were blocks. That way they are as safe from power cuts as everything that was built.
@@ -6,6 +7,7 @@
 use crate::{
     edits::{Edits, Failed, Flash},
     game::Name,
+    inventory::{Inventory, SLOTS, Stack},
     terrain::MIN_Y,
 };
 
@@ -19,6 +21,14 @@ const PART_BITS: usize = 13;
 
 /// Three coordinates, the direction, and a checksum.
 const NUMBERS: usize = 3 * PARTS + 2;
+
+/// Further numbers for the inventory: the item in each slot, how many, and the selected place.
+///
+/// They need no checksum, because it does no harm if some of them are from another time.
+const ITEMS: usize = 32;
+const COUNTS: usize = ITEMS + SLOTS;
+const SELECTED: usize = COUNTS + SLOTS;
+const ALL: usize = SELECTED + 1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
@@ -81,27 +91,53 @@ impl Place {
     }
 }
 
-/// Where a player was. `None` if they are new, or fell out of the world.
-pub fn load<F: Flash>(edits: &mut Edits<F>, name: &Name) -> Option<Place> {
-    let numbers = stored(edits, name).ok()?.map(|n| n.unwrap_or_default());
-    let place = Place::from_numbers(&numbers, name)?;
-    let is_fine = place.at.iter().all(|c| c.is_finite()) && place.at[1] >= MIN_Y.into();
-    is_fine.then_some(place)
+/// Where a player was, and what they had. There is no place if they are new, or fell out of the
+/// world.
+pub fn load<F: Flash>(edits: &mut Edits<F>, name: &Name) -> (Option<Place>, Inventory) {
+    let mut inventory = Inventory::default();
+    let Ok(numbers) = stored(edits, name) else {
+        return (None, inventory);
+    };
+    let numbers = numbers.map(Option::unwrap_or_default);
+    for slot in 0..SLOTS {
+        let stack = Stack::new(numbers[ITEMS + slot].into(), numbers[COUNTS + slot].into());
+        inventory.set(slot as i32, stack);
+    }
+    inventory.select(numbers[SELECTED].into());
+
+    let place = numbers
+        .first_chunk()
+        .and_then(|n| Place::from_numbers(n, name));
+    let is_fine = |p: &Place| p.at.iter().all(|c| c.is_finite()) && p.at[1] >= MIN_Y.into();
+    (place.filter(is_fine), inventory)
 }
 
-/// Stores where a player is. Costs nothing if that is known already.
-pub fn save<F: Flash>(edits: &mut Edits<F>, name: &Name, place: &Place) -> Result<(), Failed> {
+/// Stores where a player is and what they have. Costs nothing if that is known already.
+pub fn save<F: Flash>(
+    edits: &mut Edits<F>,
+    name: &Name,
+    place: &Place,
+    inventory: &Inventory,
+) -> Result<(), Failed> {
+    let mut numbers = [0; ALL];
+    numbers[..NUMBERS].copy_from_slice(&place.numbers(name));
+    for (slot, stack) in inventory.stacks().iter().enumerate() {
+        numbers[ITEMS + slot] = stack.item;
+        numbers[COUNTS + slot] = stack.count.into();
+    }
+    numbers[SELECTED] = inventory.selected().into();
+
     let old = stored(edits, name)?;
-    for (i, (number, old)) in place.numbers(name).into_iter().zip(old).enumerate() {
-        if old != Some(number) {
+    for (i, (number, old)) in numbers.into_iter().zip(old).enumerate() {
+        if old.unwrap_or_default() != number {
             edits.set_at((CHUNK_X, hash(name) as i32), i as u32, number)?;
         }
     }
     Ok(())
 }
 
-fn stored<F: Flash>(edits: &mut Edits<F>, name: &Name) -> Result<[Option<u16>; NUMBERS], Failed> {
-    let mut numbers = [None; NUMBERS];
+fn stored<F: Flash>(edits: &mut Edits<F>, name: &Name) -> Result<[Option<u16>; ALL], Failed> {
+    let mut numbers = [None; ALL];
     // The newest come first.
     edits.for_each((CHUNK_X, hash(name) as i32), |i, number| {
         if let Some(slot) = numbers.get_mut(i as usize) {

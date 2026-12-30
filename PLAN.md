@@ -11,7 +11,17 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 4: done** (2026-12-30). A real 26.3 client built on the board together with a simulated second player, and everything was still there after the board was unplugged. Two people at once have not been tested yet.
 - **Milestone 5: released as v0.4.0** (2026-12-30). All speed targets are met. The 24-hour test with four simulated players started on the same day and was still running at the release.
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
-- **Next:** the known problem below, then milestone 6 or 7.
+- **v0.4.2** (2026-12-30) keeps what players carry, see below.
+- **Next:** something from milestone 6. Milestone 7 is deferred and may never be built.
+
+### Fixes in v0.4.2
+
+Tested with simulated players on the PC and on the board, and with a real 26.3 client on the board.
+
+- **Players keep their items**: the hotbar, the selected place in it, the other hand, the rest of the inventory and the armour. They are stored like the position, when a player leaves and about every 32 seconds (`rust/core/src/inventory.rs` and `places.rs`). Worlds work in v0.4.1 and v0.4.2 in both directions.
+- **Swapping hands works** (F key). The client leaves this to the server, which ignored it.
+- **Items that don't exist are ignored.** The server passed any number from a client on to the other players.
+- Only the kind and the number of items are stored. Potions, enchanted books and renamed items come back plain. Dropped items disappear.
 
 ### Fixes in v0.4.1
 
@@ -20,10 +30,6 @@ Tested with simulated players on the PC and on the board, and with a real 26.3 c
 - **Players continue where they were**, looking the same way and still flying if they were. The position is stored exactly, in the same power-cut-safe storage as the building changes (`rust/core/src/places.rs`), when they leave and about every 32 seconds. Existing worlds stay valid.
 - **Light is correct after rejoining.** Holes stayed dark, stored torches gave no light and roofs cast no shadow. The client puts a new chunk's light aside and applies it over the next frames, which overwrote the light of changes that had arrived right after their chunk. The server now sends the changes again 2 to 4 seconds later, each as glowstone, then stone, then the real block within one packet, so that the client works out the light again. Chunks at the edge of the view wait until their neighbours are there.
 - The light was checked by playing recordings of the server through the game's own light engine: 135 of 2,170 places near a small building were wrong before, and none are now.
-
-### Known problem
-
-- **The hotbar is empty after rejoining.** Items are not stored yet.
 
 First measurement on the board: 741 ns to encode, decode and check one VarInt (100,000 rounds, mostly 5-byte values, flash at 40 MHz DIO).
 
@@ -288,7 +294,7 @@ These used desktop zlib. A streaming ESP32 encoder will compress less well, so t
 | 4 | 0.3 | Break and place, flash storage, multiplayer, chat | Two players build together and edits survive a power cut |
 | 5 | 0.4 | Optimisation passes | Targets below are met |
 | 6 | | Optional: survival, mobs, 26.4.1 | |
-| 7 | | Optional: several boards share one world, for more players and more edits | |
+| 7 | | Deferred, may never be built: several boards share one world, for more players and more edits | |
 
 Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble later.
 

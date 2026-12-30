@@ -4,6 +4,7 @@ use crate::{
     bytes::{Put, Writer},
     game::{MAX_PLAYERS, Player},
     generated::ids::{packet::play::clientbound::*, registry::ENTITY_PLAYER},
+    inventory::Stack,
 };
 
 /// Positions in the protocol's steps for small moves: 1/4096 of a block.
@@ -28,7 +29,7 @@ struct Seen {
     yaw: u8,
     pitch: u8,
     sneaking: bool,
-    held: i32,
+    held: Stack,
 }
 
 impl Seen {
@@ -39,7 +40,7 @@ impl Seen {
             yaw: angle(player.yaw),
             pitch: angle(player.pitch),
             sneaking: player.sneaking,
-            held: player.held,
+            held: player.inventory.held(),
         }
     }
 }
@@ -138,13 +139,13 @@ impl Known {
                 p.u8(0xFF); // the end
             });
         }
-        if old.map_or(0, |old| old.held) != now.held {
+        if old.map_or(Stack::default(), |old| old.held) != now.held {
             const MAIN_HAND: u8 = 0;
             out.packet(true, |p| {
                 p.varint(SET_EQUIPMENT);
                 p.varint(id);
                 p.u8(MAIN_HAND);
-                item(p, now.held);
+                now.held.write(p);
             });
         }
     }
@@ -195,15 +196,4 @@ pub fn list_player(out: &mut Writer, player: &Player) {
         p.varint(crate::session::CREATIVE_MODE);
         p.bool(true);
     });
-}
-
-/// Writes one item, or none for 0.
-pub fn item(p: &mut Writer, item: i32) {
-    if item == 0 {
-        p.varint(0);
-    } else {
-        p.varint(1);
-        p.varint(item);
-        p.put(&[0, 0]); // nothing special about it
-    }
 }

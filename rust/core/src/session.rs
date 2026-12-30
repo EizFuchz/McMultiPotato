@@ -21,7 +21,8 @@ use crate::{
             packet, registry,
         },
     },
-    others::{Others, item, list_player},
+    inventory::{Slots, Stack, own_number},
+    others::{Others, list_player},
     varint,
 };
 
@@ -270,11 +271,10 @@ struct Play {
     next_look: u64,
     /// The last action of the client that has been handled.
     done: Option<i32>,
-    /// The items in the hotbar, and after them the one in the other hand. 0 is none.
-    items: [i32; 10],
-    selected: usize,
-    /// Whether the client has to be told about a new item in the selected place.
-    picked: bool,
+    /// Slots of the inventory that the client has to be told about.
+    new_items: Slots,
+    /// The same for the selected place in the hotbar.
+    new_selection: bool,
     /// Whether a change could not be stored.
     failed: Option<Failed>,
 }
@@ -544,9 +544,8 @@ impl Play {
             others: Others::new(),
             next_look: 0,
             done: None,
-            items: [0; 10],
-            selected: 0,
-            picked: false,
+            new_items: player.map_or(0, |player| player.inventory.used()),
+            new_selection: player.is_some_and(|player| player.inventory.selected() != 0),
             failed: None,
         }
     }
@@ -561,12 +560,7 @@ impl Play {
         if !self.is_current(game) {
             return Some(());
         }
-        self.act(id, packet, game)?;
-        // The item in the hand can change in several ways.
-        if let Some(player) = &mut game.players[self.slot] {
-            player.held = self.items[self.selected];
-        }
-        Some(())
+        self.act(id, packet, game)
     }
 
     fn act<F: Flash>(&mut self, id: i32, mut packet: Reader, game: &mut Game<F>) -> Option<()> {
@@ -601,7 +595,16 @@ impl Play {
             }
             PLAYER_ACTION => {
                 const START_DIGGING: i32 = 0;
+                const DROP_ALL: i32 = 4;
+                const DROP_ONE: i32 = 5;
+                const SWAP_HANDS: i32 = 7;
                 let action = packet.varint()?;
+                match action {
+                    // The client has done this already. What is dropped just disappears.
+                    DROP_ALL | DROP_ONE => player.inventory.drop_held(action == DROP_ALL),
+                    SWAP_HANDS => self.new_items |= player.inventory.swap_hands(),
+                    _ => {}
+                }
                 let at = unpack(packet.i64()?);
                 packet.u8()?; // the side
                 if action == START_DIGGING {
@@ -616,35 +619,30 @@ impl Play {
                 let face = Direction::new(packet.varint()?)?;
                 let cursor = [packet.f32()?, packet.f32()?, packet.f32()?];
                 packet.take(2)?; // inside a block, at the world border
-                let place = if hand == 0 { self.selected } else { 9 };
-                let result = game.click(self.slot, self.items[place], at, face, cursor);
+                let stack = match hand {
+                    0 => player.inventory.held(),
+                    _ => player.inventory.in_other_hand(),
+                };
+                let result = game.click(self.slot, stack.item.into(), at, face, cursor);
                 self.finish(result, packet.varint()?);
             }
             USE_ITEM => {
                 packet.varint()?; // the hand
                 self.finish(Ok(()), packet.varint()?);
             }
-            SET_CARRIED_ITEM => {
-                let selected = usize::try_from(packet.i16()?).ok()?;
-                self.selected = selected.min(8);
-            }
+            SET_CARRIED_ITEM => player.inventory.select(packet.i16()?.into()),
             SET_CREATIVE_MODE_SLOT => {
-                let place = match packet.i16()? {
-                    slot @ 36..=45 => slot as usize - 36,
-                    _ => return Some(()), // only the hands matter
-                };
+                let slot = packet.i16()?;
                 let count = packet.varint()?;
-                self.items[place] = if count > 0 { packet.varint()? } else { 0 };
+                let item = if count > 0 { packet.varint()? } else { 0 };
+                player.inventory.set(slot.into(), Stack::new(item, count));
             }
             PICK_ITEM_FROM_BLOCK => {
                 use crate::blocks::Blocks as _;
                 let at = unpack(packet.i64()?);
                 if let Some(item) = item_for(game.world.block(at)) {
-                    match self.items[..9].iter().position(|&i| i == item) {
-                        Some(place) => self.selected = place,
-                        None => self.items[self.selected] = item,
-                    }
-                    self.picked = true;
+                    self.new_items |= player.inventory.pick(item);
+                    self.new_selection = true;
                 }
             }
             PUNCH => {
@@ -713,17 +711,23 @@ impl Play {
             };
             out.packet(true, |p| chat_message(p, &[reason]));
         }
-        if core::mem::take(&mut self.picked) {
-            let place = self.selected as i32;
-            out.packet(true, |p| {
-                p.varint(SET_PLAYER_INVENTORY);
-                p.varint(place);
-                item(p, self.items[self.selected]);
-            });
-            out.packet(true, |p| {
-                p.varint(SET_HELD_SLOT);
-                p.varint(place);
-            });
+        if let Some(player) = &game.players[self.slot] {
+            let new = core::mem::take(&mut self.new_items);
+            for (slot, stack) in player.inventory.stacks().iter().enumerate() {
+                if new >> slot & 1 != 0 {
+                    out.packet(true, |p| {
+                        p.varint(SET_PLAYER_INVENTORY);
+                        p.varint(own_number(slot));
+                        stack.write(p);
+                    });
+                }
+            }
+            if core::mem::take(&mut self.new_selection) {
+                out.packet(true, |p| {
+                    p.varint(SET_HELD_SLOT);
+                    p.varint(player.inventory.selected().into());
+                });
+            }
         }
         if now >= self.next_look && out.space() >= 1024 {
             self.next_look = now + LOOK_MS;

@@ -7,6 +7,7 @@ use mc_core::{
     edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
     game::Name,
     generated::ids::BLOCK_STATES,
+    inventory::Inventory,
     places::{self, Place},
 };
 
@@ -360,18 +361,18 @@ fn power_cuts_never_mix_places() {
         };
         let who = random.next(3) as usize;
         chip.0.borrow_mut().power = Some(1 + random.next(45));
-        let result = places::save(&mut edits, &names[who], &place);
+        let result = places::save(&mut edits, &names[who], &place, &Inventory::default());
         chip.0.borrow_mut().power = None;
         if result.is_ok() {
             let steps = chip.0.borrow().steps;
-            places::save(&mut edits, &names[who], &place).unwrap();
+            places::save(&mut edits, &names[who], &place, &Inventory::default()).unwrap();
             assert_eq!(chip.0.borrow().steps, steps, "it was stored already");
             known[who] = Some(place);
         }
         let mut index = Index::new();
         let mut edits = Edits::open(chip.clone(), 10, 1, &mut index).unwrap();
         for (i, name) in names.iter().enumerate() {
-            let found = places::load(&mut edits, name);
+            let found = places::load(&mut edits, name).0;
             if i == who && result.is_err() {
                 assert!(found.is_none() || found == known[i] || found == Some(place));
                 known[i] = found;

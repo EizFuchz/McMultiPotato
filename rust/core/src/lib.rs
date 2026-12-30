@@ -18,6 +18,7 @@ pub mod chunk;
 pub mod deflate;
 pub mod edits;
 pub mod game;
+pub mod inventory;
 pub mod names;
 mod noise;
 mod ores;
