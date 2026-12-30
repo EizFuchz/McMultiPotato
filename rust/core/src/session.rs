@@ -29,10 +29,13 @@ const MAX_RECEIVED: usize = 1024;
 const MAX_PACKET: i32 = (1 << 21) - 1;
 
 /// How far players see, in chunks.
-const VIEW_DISTANCE: i32 = 5;
+pub const VIEW_DISTANCE: i32 = 8;
 /// Chunks along each side of the square around the player.
 const WINDOW: i32 = 2 * VIEW_DISTANCE + 1;
+/// Chunks are sent in batches, which the client confirms. It uses them to measure its speed.
 const MAX_BATCH: u8 = 16;
+/// How many batches can be on their way, once the client has confirmed the first one.
+const MAX_BATCHES: u8 = 4;
 
 const KEEP_ALIVE_MS: u64 = 10_000;
 /// A client that is silent for this long is gone. It must exceed [`KEEP_ALIVE_MS`].
@@ -569,7 +572,10 @@ impl Play {
                 }
             }
             PLAYER_INPUT => player.sneaking = packet.u8()? & SNEAK_KEY != 0,
-            CHUNK_BATCH_RECEIVED => self.chunks.awaiting_client = false,
+            CHUNK_BATCH_RECEIVED => {
+                self.chunks.unconfirmed = self.chunks.unconfirmed.saturating_sub(1);
+                self.chunks.max_unconfirmed = MAX_BATCHES;
+            }
             PLAYER_ACTION => {
                 const START_DIGGING: i32 = 0;
                 let action = packet.varint()?;
@@ -666,7 +672,7 @@ impl Play {
         if game.news.read(&mut self.news, self.slot, out).is_err() {
             // Some blocks may have changed, so everything has to be sent again.
             self.news = game.news.now();
-            self.chunks.sent = 0;
+            self.chunks.sent = Square::default();
         }
         if self.news == game.news.now()
             && let Some(action) = self.done.take()
@@ -714,11 +720,12 @@ struct Chunks {
     center: Option<(i32, i32)>,
     /// The chunk the player is in.
     target: (i32, i32),
-    /// One bit per chunk, row by row.
-    sent: u128,
-    /// Chunks in the current batch. The client uses batches to measure its speed.
+    sent: Square,
+    /// Chunks in the current batch.
     batch: Option<u8>,
-    awaiting_client: bool,
+    /// Batches that the client has not confirmed yet.
+    unconfirmed: u8,
+    max_unconfirmed: u8,
     /// The chunk that was sent last, if players changed something there.
     changed: Option<Changed>,
 }
@@ -735,26 +742,45 @@ struct Changed {
     layer: usize,
 }
 
-const _: () = assert!(WINDOW * WINDOW <= u128::BITS as i32);
+/// A set of chunks in the square around a player, as offsets from the middle.
+#[derive(Default)]
+struct Square([u32; ((WINDOW * WINDOW) as usize).div_ceil(32)]);
+
+impl Square {
+    /// All offsets in the square.
+    fn all() -> impl Iterator<Item = (i32, i32)> {
+        let side = || -VIEW_DISTANCE..=VIEW_DISTANCE;
+        side().flat_map(move |z| side().map(move |x| (x, z)))
+    }
+
+    /// Where the bit for an offset is.
+    fn place((x, z): (i32, i32)) -> (usize, u32) {
+        let number = (z + VIEW_DISTANCE) * WINDOW + x + VIEW_DISTANCE;
+        (number as usize / 32, 1 << (number % 32))
+    }
+
+    fn contains(&self, offset: (i32, i32)) -> bool {
+        let (word, bit) = Self::place(offset);
+        self.0[word] & bit != 0
+    }
+
+    fn insert(&mut self, offset: (i32, i32)) {
+        let (word, bit) = Self::place(offset);
+        self.0[word] |= bit;
+    }
+}
 
 impl Chunks {
     fn around(x: i32, z: i32) -> Self {
         Self {
             center: None,
             target: (x, z),
-            sent: 0,
+            sent: Square::default(),
             batch: None,
-            awaiting_client: false,
+            unconfirmed: 0,
+            max_unconfirmed: 1,
             changed: None,
         }
-    }
-
-    /// The offsets from the center to every chunk in the square, with their bits in `sent`.
-    fn window() -> impl Iterator<Item = ((i32, i32), u128)> {
-        (0..WINDOW * WINDOW).map(|i| {
-            let offset = (i % WINDOW - VIEW_DISTANCE, i / WINDOW - VIEW_DISTANCE);
-            (offset, 1 << i)
-        })
     }
 
     /// Moves the square to the player, and tells the client which chunks it no longer needs.
@@ -769,12 +795,12 @@ impl Chunks {
             p.varint(x);
             p.varint(z);
         });
-        let mut sent = 0;
+        let mut sent = Square::default();
         if let Some((old_x, old_z)) = self.center {
-            for ((ox, oz), _) in Self::window().filter(|(_, bit)| self.sent & bit != 0) {
+            for (ox, oz) in Square::all().filter(|&offset| self.sent.contains(offset)) {
                 let (new_x, new_z) = (old_x + ox - x, old_z + oz - z);
                 if new_x.abs().max(new_z.abs()) <= VIEW_DISTANCE {
-                    sent |= 1 << ((new_z + VIEW_DISTANCE) * WINDOW + new_x + VIEW_DISTANCE);
+                    sent.insert((new_x, new_z));
                 } else {
                     out.packet(true, |p| {
                         p.varint(FORGET_LEVEL_CHUNK);
@@ -799,23 +825,23 @@ impl Chunks {
             return None;
         }
         self.follow(out);
-        if !out.is_empty() || self.awaiting_client {
+        if !out.is_empty() || self.unconfirmed >= self.max_unconfirmed {
             return None;
         }
-        let nearest = Self::window()
-            .filter(|(_, bit)| self.sent & bit == 0)
-            .min_by_key(|((x, z), _)| x * x + z * z);
+        let nearest = Square::all()
+            .filter(|&offset| !self.sent.contains(offset))
+            .min_by_key(|(x, z)| x * x + z * z);
         match (nearest, self.batch) {
             (Some(_), None) => {
                 out.packet(true, |p| p.varint(CHUNK_BATCH_START));
                 self.batch = Some(0);
             }
-            (Some(((x, z), bit)), Some(count)) if count < MAX_BATCH => {
+            (Some((x, z)), Some(count)) if count < MAX_BATCH => {
                 let (cx, cz) = self.target;
                 let chunk = (cx + x, cz + z);
                 // Later changes reach the client as news.
                 self.changed = Changed::find(world, chunk);
-                self.sent |= bit;
+                self.sent.insert((x, z));
                 self.batch = Some(count + 1);
                 return Some(chunk);
             }
@@ -825,7 +851,7 @@ impl Chunks {
                     p.varint(count.into());
                 });
                 self.batch = None;
-                self.awaiting_client = true;
+                self.unconfirmed += 1;
             }
             _ => {}
         }

@@ -325,7 +325,7 @@ impl TestClient {
         let mut packets = first;
         let mut in_batch = None;
         while !packets.is_empty() {
-            let mut finished = false;
+            let mut finished = 0;
             for (id, contents) in &packets {
                 match *id {
                     CHUNK_BATCH_START => assert_eq!(in_batch.replace(0), None),
@@ -336,17 +336,20 @@ impl TestClient {
                     }
                     CHUNK_BATCH_FINISHED => {
                         assert_eq!(Reader(contents).varint(), in_batch.take());
-                        finished = true;
+                        finished += 1;
                     }
                     _ => {}
                 }
             }
-            if !finished {
+            if finished == 0 {
                 break;
             }
-            self.write(packet::play::serverbound::CHUNK_BATCH_RECEIVED, |p| {
-                p.f32(5.0)
-            });
+            assert!(finished <= 4, "too many batches at once");
+            for _ in 0..finished {
+                self.write(packet::play::serverbound::CHUNK_BATCH_RECEIVED, |p| {
+                    p.f32(5.0)
+                });
+            }
             packets = self.read();
         }
         assert_eq!(in_batch, None);

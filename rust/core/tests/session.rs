@@ -2,14 +2,18 @@
 
 mod common;
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, ops::RangeInclusive};
 
 use common::client::{Packet, Ram, TestClient, start};
 use mc_core::{
     bytes::{Put, Reader},
     generated::ids::{BLOCK_STATES, PROTOCOL, packet},
-    session::{Host, Invalid, Output},
+    session::{Host, Invalid, Output, VIEW_DISTANCE},
 };
+
+/// The chunks along each side of the square around a player who is in chunk 0.
+const SIDE: RangeInclusive<i32> = -VIEW_DISTANCE..=VIEW_DISTANCE;
+const CHUNKS: usize = ((2 * VIEW_DISTANCE + 1) * (2 * VIEW_DISTANCE + 1)) as usize;
 
 fn check_configuration(packets: &[Packet]) {
     use packet::configuration::clientbound::*;
@@ -101,11 +105,11 @@ fn joins_and_gets_every_chunk_once() {
     assert!(!ids.contains(&KEEP_ALIVE), "the client can't answer it yet");
     let chunks = client.collect_chunks(first);
     assert_eq!(chunks[0], (0, 0), "the player's own chunk comes first");
-    assert_eq!(chunks.len(), 121);
-    let expected = (-5..=5).flat_map(|x| (-5..=5).map(move |z| (x, z)));
+    assert_eq!(chunks.len(), CHUNKS);
+    let expected = SIDE.flat_map(|x| SIDE.map(move |z| (x, z)));
     assert_eq!(BTreeSet::from_iter(chunks), expected.collect());
     println!("{} bytes for the whole join", client.bytes);
-    assert!(client.bytes < 121 * 3000 + 23_000);
+    assert!(client.bytes < CHUNKS * 3000 + 23_000);
 }
 
 #[test]
@@ -124,10 +128,10 @@ fn walking_loads_only_new_chunks() {
         let position = Reader(contents).i64().unwrap();
         (position as i32, (position >> 32) as i32) // Z comes first
     });
-    let expected = (-5..=5).map(|z| (5, z));
+    let expected = SIDE.map(|z| (VIEW_DISTANCE, z));
     assert_eq!(BTreeSet::from_iter(forgotten), expected.collect());
     let chunks = client.collect_chunks(packets);
-    let expected = (-5..=5).map(|z| (-6, z));
+    let expected = SIDE.map(|z| (-VIEW_DISTANCE - 1, z));
     assert_eq!(BTreeSet::from_iter(chunks), expected.collect());
 
     client.move_to(-0.7, 8.5);
@@ -139,7 +143,7 @@ fn walking_loads_only_new_chunks() {
     for x in [1e6, 1e300, -1e300] {
         client.move_to(x, x);
         let packets = client.read();
-        assert_eq!(client.collect_chunks(packets).len(), 121);
+        assert_eq!(client.collect_chunks(packets).len(), CHUNKS);
     }
 }
 
