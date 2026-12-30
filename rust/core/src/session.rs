@@ -10,7 +10,7 @@ use core::{
 
 use crate::{
     blocks::{Direction, item_for},
-    bytes::{Put, Reader, Writer},
+    bytes::{Put, Reader, Text, Writer},
     chunk,
     edits::{Failed, Flash},
     game::{Game, MAX_PLAYERS, Name, World, chat_message, unpack},
@@ -424,13 +424,13 @@ impl Client {
             Reply::Status => out.packet(false, |p| {
                 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
                 let host = self.host;
-                let mut json = Text::default();
+                let mut json = Text::<256>::new();
                 let _ = write!(
                     json,
                     r#"{{"version":{{"name":"{VERSION}","protocol":{PROTOCOL}}},"players":{{"max":{MAX_PLAYERS},"online":{online}}},"description":"{host} · v{SERVER_VERSION}"}}"#
                 );
                 p.varint(status::clientbound::STATUS_RESPONSE);
-                p.string(json.as_str());
+                p.string(json.text());
             }),
             Reply::Pong(value) => {
                 out.packet(false, |p| {
@@ -441,13 +441,13 @@ impl Client {
             }
             Reply::WrongVersion => {
                 out.packet(false, |p| {
-                    let mut json = Text::default();
+                    let mut json = Text::<256>::new();
                     let _ = write!(
                         json,
                         r#"{{"text":"This server needs Minecraft {VERSION}"}}"#
                     );
                     p.varint(login::clientbound::LOGIN_DISCONNECT);
-                    p.string(json.as_str());
+                    p.string(json.text());
                 });
                 self.closing = true;
             }
@@ -965,35 +965,4 @@ fn chunk_of(position: f64) -> i32 {
     let truncated = position as i32;
     let block = truncated - i32::from(f64::from(truncated) > position);
     block >> 4
-}
-
-/// A short formatted text. Anything that does not fit is cut off.
-struct Text {
-    bytes: [u8; 256],
-    len: usize,
-}
-
-impl Default for Text {
-    fn default() -> Self {
-        Self {
-            bytes: [0; 256],
-            len: 0,
-        }
-    }
-}
-
-impl Text {
-    fn as_str(&self) -> &str {
-        str::from_utf8(&self.bytes[..self.len]).unwrap_or_default()
-    }
-}
-
-impl fmt::Write for Text {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        let end = self.len + text.len();
-        let space = self.bytes.get_mut(self.len..end).ok_or(fmt::Error)?;
-        space.copy_from_slice(text.as_bytes());
-        self.len = end;
-        Ok(())
-    }
 }

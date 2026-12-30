@@ -3,7 +3,10 @@
 //! Nothing is stored: any block can be worked out at any time. Everything uses 32-bit integers, so
 //! the result is the same on every machine, and fast on the ESP32.
 
-use crate::generated::ids::{biome, block};
+use crate::{
+    generated::ids::{biome, block},
+    noise::{ONE, Octave},
+};
 
 /// Y coordinate of the lowest block.
 pub const MIN_Y: i32 = -64;
@@ -17,10 +20,67 @@ pub const FILLER: i32 = 3;
 /// Trees stand in a grid of cells of this size, at most one in each.
 const TREE_CELL: i32 = 4;
 /// How far leaves reach from the trunk.
-pub const TREE_RADIUS: i32 = 2;
+const TREE_RADIUS: i32 = 2;
 
-/// 1.0 in the fixed-point numbers used here.
-const ONE: i32 = 1 << 12;
+const fn octave(salt: Salt, shift: u32, halvings: u32, times: i32) -> Octave {
+    Octave {
+        salt,
+        shift,
+        halvings,
+        times,
+    }
+}
+
+const LAND: [Octave; 7] = [
+    octave(Salt::Land, 9, 0, 28),
+    octave(Salt::Land, 8, 0, 14),
+    octave(Salt::Land, 7, 1, 14),
+    octave(Salt::Detail, 6, 0, 4),
+    octave(Salt::Detail, 5, 0, 2),
+    octave(Salt::Detail, 4, 0, 1),
+    octave(Salt::Detail, 3, 1, 1),
+];
+/// Where mountains are.
+const MOUNTAINS: [Octave; 2] = [
+    octave(Salt::Mountains, 9, 0, 2),
+    octave(Salt::Mountains, 8, 0, 1),
+];
+/// The shape of the mountains.
+const RIDGES: [(Octave, i32); 3] = [
+    (octave(Salt::Ridges, 7, 0, 1), 4),
+    (octave(Salt::Ridges, 6, 0, 1), 2),
+    (octave(Salt::Ridges, 5, 0, 1), 1),
+];
+const TEMPERATURE: [Octave; 2] = [
+    octave(Salt::Temperature, 9, 0, 2),
+    octave(Salt::Temperature, 7, 2, 1),
+];
+const HUMIDITY: [Octave; 2] = [
+    octave(Salt::Humidity, 8, 0, 2),
+    octave(Salt::Humidity, 6, 2, 1),
+];
+
+/// The average height of the land, in blocks above the sea as a fixed-point number.
+const SEA_TO_LAND: i32 = 5 * ONE;
+
+/// Mountains only rise away from the coast. Goes from 0 to [`ONE`].
+fn inland(height: i32) -> i32 {
+    ((height - 4 * ONE) >> 3).clamp(0, ONE)
+}
+
+/// Goes from 0 to [`ONE`]. Mountains only rise in some regions.
+fn mountain_strength(noise: i32, inland: i32) -> i32 {
+    ((noise - ONE / 8).clamp(0, ONE) * inland) >> 12
+}
+
+/// Turns the places where noise changes its sign into ridges.
+fn ridge(noise: i32) -> i32 {
+    (ONE / 2 - noise.abs()).max(0)
+}
+
+fn mountain_height(strength: i32, ridges: i32) -> i32 {
+    ((strength * (ridges >> 1)) >> 12) * 45
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Terrain {
@@ -35,6 +95,53 @@ pub struct Column {
     pub kind: Kind,
     /// What grows on the surface block, or air.
     pub plant: u16,
+}
+
+impl Column {
+    pub const EMPTY: Self = Self {
+        ground: 0,
+        kind: Kind::Plains,
+        plant: block::AIR,
+    };
+
+    /// Whether temperature and humidity matter for a column of this height, given as in
+    /// [`Self::new`].
+    fn has_climate(height: i32) -> bool {
+        (3 * ONE..48 * ONE).contains(&height)
+    }
+
+    /// From fixed-point numbers, with the height in blocks above the sea, and a source of a random
+    /// number for the plants.
+    fn new(mut height: i32, temperature: i32, humidity: i32, random: impl FnOnce() -> u32) -> Self {
+        if height < 0 {
+            height *= 2; // deeper oceans, with the same coast
+        }
+        // Keeps the sea floor and the peaks within bounds.
+        let height = (height >> 12).clamp(-34, 110);
+        let kind = match height {
+            ..-16 => Kind::DeepOcean,
+            -16..=0 => Kind::Ocean,
+            1..=2 => Kind::Beach,
+            65.. => Kind::Peaks,
+            48.. => Kind::Hills,
+            _ if temperature > ONE * 5 / 8 => Kind::Desert,
+            _ if temperature < -ONE * 5 / 8 => {
+                if humidity > 0 {
+                    Kind::Taiga
+                } else {
+                    Kind::SnowyPlains
+                }
+            }
+            _ if humidity > ONE / 2 => Kind::BirchForest,
+            _ if humidity > 0 => Kind::Forest,
+            _ => Kind::Plains,
+        };
+        Self {
+            ground: (WATER_Y + height) as i16,
+            kind,
+            plant: kind.plant(random),
+        }
+    }
 }
 
 /// The kind of landscape.
@@ -95,17 +202,17 @@ impl Kind {
         }
     }
 
-    fn plant(self, random: u32) -> u16 {
-        let chance = random & 0xFF;
+    fn plant(self, random: impl FnOnce() -> u32) -> u16 {
+        let chance = || random() & 0xFF;
         match self {
-            Kind::Plains | Kind::Forest | Kind::BirchForest => match chance {
+            Kind::Plains | Kind::Forest | Kind::BirchForest => match chance() {
                 0..26 => block::SHORT_GRASS,
                 26 => block::DANDELION,
                 27 => block::POPPY,
                 28 if matches!(self, Kind::Plains) => block::OXEYE_DAISY,
                 _ => block::AIR,
             },
-            Kind::Desert if chance < 3 => block::DEAD_BUSH,
+            Kind::Desert if chance() < 3 => block::DEAD_BUSH,
             Kind::SnowyPlains | Kind::Taiga => block::SNOW,
             _ => block::AIR,
         }
@@ -137,37 +244,51 @@ impl Tree {
         self.ground + self.height + i32::from(self.kind != TreeKind::Cactus)
     }
 
-    /// The block at an offset from the trunk and a Y coordinate, if the tree has one there.
-    pub fn block(&self, dx: i32, y: i32, dz: i32) -> Option<u16> {
-        let (log, leaves) = match self.kind {
+    /// The blocks of the trunk and the leaves.
+    pub fn blocks(&self) -> (u16, u16) {
+        match self.kind {
             TreeKind::Oak => (block::OAK_LOG, block::OAK_LEAVES),
             TreeKind::Birch => (block::BIRCH_LOG, block::BIRCH_LEAVES),
             TreeKind::Spruce => (block::SPRUCE_LOG, block::SPRUCE_LEAVES),
             TreeKind::Cactus => (block::CACTUS, block::AIR),
-        };
-        let top = self.ground + self.height;
-        if (dx, dz) == (0, 0) && y > self.ground && y <= top {
+        }
+    }
+
+    /// Whether the trunk reaches a Y coordinate above the ground.
+    pub fn has_trunk(&self, y: i32) -> bool {
+        y <= self.ground + self.height
+    }
+
+    /// The leaves at a Y coordinate, if there are any: how far they reach from the trunk along X or
+    /// Z, and how far along both together.
+    pub fn leaves(&self, y: i32) -> Option<(i32, i32)> {
+        let below_top = self.ground + self.height - y;
+        match self.kind {
+            TreeKind::Oak | TreeKind::Birch => match below_top {
+                -1 => Some((1, 1)),
+                0 => Some((1, 2)),
+                1 | 2 => Some((2, 3)),
+                _ => None,
+            },
+            TreeKind::Spruce => match below_top {
+                -1 => Some((0, 0)),
+                0 | 2 | 4 => Some((1, 1)),
+                1 | 3 | 5 if below_top < self.height - 1 => Some((2, 3)),
+                _ => None,
+            },
+            TreeKind::Cactus => None,
+        }
+    }
+
+    /// The block at an offset from the trunk and a Y coordinate, if the tree has one there.
+    pub fn block(&self, dx: i32, y: i32, dz: i32) -> Option<u16> {
+        let (log, leaves) = self.blocks();
+        if (dx, dz) == (0, 0) && y > self.ground && self.has_trunk(y) {
             return Some(log);
         }
         let (dx, dz) = (dx.abs(), dz.abs());
-        let corner = |radius| dx == radius && dz == radius;
-        let below_top = top - y;
-        let inside = match self.kind {
-            TreeKind::Oak | TreeKind::Birch => match below_top {
-                -1 => dx + dz <= 1,
-                0 => dx.max(dz) <= 1,
-                1 | 2 => dx.max(dz) <= 2 && !corner(2),
-                _ => false,
-            },
-            TreeKind::Spruce => match below_top {
-                -1 => dx + dz == 0,
-                0 | 2 | 4 => dx + dz <= 1,
-                1 | 3 | 5 if below_top < self.height - 1 => dx.max(dz) <= 2 && !corner(2),
-                _ => false,
-            },
-            TreeKind::Cactus => false,
-        };
-        inside.then_some(leaves)
+        let (radius, both) = self.leaves(y)?;
+        (dx.max(dz) <= radius && dx + dz <= both).then_some(leaves)
     }
 }
 
@@ -201,102 +322,117 @@ impl Terrain {
         h ^ h >> 16
     }
 
-    /// Smooth noise from about -0.7 to 0.7 (Perlin noise). Its features are `2^shift` blocks wide.
-    fn noise(&self, salt: Salt, x: i32, z: i32, shift: u32) -> i32 {
-        /// Eight directions of length 1.
-        const GRADIENTS: [(i32, i32); 8] = [
-            (4096, 0),
-            (2896, 2896),
-            (0, 4096),
-            (-2896, 2896),
-            (-4096, 0),
-            (-2896, -2896),
-            (0, -4096),
-            (2896, -2896),
-        ];
-        let (cell_x, cell_z) = (x >> shift, z >> shift);
-        let mask = (1 << shift) - 1;
-        let fraction = |v: i32| ((v & mask) << 12) >> shift;
-        let (fx, fz) = (fraction(x), fraction(z));
-        let corner = |cx: i32, cz: i32| {
-            let hash = self.random(salt, cell_x.wrapping_add(cx), cell_z.wrapping_add(cz));
-            let (gx, gz) = GRADIENTS[((hash ^ shift) & 7) as usize];
-            (gx * (fx - cx * ONE) + gz * (fz - cz * ONE)) >> 12
-        };
-        let smooth = |t: i32| (((t * t) >> 12) * (3 * ONE - 2 * t)) >> 12;
-        let mix = |a: i32, b: i32, t: i32| a + (((b - a) * t) >> 12);
-        let (sx, sz) = (smooth(fx), smooth(fz));
-        mix(
-            mix(corner(0, 0), corner(1, 0), sx),
-            mix(corner(0, 1), corner(1, 1), sx),
-            sz,
-        )
+    /// Works out one column. [`Self::chunk`] does the same for a whole chunk.
+    pub fn column(&self, x: i32, z: i32) -> Column {
+        let sum = |octaves: &[Octave]| -> i32 { octaves.iter().map(|o| o.at(self, x, z)).sum() };
+        let mut height = SEA_TO_LAND + sum(&LAND);
+        let inland = inland(height);
+        if inland > 0 {
+            let strength = mountain_strength(sum(&MOUNTAINS), inland);
+            if strength > 0 {
+                let ridges = RIDGES
+                    .iter()
+                    .map(|(o, times)| ridge(o.at(self, x, z)) * times);
+                height += mountain_height(strength, ridges.sum());
+            }
+        }
+        let (mut temperature, mut humidity) = (0, 0);
+        if Column::has_climate(height) {
+            (temperature, humidity) = (sum(&TEMPERATURE), sum(&HUMIDITY));
+        }
+        Column::new(height, temperature, humidity, || {
+            self.random(Salt::Plants, x, z)
+        })
     }
 
-    pub fn column(&self, x: i32, z: i32) -> Column {
-        let noise = |salt, shift| self.noise(salt, x, z, shift);
+    /// Works out all columns of the chunk that starts at `x` and `z`. This is several times faster
+    /// than going column by column.
+    #[inline(never)]
+    pub fn chunk(&self, x: i32, z: i32, columns: &mut [Column; 256]) {
+        let add = |octaves: &[Octave], sums: &mut [i32; 256]| {
+            for octave in octaves {
+                octave.add(self, x, z, sums);
+            }
+        };
+        let mut heights = [SEA_TO_LAND; 256];
+        add(&LAND, &mut heights);
 
-        // In blocks above the sea, as fixed-point numbers.
-        let land = noise(Salt::Land, 9) * 2 + noise(Salt::Land, 8) + noise(Salt::Land, 7) / 2;
-        let mut height = land * 14 + 5 * ONE;
-        let detail = noise(Salt::Detail, 6) * 4 + noise(Salt::Detail, 5) * 2;
-        height += detail + noise(Salt::Detail, 4) + noise(Salt::Detail, 3) / 2;
-
-        // Mountains rise only in some regions, and away from the coast.
-        let region = (noise(Salt::Mountains, 9) * 2 + noise(Salt::Mountains, 8) - ONE / 8).max(0);
-        let inland = ((height - 4 * ONE) / 8).clamp(0, ONE);
-        let strength = (region.min(ONE) * inland) >> 12;
-        if strength > 0 {
-            let ridge = |shift| (ONE / 2 - noise(Salt::Ridges, shift).abs()).max(0) * 2;
-            let ridges = (ridge(7) * 2 + ridge(6) + ridge(5) / 2) / 2;
-            height += ((strength * ridges) >> 12) * 45;
+        let mut strengths = [0; 256];
+        let mut ridges = [0; 256];
+        if heights.iter().any(|&height| inland(height) > 0) {
+            add(&MOUNTAINS, &mut strengths);
+            for (strength, &height) in strengths.iter_mut().zip(&heights) {
+                *strength = mountain_strength(*strength, inland(height));
+            }
         }
-
-        if height < 0 {
-            height *= 2; // deeper oceans, with the same coast
-        }
-
-        // Keeps the sea floor and the peaks within bounds.
-        let height = (height >> 12).clamp(-34, 110);
-        let ground = WATER_Y + height;
-
-        let temperature = noise(Salt::Temperature, 9) * 2 + noise(Salt::Temperature, 7) / 4;
-        let humidity = noise(Salt::Humidity, 8) * 2 + noise(Salt::Humidity, 6) / 4;
-        let kind = match height {
-            ..-16 => Kind::DeepOcean,
-            -16..=0 => Kind::Ocean,
-            1..=2 => Kind::Beach,
-            65.. => Kind::Peaks,
-            48.. => Kind::Hills,
-            _ if temperature > ONE * 5 / 8 => Kind::Desert,
-            _ if temperature < -ONE * 5 / 8 => {
-                if humidity > 0 {
-                    Kind::Taiga
-                } else {
-                    Kind::SnowyPlains
+        if strengths.iter().any(|&strength| strength > 0) {
+            for (octave, times) in &RIDGES {
+                let mut noise = [0; 256];
+                octave.add(self, x, z, &mut noise);
+                for (sum, &noise) in ridges.iter_mut().zip(&noise) {
+                    *sum += ridge(noise) * times;
                 }
             }
-            _ if humidity > ONE / 2 => Kind::BirchForest,
-            _ if humidity > 0 => Kind::Forest,
-            _ => Kind::Plains,
-        };
-        Column {
-            ground: ground as i16,
-            kind,
-            plant: kind.plant(self.random(Salt::Plants, x, z)),
+            for ((height, &strength), &ridges) in heights.iter_mut().zip(&strengths).zip(&ridges) {
+                *height += mountain_height(strength, ridges);
+            }
+        }
+
+        // The memory is used again for something else.
+        let (temperatures, humidities) = (&mut strengths, &mut ridges);
+        if heights.iter().any(|&height| Column::has_climate(height)) {
+            temperatures.fill(0);
+            humidities.fill(0);
+            add(&TEMPERATURE, temperatures);
+            add(&HUMIDITY, humidities);
+        }
+
+        for (i, column) in columns.iter_mut().enumerate() {
+            *column = Column::new(heights[i], temperatures[i], humidities[i], || {
+                let (dx, dz) = (i as i32 % 16, i as i32 / 16);
+                self.random(Salt::Plants, x.wrapping_add(dx), z.wrapping_add(dz))
+            });
         }
     }
 
     /// Every tree that may reach into the square from `x` and `z` with the given size.
     pub fn trees(&self, x: i32, z: i32, size: i32) -> impl Iterator<Item = Tree> {
+        self.trees_on(x, z, size, |x, z| self.column(x, z))
+    }
+
+    /// The same as [`Self::trees`] for a chunk of which the columns are known.
+    pub fn chunk_trees(
+        &self,
+        x: i32,
+        z: i32,
+        columns: &[Column; 256],
+    ) -> impl Iterator<Item = Tree> {
+        self.trees_on(x, z, 16, move |tree_x, tree_z| {
+            let (dx, dz) = (tree_x.wrapping_sub(x), tree_z.wrapping_sub(z));
+            if (0..16).contains(&dx) && (0..16).contains(&dz) {
+                columns[(dz * 16 + dx) as usize]
+            } else {
+                self.column(tree_x, tree_z)
+            }
+        })
+    }
+
+    fn trees_on(
+        &self,
+        x: i32,
+        z: i32,
+        size: i32,
+        column: impl Fn(i32, i32) -> Column,
+    ) -> impl Iterator<Item = Tree> {
         let cells = move |from: i32| {
             let first = (from - TREE_RADIUS).div_euclid(TREE_CELL);
             first..=(from + size - 1 + TREE_RADIUS).div_euclid(TREE_CELL)
         };
-        cells(z).flat_map(move |cz| cells(x).filter_map(move |cx| self.tree(cx, cz)))
+        let places = cells(z).flat_map(move |cz| cells(x).map(move |cx| (cx, cz)));
+        places.filter_map(move |(cx, cz)| self.tree(cx, cz, &column))
     }
 
-    fn tree(&self, cell_x: i32, cell_z: i32) -> Option<Tree> {
+    fn tree(&self, cell_x: i32, cell_z: i32, column: impl Fn(i32, i32) -> Column) -> Option<Tree> {
         /// The highest chance of any kind of landscape. It spares most cells the slow part.
         const HIGHEST_CHANCE: u32 = 90;
         let random = self.random(Salt::Trees, cell_x, cell_z);
@@ -306,7 +442,7 @@ impl Terrain {
         }
         let x = cell_x * TREE_CELL + (random >> 8 & 3) as i32;
         let z = cell_z * TREE_CELL + (random >> 10 & 3) as i32;
-        let column = self.column(x, z);
+        let column = column(x, z);
         let (kind, needed) = column.kind.trees()?;
         if chance >= needed {
             return None;

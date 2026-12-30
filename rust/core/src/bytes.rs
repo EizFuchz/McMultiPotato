@@ -1,5 +1,7 @@
 //! Reading and writing the protocol's basic data types.
 
+use core::fmt;
+
 use crate::varint;
 
 /// Something that accepts bytes in protocol order.
@@ -75,6 +77,45 @@ fn java_char<P: Put + ?Sized>(out: &mut P, c: char) {
             let bits = |shift: u16| 0x80 | (*half >> shift & 0x3F) as u8;
             out.put(&[0xE0 | (*half >> 12) as u8, bits(6), bits(0)]);
         }
+    }
+}
+
+/// A short formatted text. Parts that do not fit are left out.
+pub struct Text<const N: usize> {
+    bytes: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> Text<N> {
+    pub fn new() -> Self {
+        Self {
+            bytes: [0; N],
+            len: 0,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        str::from_utf8(self.bytes()).unwrap_or_default()
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
+impl<const N: usize> Default for Text<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<const N: usize> fmt::Write for Text<N> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.len + text.len();
+        let space = self.bytes.get_mut(self.len..end).ok_or(fmt::Error)?;
+        space.copy_from_slice(text.as_bytes());
+        self.len = end;
+        Ok(())
     }
 }
 
@@ -160,6 +201,16 @@ impl Put for Writer<'_> {
             Some(space) => {
                 space.copy_from_slice(bytes);
                 self.len += bytes.len();
+            }
+            None => self.overflowed = true,
+        }
+    }
+
+    fn u8(&mut self, value: u8) {
+        match self.buffer.get_mut(self.len) {
+            Some(space) => {
+                *space = value;
+                self.len += 1;
             }
             None => self.overflowed = true,
         }

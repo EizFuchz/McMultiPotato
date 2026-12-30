@@ -8,7 +8,7 @@ use crate::{
     bytes::{Put, Writer},
     deflate::Deflate,
     generated::ids::{block, packet::play::clientbound},
-    terrain::{Column, DEEPSLATE_Y, FILLER, Kind, MIN_Y, TREE_RADIUS, Terrain, Tree, WATER_Y},
+    terrain::{Column, DEEPSLATE_Y, FILLER, Kind, MIN_Y, Terrain, Tree, WATER_Y},
 };
 
 /// Height of the world in sections of 16 blocks, as the overworld dimension type defines it.
@@ -21,13 +21,26 @@ const MAX_PALETTE: usize = 16;
 /// Different biomes in a chunk. The rest is shown as the first one.
 const MAX_BIOMES: usize = 4;
 
-/// Bytes of one layer of blocks at 4 bits each.
-const LAYER_BYTES: usize = 128;
-/// Where rows of blocks repeat: within a row, one row back, and one layer back.
-const DISTANCES: [usize; 3] = [1, 8, LAYER_BYTES];
 /// Bytes of light in a section, and that number as a VarInt.
 const LIGHT_BYTES: usize = 2048;
 const LIGHT_BYTES_PREFIX: [u8; 2] = [0x80, 0x10];
+
+/// 16 by 16 values of 4 bits, as words of which the lowest byte is sent first. Each row along X
+/// takes two of them.
+type Layer = [u32; 32];
+
+/// Turns layers that contain only the differences to the layer below into complete ones.
+fn add_up(layers: &mut [Layer; 16]) {
+    let mut rest = &mut layers[..];
+    while let [below, above @ ..] = rest {
+        if let Some(layer) = above.first_mut() {
+            for (word, below) in layer.iter_mut().zip(below) {
+                *word ^= *below;
+            }
+        }
+        rest = above;
+    }
+}
 
 /// Bytes before the sections: packet ID, coordinates, no height maps, and the sections' size.
 const HEAD_BYTES: usize = 1 + 4 + 4 + 1 + 3;
@@ -36,61 +49,15 @@ const HEAD_BYTES: usize = 1 + 4 + 4 + 1 + 3;
 pub struct Scratch {
     columns: [Column; 256],
     trees: [Option<Tree>; MAX_TREES],
-    /// 16 values of 4 bits per row, in two halves. The lowest bits belong to the lowest X.
-    rows: [[u32; 2]; 256],
-    /// The previous layer and the current one, as sent.
-    window: [u8; 2 * LAYER_BYTES],
+    layers: [Layer; 16],
 }
 
 impl Scratch {
     pub const fn new() -> Self {
-        const EMPTY: Column = Column {
-            ground: 0,
-            kind: Kind::Plains,
-            plant: block::AIR,
-        };
         Self {
-            columns: [EMPTY; 256],
+            columns: [Column::EMPTY; 256],
             trees: [None; MAX_TREES],
-            rows: [[0; 2]; 256],
-            window: [0; 2 * LAYER_BYTES],
-        }
-    }
-
-    /// Fills layers `from..=to` of a column with `value`. Layers outside the section are ignored.
-    fn fill(&mut self, column: usize, from: i32, to: i32, value: u32) -> u32 {
-        let (from, to) = (from.max(0), to.min(15));
-        if from > to {
-            return 0;
-        }
-        let (x, z) = (column % 16, column / 16);
-        let value = value << (x % 8 * 4);
-        for row in self.rows[z..]
-            .iter_mut()
-            .step_by(16)
-            .take(to as usize + 1)
-            .skip(from as usize)
-        {
-            row[x / 8] |= value;
-        }
-        (to - from + 1) as u32
-    }
-
-    /// Compresses the rows, with `bytes` turning each one into the bytes to send.
-    fn put_rows<const N: usize>(
-        &mut self,
-        out: &mut Deflate<N>,
-        bytes: impl Fn([u32; 2]) -> [u8; 8],
-    ) {
-        for (y, layer) in self.rows.as_chunks::<16>().0.iter().enumerate() {
-            self.window.copy_within(LAYER_BYTES.., 0);
-            let current = self.window[LAYER_BYTES..].as_chunks_mut::<8>().0;
-            for (bytes_out, &row) in current.iter_mut().zip(layer) {
-                *bytes_out = bytes(row);
-            }
-            // What came before the first layer is something else.
-            let from = if y == 0 { LAYER_BYTES } else { 0 };
-            out.put_rows(&self.window[from..], LAYER_BYTES - from, &DISTANCES);
+            layers: [[0; 32]; 16],
         }
     }
 }
@@ -109,6 +76,7 @@ struct Palette {
 
 impl Palette {
     /// The number of `state`, or that of air if there is no space left.
+    #[inline(never)]
     fn index(&mut self, state: u16) -> u32 {
         if let Some(i) = self.states[..self.len].iter().position(|&s| s == state) {
             return i as u32;
@@ -197,14 +165,17 @@ pub fn write(out: &mut Writer, scratch: &mut Scratch, terrain: &Terrain, x: i32,
             let len = out.len();
             (bytes, len)
         };
-        // Sections of only one block come in groups.
-        let deep = base > MIN_Y && base + 15 < world.lowest_ground - FILLER;
+        // Sections of only one block come in groups. These are the ones below a Y coordinate.
+        let until = |y: i32| (y - MIN_Y) / 16 - section;
+        let solid = world.lowest_ground - FILLER;
+        let deep = base > MIN_Y && base + 15 < solid;
         let (count, (bytes, len)) = if base > world.top {
             (SECTIONS - section, uniform(block::AIR, 0))
         } else if deep && base < DEEPSLATE_Y {
-            (1, uniform(block::DEEPSLATE, 4096))
+            let count = until(solid.min(DEEPSLATE_Y));
+            (count, uniform(block::DEEPSLATE, 4096))
         } else if deep {
-            (1, uniform(block::STONE, 4096))
+            (until(solid), uniform(block::STONE, 4096))
         } else {
             mixed_section(&mut deflate, scratch, &world, base);
             deflate.put(&biomes.bytes[..biomes.len]);
@@ -260,17 +231,17 @@ impl Extent {
     /// Works out the columns and trees of a chunk.
     fn load(scratch: &mut Scratch, terrain: &Terrain, chunk_x: i32, chunk_z: i32) -> Self {
         let (x, z) = (chunk_x.wrapping_mul(16), chunk_z.wrapping_mul(16));
+        terrain.chunk(x, z, &mut scratch.columns);
         let (mut lowest, mut highest) = (i32::MAX, i32::MIN);
-        for (i, column) in scratch.columns.iter_mut().enumerate() {
-            let i = i as i32;
-            *column = terrain.column(x.wrapping_add(i % 16), z.wrapping_add(i / 16));
+        for column in &scratch.columns {
             lowest = lowest.min(column.ground.into());
             highest = highest.max(column.ground.into());
         }
         let surface = highest.max(WATER_Y);
         let mut top = surface + 1; // plants
         scratch.trees = [None; MAX_TREES];
-        for (slot, tree) in scratch.trees.iter_mut().zip(terrain.trees(x, z, 16)) {
+        let trees = terrain.chunk_trees(x, z, &scratch.columns);
+        for (slot, tree) in scratch.trees.iter_mut().zip(trees) {
             top = top.max(tree.top());
             *slot = Some(tree);
         }
@@ -284,6 +255,12 @@ impl Extent {
     }
 }
 
+/// Where a block's number belongs in a [`Layer`]: the word, and how far it is shifted. Rows are
+/// sent backwards.
+fn block_place(x: usize, z: usize) -> (usize, usize) {
+    (z * 2 + ((x / 8) ^ 1), (x % 8 * 4) ^ 24)
+}
+
 /// Writes a section with different blocks, except for its biomes.
 fn mixed_section<const N: usize>(
     out: &mut Deflate<N>,
@@ -295,49 +272,7 @@ fn mixed_section<const N: usize>(
         states: [block::AIR; MAX_PALETTE],
         len: 1,
     };
-    let (mut blocks, mut fluids) = (0, 0);
-    scratch.rows.fill([0; 2]);
-
-    let stone = palette.index(if base < DEEPSLATE_Y {
-        block::DEEPSLATE
-    } else {
-        block::STONE
-    });
-    // Layers that are stone everywhere don't need to go through the columns.
-    let solid = (world.lowest_ground - FILLER - base).clamp(0, 16);
-    scratch.rows[..solid as usize * 16].fill([stone * 0x1111_1111; 2]);
-    blocks += solid as u32 * 256;
-    if base == MIN_Y {
-        let bedrock = palette.index(block::BEDROCK);
-        scratch.rows[..16].fill([bedrock * 0x1111_1111; 2]);
-    }
-
-    for i in 0..256 {
-        let column = scratch.columns[i];
-        let look = column.kind.look();
-        let ground = i32::from(column.ground) - base;
-        blocks += scratch.fill(i, solid, ground - FILLER - 1, stone);
-        if (0..16 + FILLER).contains(&ground) {
-            let filler = palette.index(look.filler);
-            blocks += scratch.fill(i, ground - FILLER, ground - 1, filler);
-            let top = palette.index(look.top);
-            blocks += scratch.fill(i, ground, ground, top);
-        }
-        if ground < WATER_Y - base && base <= WATER_Y {
-            let water = palette.index(block::WATER);
-            let count = scratch.fill(i, ground + 1, WATER_Y - base, water);
-            blocks += count;
-            fluids += count;
-        } else if column.plant != block::AIR && (-1..15).contains(&ground) {
-            let plant = palette.index(column.plant);
-            blocks += scratch.fill(i, ground + 1, ground + 1, plant);
-        }
-    }
-
-    for i in 0..MAX_TREES {
-        let Some(tree) = scratch.trees[i] else { break };
-        blocks += put_tree(scratch, &mut palette, &tree, world, base);
-    }
+    let (blocks, fluids) = fill_section(scratch, &mut palette, world, base);
 
     out.u16(blocks as u16);
     out.u16(fluids as u16);
@@ -346,45 +281,129 @@ fn mixed_section<const N: usize>(
     for &state in &palette.states[..palette.len] {
         out.varint(state.into());
     }
-    scratch.put_rows(out, |[low, high]| {
-        (u64::from(high) << 32 | u64::from(low)).to_be_bytes()
+    out.put_layers(&scratch.layers);
+}
+
+/// Works out the blocks of a section, and returns how many there are and how many of them are
+/// fluids.
+#[inline(never)]
+fn fill_section(
+    scratch: &mut Scratch,
+    palette: &mut Palette,
+    world: &Extent,
+    base: i32,
+) -> (i32, i32) {
+    let (mut blocks, mut fluids) = (0, 0);
+    let stone = palette.index(if base < DEEPSLATE_Y {
+        block::DEEPSLATE
+    } else {
+        block::STONE
     });
+
+    let layers = &mut scratch.layers;
+    *layers = [[0; 32]; 16];
+    // Everything starts as stone, or as air if the ground is lower.
+    let stones = stone * 0x1111_1111;
+    layers[0].fill(stones);
+    if base == MIN_Y {
+        let bedrock = palette.index(block::BEDROCK) * 0x1111_1111;
+        layers[1].fill(stones ^ bedrock);
+        layers[0].fill(bedrock);
+    }
+    let words = layers.as_flattened_mut();
+    let water_top = WATER_Y - base;
+    // The numbers for the filler and top block of the last kind of landscape.
+    let mut known: Option<(Kind, u32, u32)> = None;
+    for (i, column) in scratch.columns.iter().enumerate() {
+        let ground = i32::from(column.ground) - base;
+        if ground >= 16 + FILLER {
+            blocks += 16;
+            continue;
+        }
+        let (word, shift) = block_place(i % 16, i / 16);
+        // Changes from one block to another at a layer, or at the lowest one if it is further down.
+        let mut change = |layer: i32, from: u32, to: u32| {
+            if let Some(word) = words.get_mut(layer.max(0) as usize * 32 + word) {
+                *word ^= (from ^ to) << shift;
+            }
+        };
+        if ground >= 0 {
+            let (_, filler, top) = match known {
+                Some(numbers) if numbers.0 == column.kind => numbers,
+                _ => {
+                    let look = column.kind.look();
+                    let filler = palette.index(look.filler);
+                    *known.insert((column.kind, filler, palette.index(look.top)))
+                }
+            };
+            change(ground - FILLER, stone, filler);
+            change(ground, filler, top);
+            change(ground + 1, top, 0);
+            blocks += (ground + 1).min(16);
+        } else {
+            change(0, stone, 0);
+        }
+        if ground < water_top && water_top >= 0 {
+            let water = palette.index(block::WATER);
+            change(ground + 1, 0, water);
+            change(water_top + 1, water, 0);
+            let count = (water_top + 1).min(16) - (ground + 1).clamp(0, 16);
+            blocks += count;
+            fluids += count;
+        } else if column.plant != block::AIR && (-1..15).contains(&ground) {
+            let plant = palette.index(column.plant);
+            change(ground + 1, 0, plant);
+            change(ground + 2, plant, 0);
+            blocks += 1;
+        }
+    }
+    add_up(layers);
+
+    for i in 0..MAX_TREES {
+        let Some(tree) = scratch.trees[i] else { break };
+        blocks += put_tree(scratch, palette, &tree, world, base);
+    }
+    (blocks, fluids)
 }
 
 /// Adds the part of a tree that is in this section, and returns how many blocks that was.
 ///
 /// Trees replace plants, but nothing else, not even another tree.
+#[inline(never)]
 fn put_tree(
     scratch: &mut Scratch,
     palette: &mut Palette,
     tree: &Tree,
     world: &Extent,
     base: i32,
-) -> u32 {
+) -> i32 {
     let mut blocks = 0;
     let (tree_x, tree_z) = (tree.x - world.x, tree.z - world.z);
-    let square = |center: i32| {
-        let from = (center - TREE_RADIUS).max(0);
-        from..=(center + TREE_RADIUS).min(15)
-    };
+    let (log, leaves) = tree.blocks();
     for y in (tree.ground + 1).max(base)..=tree.top().min(base + 15) {
-        for z in square(tree_z) {
-            for x in square(tree_x) {
-                let Some(state) = tree.block(x - tree_x, y, z - tree_z) else {
-                    continue;
-                };
-                let column = scratch.columns[(z * 16 + x) as usize];
-                let ground = i32::from(column.ground);
-                let row = &mut scratch.rows[((y - base) * 16 + z) as usize][x as usize / 8];
-                let shift = x % 8 * 4;
-                let old = *row >> shift & 0xF;
-                let is_plant = y == ground + 1 && column.plant != block::AIR;
-                if old == 0 {
-                    blocks += 1;
-                } else if !is_plant || palette.states[old as usize] != column.plant {
+        let (radius, both) = tree.leaves(y).unwrap_or((0, 0));
+        let inside = |center: i32| (center - radius).max(0)..=(center + radius).min(15);
+        for z in inside(tree_z) {
+            for x in inside(tree_x) {
+                let from_trunk = (x - tree_x).abs() + (z - tree_z).abs();
+                if from_trunk > both {
                     continue;
                 }
-                *row = *row & !(0xF << shift) | palette.index(state) << shift;
+                let trunk = from_trunk == 0 && tree.has_trunk(y);
+                let state = if trunk { log } else { leaves };
+                let (word, shift) = block_place(x as usize, z as usize);
+                let word = &mut scratch.layers[(y - base) as usize][word];
+                let old = *word >> shift & 0xF;
+                if old == 0 {
+                    blocks += 1;
+                } else {
+                    let column = scratch.columns[(z * 16 + x) as usize];
+                    let is_plant = y == i32::from(column.ground) + 1 && column.plant != block::AIR;
+                    if !is_plant || palette.states[old as usize] != column.plant {
+                        continue;
+                    }
+                }
+                *word = *word & !(0xF << shift) | palette.index(state) << shift;
             }
         }
     }
@@ -410,23 +429,34 @@ fn light<const N: usize>(out: &mut Deflate<N>, scratch: &mut Scratch, world: &Ex
         out.put(&LIGHT_BYTES_PREFIX);
         if base > world.surface {
             out.repeat(&[0xFF], LIGHT_BYTES);
-            continue;
+        } else {
+            fill_light(scratch, base);
+            out.put_layers(&scratch.layers);
         }
-        let bright = (world.surface + 1 - base).clamp(0, 16);
-        scratch.rows[..bright as usize * 16].fill([0; 2]);
-        scratch.rows[bright as usize * 16..].fill([!0; 2]);
-        for i in 0..256 {
-            let ground = i32::from(scratch.columns[i].ground);
-            for y in (ground + 1).max(base)..=WATER_Y.min(base + 15) {
-                let light = (14 - (WATER_Y - y)).max(0) as u32;
-                scratch.fill(i, y - base, y - base, light);
-            }
-            scratch.fill(i, ground.max(WATER_Y) + 1 - base, bright - 1, 15);
-        }
-        scratch.put_rows(out, |[low, high]| {
-            (u64::from(high) << 32 | u64::from(low)).to_le_bytes()
-        });
     }
 
     out.varint(0); // no light from blocks
+}
+
+/// Works out the light of a section, which only depends on the height above the ground.
+#[inline(never)]
+fn fill_light(scratch: &mut Scratch, base: i32) {
+    let layers = &mut scratch.layers;
+    *layers = [[0; 32]; 16];
+    for (i, column) in scratch.columns.iter().enumerate() {
+        let lowest = i32::from(column.ground) + 1 - base;
+        if let Some(layer) = layers.get_mut(lowest.max(0) as usize) {
+            layer[i / 8] |= 0xF << (i % 8 * 4);
+        }
+    }
+    add_up(layers);
+    for (y, layer) in (base..).zip(layers) {
+        let light = match WATER_Y - y {
+            ..0 => 15,
+            depth => (14 - depth).max(0),
+        };
+        for word in layer {
+            *word &= light as u32 * 0x1111_1111;
+        }
+    }
 }
