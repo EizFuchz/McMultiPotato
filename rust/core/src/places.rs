@@ -5,9 +5,11 @@
 //! as if they were blocks. That way they are as safe from power cuts as everything that was built.
 
 use crate::{
+    body::MAX_HEALTH,
     edits::{Edits, Failed, Flash},
-    game::Name,
+    game::{Mode, Name},
     inventory::{Inventory, SLOTS, Stack},
+    items::Item,
     terrain::MIN_Y,
 };
 
@@ -28,7 +30,22 @@ const NUMBERS: usize = 3 * PARTS + 2;
 const ITEMS: usize = 32;
 const COUNTS: usize = ITEMS + SLOTS;
 const SELECTED: usize = COUNTS + SLOTS;
-const ALL: usize = SELECTED + 1;
+const DAMAGES: usize = SELECTED + 1;
+/// How the player is doing. These are one more than the number, and 0 if nothing is known.
+const SURVIVAL: usize = DAMAGES + SLOTS;
+const HEALTH: usize = SURVIVAL + 1;
+const FOOD: usize = HEALTH + 1;
+const SATURATION: usize = FOOD + 1;
+const ALL: usize = SATURATION + 1;
+
+/// How a player is doing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Condition {
+    pub mode: Mode,
+    pub health: f32,
+    pub food: u8,
+    pub saturation: f32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
@@ -91,16 +108,21 @@ impl Place {
     }
 }
 
-/// Where a player was, and what they had. There is no place if they are new, or fell out of the
-/// world.
-pub fn load<F: Flash>(edits: &mut Edits<F>, name: &Name) -> (Option<Place>, Inventory) {
+/// Where a player was, what they had and how they were. There is no place if they are new, or fell
+/// out of the world, and no condition if nothing is known about it.
+pub fn load<F: Flash>(
+    edits: &mut Edits<F>,
+    name: &Name,
+) -> (Option<Place>, Inventory, Option<Condition>) {
     let mut inventory = Inventory::default();
     let Ok(numbers) = stored(edits, name) else {
-        return (None, inventory);
+        return (None, inventory, None);
     };
     let numbers = numbers.map(Option::unwrap_or_default);
     for slot in 0..SLOTS {
-        let stack = Stack::new(numbers[ITEMS + slot].into(), numbers[COUNTS + slot].into());
+        let mut stack = Stack::new(numbers[ITEMS + slot].into(), numbers[COUNTS + slot].into());
+        let durability = Item::of(stack.item).durability;
+        stack.damage = numbers[DAMAGES + slot].min(durability.saturating_sub(1));
         inventory.set(slot as i32, stack);
     }
     inventory.select(numbers[SELECTED].into());
@@ -109,7 +131,19 @@ pub fn load<F: Flash>(edits: &mut Edits<F>, name: &Name) -> (Option<Place>, Inve
         .first_chunk()
         .and_then(|n| Place::from_numbers(n, name));
     let is_fine = |p: &Place| p.at.iter().all(|c| c.is_finite()) && p.at[1] >= MIN_Y.into();
-    (place.filter(is_fine), inventory)
+
+    let known = |key: usize| numbers[key].checked_sub(1);
+    let condition = known(SURVIVAL).map(|mode| Condition {
+        mode: if mode == 1 {
+            Mode::Survival
+        } else {
+            Mode::Creative
+        },
+        health: (f32::from(known(HEALTH).unwrap_or(2000)) / 100.0).clamp(0.5, MAX_HEALTH),
+        food: known(FOOD).unwrap_or(20).min(20) as u8,
+        saturation: (f32::from(known(SATURATION).unwrap_or(0)) / 100.0).min(20.0),
+    });
+    (place.filter(is_fine), inventory, condition)
 }
 
 /// Stores where a player is and what they have. Costs nothing if that is known already.
@@ -118,13 +152,23 @@ pub fn save<F: Flash>(
     name: &Name,
     place: &Place,
     inventory: &Inventory,
+    condition: &Condition,
 ) -> Result<(), Failed> {
+    // What is still in the crafting grid should not get lost.
+    let mut inventory = inventory.clone();
+    inventory.close(&mut |_| {});
     let mut numbers = [0; ALL];
     numbers[..NUMBERS].copy_from_slice(&place.numbers(name));
-    for (slot, stack) in inventory.stacks().iter().enumerate() {
+    for slot in 0..SLOTS {
+        let stack = inventory.get(slot);
         numbers[ITEMS + slot] = stack.item;
         numbers[COUNTS + slot] = stack.count.into();
+        numbers[DAMAGES + slot] = stack.damage;
     }
+    numbers[SURVIVAL] = 1 + u16::from(condition.mode == Mode::Survival);
+    numbers[HEALTH] = 1 + (condition.health * 100.0) as u16;
+    numbers[FOOD] = 1 + u16::from(condition.food);
+    numbers[SATURATION] = 1 + (condition.saturation * 100.0) as u16;
     numbers[SELECTED] = inventory.selected().into();
 
     let old = stored(edits, name)?;

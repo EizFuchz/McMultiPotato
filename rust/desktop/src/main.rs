@@ -19,6 +19,7 @@ use mc_core::{
     chunk::{self, Scratch},
     edits::{Edits, Index},
     game::Game,
+    loose::Pile,
     session::{Host, Output, SEND_BUFFER, Session},
 };
 use storage::FileFlash;
@@ -48,8 +49,9 @@ fn main() -> io::Result<()> {
     let (used, size) = edits.usage();
     println!("World {seed} is in {file}, {used} of {size} pages used");
 
+    let pile = Box::leak(Box::new(Pile::new()));
     let server: &Server = Box::leak(Box::new(Server {
-        game: Mutex::new(Game::new(seed, edits)),
+        game: Mutex::new(Game::new(seed, edits, pile)),
         begin: Instant::now(),
     }));
     thread::spawn(|| {
@@ -99,13 +101,28 @@ fn serve(
     let mut scratch = Scratch::new();
     let terrain = server.game().world.terrain;
     let mut received = [0; 1024];
+    // Whether there is nothing left to send. What the player does comes first, and does not wait
+    // for chunks.
+    let mut idle = false;
     loop {
+        stream.set_nonblocking(!idle)?;
+        let read = stream.read(&mut received);
+        stream.set_nonblocking(false)?;
+        match read {
+            Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
+            Ok(n) => session
+                .receive(&received[..n], &mut server.game())
+                .map_err(|_| io::Error::from(ErrorKind::InvalidData))?,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(e) => return Err(e),
+        }
         let now = server.begin.elapsed().as_millis() as u64;
         let was_playing = session.is_playing();
         let output = session.send(now, &mut server.game(), &mut buffer);
         if session.is_playing() && !was_playing {
             println!("{} joined", session.name());
         }
+        idle = false;
         let bytes = match output {
             Output::Buffer(n) => &buffer[..n],
             Output::Chunk(x, z) => {
@@ -117,17 +134,7 @@ fn serve(
             Output::Static(bytes) => bytes,
             Output::Close => return Ok(()),
             Output::Idle => {
-                let n = match stream.read(&mut received) {
-                    Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
-                    Ok(n) => n,
-                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                        continue;
-                    }
-                    Err(e) => return Err(e),
-                };
-                session
-                    .receive(&received[..n], &mut server.game())
-                    .map_err(|_| io::Error::from(ErrorKind::InvalidData))?;
+                idle = true;
                 continue;
             }
         };

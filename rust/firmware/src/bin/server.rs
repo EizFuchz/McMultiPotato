@@ -23,6 +23,7 @@ use mc_core::{
     cache::{Cached, Memory},
     edits::{Edits, Index},
     game::{Game, MAX_PLAYERS},
+    loose::Pile,
     session::{Host, Output, SEND_BUFFER, Session},
     terrain::Terrain,
 };
@@ -34,7 +35,7 @@ const PORT: u16 = 25565;
 /// Decides what the world looks like. Changing it also removes everything that was built.
 const SEED: u32 = 1;
 /// Heap for the Wi-Fi driver, on top of what the bootloader leaves behind.
-const EXTRA_HEAP_BYTES: usize = 18 * 1024;
+const EXTRA_HEAP_BYTES: usize = 12 * 1024;
 /// How often to look for news while a client sends nothing.
 const TICK: Duration = Duration::from_millis(50);
 
@@ -47,7 +48,7 @@ struct Buffers {
 /// never holds up the others.
 struct Shared {
     game: Game<'static, Cached<'static, WorldFlash>>,
-    buffer: [u8; SEND_BUFFER],
+    buffer: &'static mut [u8; SEND_BUFFER],
 }
 
 type SharedMutex = Mutex<NoopRawMutex, Shared>;
@@ -90,10 +91,13 @@ async fn main(spawner: Spawner) -> ! {
     let time = begin.elapsed().as_millis();
     info!("World opened in {time} ms, {used} of {size} pages used");
 
+    // These are large, so they must not be on the stack even for a moment.
+    static PILE: ConstStaticCell<Pile> = ConstStaticCell::new(Pile::new());
+    static BUFFER: ConstStaticCell<[u8; SEND_BUFFER]> = ConstStaticCell::new([0; _]);
     static SHARED: StaticCell<SharedMutex> = StaticCell::new();
     let shared = SHARED.init(Mutex::new(Shared {
-        game: Game::new(SEED, edits),
-        buffer: [0; SEND_BUFFER],
+        game: Game::new(SEED, edits, PILE.take()),
+        buffer: BUFFER.take(),
     }));
     chunks::start(peripherals.CPU_CTRL, Terrain::new(SEED));
 
@@ -169,6 +173,28 @@ async fn serve_player(
     }
 }
 
+/// Handles what the client has sent. Returns why the session ends, if it does.
+async fn receive(
+    socket: &mut TcpSocket<'_>,
+    session: &mut Session,
+    shared: &'static SharedMutex,
+) -> Result<(), &'static str> {
+    let mut received = [0; 256];
+    let n = match socket.read(&mut received).await {
+        Ok(0) => return Err("disconnected"),
+        Ok(n) => n,
+        Err(_) => return Err("connection lost"),
+    };
+    let game = &mut shared.lock().await.game;
+    let begin = Instant::now();
+    if session.receive(&received[..n], game).is_err() {
+        return Err("sent invalid data");
+    }
+    status::count_action(begin.elapsed());
+    status::WORLD_PAGES.store(game.world.edits.usage().0, Relaxed);
+    Ok(())
+}
+
 /// Runs a session until it ends, and returns why it did.
 async fn run(
     socket: &mut TcpSocket<'_>,
@@ -176,11 +202,18 @@ async fn run(
     session: &mut Session,
     shared: &'static SharedMutex,
 ) -> &'static str {
-    let mut received = [0; 256];
     loop {
+        // What the player does comes first, and does not wait for chunks. This ends, because
+        // nothing new arrives in the meantime.
+        while socket.can_recv() {
+            if let Err(reason) = receive(socket, session, shared).await {
+                return reason;
+            }
+        }
         // With enough space for the largest result, writing it below never has to wait.
-        while socket.may_send() && socket.send_capacity() - socket.send_queue() < SEND_BUFFER {
+        if socket.may_send() && socket.send_capacity() - socket.send_queue() < SEND_BUFFER {
             Timer::after_millis(2).await;
+            continue;
         }
         let mut guard = shared.lock().await;
         let Shared { game, buffer } = &mut *guard;
@@ -202,20 +235,10 @@ async fn run(
             Output::Close => return "closed by the server",
             Output::Idle => {
                 drop(guard);
-                let read = socket.read(&mut received);
-                let n = match with_timeout(TICK, read).await {
-                    Ok(Ok(0)) => return "disconnected",
-                    Ok(Ok(n)) => n,
-                    Ok(Err(_)) => return "connection lost",
-                    Err(_) => continue,
-                };
-                let game = &mut shared.lock().await.game;
-                let begin = Instant::now();
-                if session.receive(&received[..n], game).is_err() {
-                    return "sent invalid data";
+                if !socket.may_recv() {
+                    return "disconnected";
                 }
-                status::count_action(begin.elapsed());
-                status::WORLD_PAGES.store(game.world.edits.usage().0, Relaxed);
+                let _ = with_timeout(TICK, socket.wait_read_ready()).await;
                 continue;
             }
         };

@@ -9,6 +9,7 @@ use mc_core::{
     edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
     game::Game,
     generated::ids::{COMPRESSION_THRESHOLD, PROTOCOL, block, packet},
+    loose::Pile,
     session::{Host, Output, SEND_BUFFER, Session},
 };
 
@@ -63,7 +64,8 @@ pub type SharedGame = Rc<RefCell<Game<'static, Ram>>>;
 pub fn start(flash: &Ram) -> SharedGame {
     let index = Box::leak(Box::new(Index::new()));
     let edits = Edits::open(flash.clone(), Ram::SECTORS, 1, index).unwrap();
-    Rc::new(RefCell::new(Game::new(1, edits)))
+    let pile = Box::leak(Box::new(Pile::new()));
+    Rc::new(RefCell::new(Game::new(1, edits, pile)))
 }
 
 pub struct TestClient {
@@ -237,6 +239,45 @@ impl TestClient {
         action
     }
 
+    /// Sends any other action that has to do with a block.
+    pub fn act(&mut self, kind: i32, at: (i32, i32, i32)) {
+        self.action += 1;
+        let action = self.action;
+        self.write(packet::play::serverbound::PLAYER_ACTION, |p| {
+            p.varint(kind);
+            p.i64(pack_position(at));
+            p.u8(1);
+            p.varint(action);
+        });
+    }
+
+    /// Uses the item in the hand without a block.
+    pub fn use_item(&mut self, yaw: f32, pitch: f32) {
+        self.action += 1;
+        let action = self.action;
+        self.write(packet::play::serverbound::USE_ITEM, |p| {
+            p.varint(0);
+            p.varint(action);
+            p.f32(yaw);
+            p.f32(pitch);
+        });
+    }
+
+    pub fn command(&mut self, text: &str) {
+        self.write(packet::play::serverbound::CHAT_COMMAND, |p| p.string(text));
+    }
+
+    /// Lets game time pass, in steps of 50 ms. Returns everything the server sent.
+    pub fn wait(&mut self, ticks: u32) -> Vec<Packet> {
+        let mut packets = Vec::new();
+        for _ in 0..ticks {
+            self.now += 50;
+            packets.extend(self.read());
+            self.write(packet::play::serverbound::KEEP_ALIVE, |p| p.i64(0));
+        }
+        packets
+    }
+
     pub fn stand(&mut self, at: [f64; 3], yaw: f32, pitch: f32) {
         self.write(packet::play::serverbound::MOVE_PLAYER_POS_ROT, |p| {
             at.iter().for_each(|&c| p.f64(c));
@@ -269,7 +310,9 @@ impl TestClient {
     /// Joins, and confirms where the player stands.
     pub fn join(&mut self) -> (Vec<Packet>, Vec<Packet>) {
         let packets = self.join_unchecked();
-        self.write(packet::play::serverbound::ACCEPT_TELEPORTATION, |_| {});
+        self.write(packet::play::serverbound::ACCEPT_TELEPORTATION, |p| {
+            p.varint(1)
+        });
         packets
     }
 

@@ -5,10 +5,10 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use mc_core::{
     cache::{Cached, Memory},
     edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
-    game::Name,
+    game::{Mode, Name},
     generated::ids::BLOCK_STATES,
     inventory::Inventory,
-    places::{self, Place},
+    places::{self, Condition, Place},
 };
 
 struct Random(u64);
@@ -341,6 +341,13 @@ fn power_cuts_lose_nothing() {
     println!("{cuts} power cuts, {lost} of the interrupted changes were lost");
 }
 
+const FRESH: Condition = Condition {
+    mode: Mode::Survival,
+    health: 20.0,
+    food: 20,
+    saturation: 5.0,
+};
+
 /// A power cut while the place of a player is stored must not mix up two places.
 #[test]
 fn power_cuts_never_mix_places() {
@@ -361,11 +368,24 @@ fn power_cuts_never_mix_places() {
         };
         let who = random.next(3) as usize;
         chip.0.borrow_mut().power = Some(1 + random.next(45));
-        let result = places::save(&mut edits, &names[who], &place, &Inventory::default());
+        let result = places::save(
+            &mut edits,
+            &names[who],
+            &place,
+            &Inventory::default(),
+            &FRESH,
+        );
         chip.0.borrow_mut().power = None;
         if result.is_ok() {
             let steps = chip.0.borrow().steps;
-            places::save(&mut edits, &names[who], &place, &Inventory::default()).unwrap();
+            places::save(
+                &mut edits,
+                &names[who],
+                &place,
+                &Inventory::default(),
+                &FRESH,
+            )
+            .unwrap();
             assert_eq!(chip.0.borrow().steps, steps, "it was stored already");
             known[who] = Some(place);
         }

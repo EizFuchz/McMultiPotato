@@ -241,6 +241,9 @@ impl<'a> Reader<'a> {
     pub fn f32(&mut self) -> Option<f32> {
         self.array().map(f32::from_be_bytes)
     }
+    pub fn i32(&mut self) -> Option<i32> {
+        self.array().map(i32::from_be_bytes)
+    }
     pub fn i64(&mut self) -> Option<i64> {
         self.array().map(i64::from_be_bytes)
     }

@@ -1,16 +1,27 @@
-//! What a player carries.
+//! What a player carries, and what clicks in the inventory do with it.
+//!
+//! The client does the same with every click and shows the result right away. That is why the rules
+//! here follow the original game exactly, including the odd ones.
 
 use crate::{
     bytes::{Put, Writer},
-    generated::blocks::ITEMS,
+    crafting::{Grid, craft},
+    generated::{blocks::ITEMS, ids::registry::COMPONENT_DAMAGE},
+    items::Item,
 };
 
-/// Slots as the inventory window numbers them. The first ones are for crafting and always empty.
+/// Slots as the inventory window numbers them. The first ones are for crafting.
 pub const SLOTS: usize = 46;
+pub const RESULT: usize = 0;
 const ARMOUR: usize = 5;
 const MAIN: usize = 9;
 const HOTBAR: usize = 36;
-const OTHER_HAND: usize = 45;
+pub const OTHER_HAND: usize = 45;
+/// The crafting grid with its nine places, whichever window it is in.
+const GRID: usize = SLOTS;
+/// What the mouse holds.
+pub const CURSOR: usize = GRID + 9;
+const PLACES: usize = CURSOR + 1;
 
 /// Some items of one kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -18,6 +29,8 @@ pub struct Stack {
     /// The kind, or 0 for none.
     pub item: u16,
     pub count: u8,
+    /// How much it has been used already.
+    pub damage: u16,
 }
 
 impl Stack {
@@ -26,26 +39,173 @@ impl Stack {
         match u16::try_from(item) {
             Ok(item) if item != 0 && usize::from(item) < ITEMS.len() && count > 0 => Self {
                 item,
-                count: count.min(99) as u8,
+                count: count.min(Item::of(item).most.into()) as u8,
+                damage: 0,
             },
             _ => Self::default(),
         }
     }
 
+    pub fn is_empty(self) -> bool {
+        self.count == 0
+    }
+
+    /// The same with another count.
+    pub fn of(self, count: u8) -> Self {
+        match count {
+            0 => Self::default(),
+            count => Self { count, ..self },
+        }
+    }
+
+    /// Whether both are the same kind and used equally.
+    fn is_like(self, other: Self) -> bool {
+        (self.item, self.damage) == (other.item, other.damage)
+    }
+
+    fn most(self) -> u8 {
+        Item::of(self.item).most
+    }
+
     pub fn write(self, p: &mut Writer) {
         p.varint(self.count.into());
-        if self.count > 0 {
-            p.varint(self.item.into());
-            p.put(&[0, 0]); // nothing special about it
+        if self.is_empty() {
+            return;
+        }
+        p.varint(self.item.into());
+        // What is special about it: how many things are added, and how many are removed.
+        p.put(&[u8::from(self.damage > 0), 0]);
+        if self.damage > 0 {
+            p.varint(COMPONENT_DAMAGE);
+            p.varint(self.damage.into());
         }
     }
 }
 
+/// A window that shows the player's own slots, and more.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Window {
+    /// The inventory with a small crafting grid.
+    #[default]
+    Own,
+    CraftingTable,
+}
+
+impl Window {
+    pub fn slots(self) -> usize {
+        SLOTS
+    }
+
+    /// The place that belongs to one of the window's slots.
+    pub fn place(self, slot: usize) -> Option<usize> {
+        match (self, slot) {
+            (_, SLOTS..) => None,
+            (_, 0) => Some(RESULT),
+            (Self::Own, 1..=2) => Some(GRID + slot - 1),
+            (Self::Own, 3..=4) => Some(GRID + slot),
+            (Self::Own, _) => Some(slot),
+            (Self::CraftingTable, 1..=9) => Some(GRID + slot - 1),
+            (Self::CraftingTable, _) => Some(slot - 1),
+        }
+    }
+
+    /// The window's slot that shows a place.
+    pub fn slot(self, place: usize) -> Option<usize> {
+        (0..self.slots()).find(|&slot| self.place(slot) == Some(place))
+    }
+
+    fn grid(self) -> core::ops::Range<usize> {
+        match self {
+            Self::Own => 1..5,
+            Self::CraftingTable => 1..10,
+        }
+    }
+
+    /// The slots of the main part and the hotbar, and where the hotbar begins.
+    fn storage(self) -> (core::ops::Range<usize>, usize) {
+        match self {
+            Self::Own => (MAIN..OTHER_HAND, HOTBAR),
+            Self::CraftingTable => (MAIN + 1..OTHER_HAND + 1, HOTBAR + 1),
+        }
+    }
+}
+
+/// The kinds of clicks, with the button or key that was used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    /// Takes something up, or puts it down.
+    Take {
+        all: bool,
+    },
+    /// With the shift key: moves it to the other part of the window.
+    Move,
+    /// A number key, or the one for the other hand: swaps with that place.
+    Swap {
+        place: usize,
+    },
+    /// The middle button in creative mode.
+    Copy,
+    Throw {
+        all: bool,
+    },
+    /// Starts dragging, adds a slot, or ends it.
+    Drag {
+        step: i32,
+        kind: i32,
+    },
+    /// A double click: collects everything of the same kind.
+    Collect {
+        backwards: bool,
+    },
+}
+
+impl Click {
+    /// From the numbers in the packet. `None` if they make no sense.
+    pub fn new(mode: i32, button: i32) -> Option<Self> {
+        Some(match (mode, button) {
+            (0, 0 | 1) => Self::Take { all: button == 0 },
+            (1, 0 | 1) => Self::Move,
+            (2, 0..=8) => Self::Swap {
+                place: HOTBAR + button as usize,
+            },
+            (2, 40) => Self::Swap { place: OTHER_HAND },
+            (3, _) => Self::Copy,
+            (4, _) => Self::Throw { all: button == 1 },
+            (5, 0..=10) => Self::Drag {
+                step: button & 3,
+                kind: button >> 2,
+            },
+            (6, _) => Self::Collect {
+                backwards: button != 0,
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// Spreads what the mouse holds over several slots.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Drag {
+    /// Whether it has started.
+    active: bool,
+    /// 0 for equal parts, 1 for one in each slot, and 2 for full stacks in creative mode.
+    kind: i32,
+    /// The slots of the window, one bit each.
+    slots: u64,
+}
+
+/// A set of places, one bit each.
+pub type Places = u64;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inventory {
-    stacks: [Stack; SLOTS],
+    stacks: [Stack; PLACES],
     /// The place in the hotbar.
     selected: u8,
+    pub window: Window,
+    drag: Drag,
+    /// Places the client has to be told about.
+    pub news: Places,
 }
 
 impl Default for Inventory {
@@ -53,12 +213,15 @@ impl Default for Inventory {
         Self {
             stacks: [Stack::default(); _],
             selected: 0,
+            window: Window::Own,
+            drag: Drag::default(),
+            news: 0,
         }
     }
 }
 
-/// A set of slots, one bit each.
-pub type Slots = u64;
+/// Receives what players throw away.
+pub type Thrown<'a> = &'a mut dyn FnMut(Stack);
 
 impl Inventory {
     pub fn selected(&self) -> u8 {
@@ -69,74 +232,564 @@ impl Inventory {
         self.selected = place.clamp(0, 8) as u8;
     }
 
-    fn held_slot(&self) -> usize {
-        HOTBAR + usize::from(self.selected)
+    /// The place of the main hand, or the other one.
+    pub fn hand(&self, other: bool) -> usize {
+        match other {
+            true => OTHER_HAND,
+            false => HOTBAR + usize::from(self.selected),
+        }
     }
 
     /// What is in the main hand.
     pub fn held(&self) -> Stack {
-        self.stacks[self.held_slot()]
+        self.stacks[self.hand(false)]
     }
 
-    pub fn in_other_hand(&self) -> Stack {
-        self.stacks[OTHER_HAND]
+    pub fn get(&self, place: usize) -> Stack {
+        self.stacks[place]
     }
 
-    pub fn stacks(&self) -> &[Stack; SLOTS] {
-        &self.stacks
+    /// Changes a place and remembers to tell the client.
+    pub fn put(&mut self, place: usize, stack: Stack) {
+        let stack = stack.of(stack.count); // nothing always looks the same
+        if self.stacks[place] != stack {
+            self.stacks[place] = stack;
+            self.news |= 1 << place;
+        }
     }
 
-    /// Puts something into a slot, if it is one that players can use.
+    /// Puts something into a slot, if it is one that players can use. For changes that the client
+    /// knows about already.
     pub fn set(&mut self, slot: i32, stack: Stack) {
         if let Ok(slot @ ARMOUR..SLOTS) = usize::try_from(slot) {
             self.stacks[slot] = stack;
         }
     }
 
-    /// The slots that are not empty.
-    pub fn used(&self) -> Slots {
-        let used = |(slot, stack): (usize, &Stack)| Slots::from(stack.count > 0) << slot;
-        self.stacks.iter().enumerate().map(used).sum()
+    /// Remembers to tell the client everything.
+    pub fn tell_all(&mut self) {
+        self.news = (1 << PLACES) - 1;
     }
 
-    /// Swaps what is in the two hands, and returns the slots that changed.
-    pub fn swap_hands(&mut self) -> Slots {
-        let held = self.held_slot();
-        self.stacks.swap(held, OTHER_HAND);
-        1 << held | 1 << OTHER_HAND
+    /// The same for a client that starts with nothing.
+    pub fn tell_new(&mut self) {
+        let places = self.stacks.iter().enumerate();
+        self.news = places
+            .filter(|(_, stack)| !stack.is_empty())
+            .fold(0, |news, (place, _)| news | 1 << place);
     }
 
-    /// Removes one of the held items, or all of them.
-    pub fn drop_held(&mut self, all: bool) {
-        let slot = self.held_slot();
-        let held = &mut self.stacks[slot];
-        held.count = if all { 0 } else { held.count.saturating_sub(1) };
-        if held.count == 0 {
-            *held = Stack::default();
+    /// Takes this many away from a place.
+    fn take(&mut self, place: usize, count: u8) -> Stack {
+        let stack = self.stacks[place];
+        let count = count.min(stack.count);
+        self.put(place, stack.of(stack.count - count));
+        stack.of(count)
+    }
+
+    /// Uses up one of the items in a hand, and leaves something else there.
+    pub fn use_up(&mut self, hand: usize, leftover: u16, thrown: Thrown) {
+        self.take(hand, 1);
+        let mut leftover = Stack::new(leftover.into(), 1);
+        if self.stacks[hand].is_empty() {
+            self.put(hand, leftover);
+        } else if !self.add(&mut leftover) {
+            thrown(leftover);
         }
     }
 
-    /// Selects an item in the hotbar, after putting it there if necessary. Returns the slot.
-    pub fn pick(&mut self, item: i32) -> Slots {
+    /// Wears out the item in a hand. Returns whether it broke.
+    pub fn wear(&mut self, hand: usize, amount: u8) -> bool {
+        let mut stack = self.stacks[hand];
+        let durability = Item::of(stack.item).durability;
+        if stack.is_empty() || durability == 0 {
+            return false;
+        }
+        stack.damage += u16::from(amount);
+        let broken = stack.damage >= durability;
+        self.put(hand, if broken { Stack::default() } else { stack });
+        broken
+    }
+
+    /// Swaps what is in the two hands.
+    pub fn swap_hands(&mut self) {
+        let (main, other) = (self.hand(false), OTHER_HAND);
+        let stack = self.stacks[main];
+        self.put(main, self.stacks[other]);
+        self.put(other, stack);
+        self.news |= 1 << main | 1 << other; // the client waits for both
+    }
+
+    /// Puts something that can be worn on, and takes off what was there. Returns whether that is
+    /// possible.
+    pub fn wear_from(&mut self, hand: usize) -> bool {
+        let stack = self.stacks[hand];
+        let slot = usize::from(Item::of(stack.item).slot);
+        if stack.count != 1 || !(ARMOUR..MAIN).contains(&slot) {
+            return false;
+        }
+        self.put(hand, self.stacks[slot]);
+        self.put(slot, stack);
+        true
+    }
+
+    /// Removes one of the held items, or all of them. The client has done the same already.
+    pub fn drop_held(&mut self, all: bool) -> Stack {
+        let (hand, news) = (self.hand(false), self.news);
+        let stack = self.take(hand, if all { u8::MAX } else { 1 });
+        self.news = news;
+        stack
+    }
+
+    /// Selects an item in the hotbar, after putting it there if necessary.
+    ///
+    /// Outside of creative mode, only what the player has can be selected.
+    pub fn pick(&mut self, item: i32, creative: bool) {
         let stack = Stack::new(item, 1);
-        let hotbar = &self.stacks[HOTBAR..OTHER_HAND];
-        match hotbar.iter().position(|s| s.item == stack.item) {
-            Some(place) => self.selected = place as u8,
-            None => {
-                let slot = self.held_slot();
-                self.stacks[slot] = stack;
+        let same = |place: &usize| self.stacks[*place].item == stack.item;
+        if let Some(place) = (HOTBAR..OTHER_HAND).find(same) {
+            self.selected = (place - HOTBAR) as u8;
+        } else if let Some(place) = (MAIN..HOTBAR).find(same) {
+            let (hand, held) = (self.hand(false), self.held());
+            self.put(hand, self.stacks[place]);
+            self.put(place, held);
+        } else if creative {
+            self.put(self.hand(false), stack);
+        }
+    }
+
+    /// Adds as much of a stack as possible, and leaves the rest. Returns whether all of it fit.
+    pub fn add(&mut self, stack: &mut Stack) -> bool {
+        while !stack.is_empty() {
+            let has_space = |place: &usize| {
+                let there = self.stacks[*place];
+                !there.is_empty() && there.is_like(*stack) && there.count < there.most()
+            };
+            let hands = [self.hand(false), OTHER_HAND];
+            let storage = || (HOTBAR..OTHER_HAND).chain(MAIN..HOTBAR);
+            let free = |place: &usize| self.stacks[*place].is_empty();
+            let joined = hands.into_iter().chain(storage()).find(has_space);
+            let Some(place) = joined.or_else(|| storage().find(free)) else {
+                return false;
+            };
+            let there = self.stacks[place].count;
+            let moved = stack.count.min(stack.most() - there);
+            self.put(place, stack.of(there + moved));
+            *stack = stack.of(stack.count - moved);
+        }
+        true
+    }
+
+    /// Closes the window, and puts back what would be lost with it.
+    pub fn close(&mut self, thrown: Thrown) {
+        for place in GRID..PLACES {
+            let mut stack = self.take(place, u8::MAX);
+            if !self.add(&mut stack) {
+                thrown(stack);
             }
         }
-        1 << self.held_slot()
+        self.put(RESULT, Stack::default());
+        self.drag = Drag::default();
+        if self.window != Window::Own {
+            // The client has forgotten these places along with the window.
+            self.news &= !(1 << RESULT) & ((1 << GRID) - 1);
+            self.window = Window::Own;
+        }
     }
-}
 
-/// The number of a slot in packets that are only about the player's own things.
-pub fn own_number(slot: usize) -> i32 {
-    match slot {
-        HOTBAR..OTHER_HAND => (slot - HOTBAR) as i32,
-        OTHER_HAND => 40,
-        MAIN..HOTBAR => slot as i32,
-        _ => 39 - (slot as i32 - ARMOUR as i32), // the feet come first there
+    /// Takes everything away.
+    pub fn empty(&mut self, thrown: Thrown) {
+        self.close(thrown);
+        for place in ARMOUR..SLOTS {
+            let stack = self.take(place, u8::MAX);
+            if !stack.is_empty() {
+                thrown(stack);
+            }
+        }
+    }
+
+    /// Does what a click on a slot of the window does. `None` is a click beside it.
+    pub fn click(&mut self, slot: Option<usize>, click: Click, creative: bool, thrown: Thrown) {
+        if let Click::Drag { step, kind } = click {
+            return self.drag(slot, step, kind, creative);
+        }
+        if self.drag.active {
+            self.drag = Drag::default();
+            return;
+        }
+        let Some(place) = slot.map(|slot| self.window.place(slot)) else {
+            if let Click::Take { all } = click {
+                let stack = self.take(CURSOR, if all { u8::MAX } else { 1 });
+                if !stack.is_empty() {
+                    thrown(stack);
+                }
+            }
+            return;
+        };
+        let (Some(slot), Some(place)) = (slot, place) else {
+            return;
+        };
+        let cursor = self.stacks[CURSOR];
+        match click {
+            Click::Take { all } => self.take_or_put(place, all, thrown),
+            Click::Move => {
+                let first = self.stacks[place].item;
+                while self.move_over(slot, thrown) && self.stacks[place].item == first {}
+            }
+            Click::Swap { place: other } => self.swap(place, other, thrown),
+            Click::Copy if creative && cursor.is_empty() => {
+                let stack = self.stacks[place];
+                self.put(CURSOR, stack.of(stack.most().min(stack.count * u8::MAX)));
+            }
+            Click::Throw { all } if cursor.is_empty() => {
+                let first = self.stacks[place];
+                loop {
+                    let count = if all { first.count } else { 1 };
+                    let stack = self.take_out(place, count, u8::MAX, thrown);
+                    if stack.is_empty() {
+                        break;
+                    }
+                    thrown(stack);
+                    if !all || self.stacks[place].item != first.item {
+                        break;
+                    }
+                }
+            }
+            Click::Collect { backwards } => self.collect(place, backwards, thrown),
+            _ => {}
+        }
+    }
+
+    /// Whether something may be put into a place.
+    fn accepts(&self, place: usize, stack: Stack) -> bool {
+        match place {
+            RESULT => false,
+            ARMOUR..MAIN => usize::from(Item::of(stack.item).slot) == place,
+            _ => true,
+        }
+    }
+
+    /// The most of these items that fit into a place.
+    fn limit(&self, place: usize, stack: Stack) -> u8 {
+        match place {
+            ARMOUR..MAIN => 1,
+            _ => stack.most(),
+        }
+    }
+
+    /// Changes a place, and the result if it belongs to the grid.
+    fn change(&mut self, place: usize, stack: Stack) {
+        self.put(place, stack);
+        if (GRID..CURSOR).contains(&place) {
+            self.update_result();
+        }
+    }
+
+    fn update_result(&mut self) {
+        let grid: &Grid = self.stacks[GRID..].first_chunk().expect("it is there");
+        let result = craft(grid);
+        self.put(RESULT, result);
+    }
+
+    /// Puts as much of a stack into a place as fits, but not more than `count`.
+    fn insert(&mut self, place: usize, stack: &mut Stack, count: u8) {
+        let there = self.stacks[place];
+        if stack.is_empty() || !self.accepts(place, *stack) {
+            return;
+        }
+        if !there.is_empty() && !there.is_like(*stack) {
+            return;
+        }
+        let space = self.limit(place, *stack).saturating_sub(there.count);
+        let moved = count.min(stack.count).min(space);
+        self.change(place, stack.of(there.count + moved));
+        *stack = stack.of(stack.count - moved);
+    }
+
+    /// Takes something out of a slot. The result of crafting only comes as a whole, if that is not
+    /// more than `most`.
+    fn take_out(&mut self, place: usize, count: u8, most: u8, thrown: Thrown) -> Stack {
+        let there = self.stacks[place];
+        if place != RESULT {
+            let count = count.min(most).min(there.count);
+            self.change(place, there.of(there.count - count));
+            return there.of(count);
+        }
+        if there.is_empty() || most < there.count {
+            return Stack::default();
+        }
+        self.put(RESULT, Stack::default());
+        self.use_ingredients(thrown);
+        there
+    }
+
+    /// Removes what one round of crafting needs.
+    fn use_ingredients(&mut self, thrown: Thrown) {
+        for place in GRID..CURSOR {
+            let used = self.take(place, 1);
+            let mut leftover = Stack::new(Item::of(used.item).leftover.into(), 1);
+            if leftover.is_empty() {
+                continue;
+            }
+            let there = self.stacks[place];
+            if there.is_empty() {
+                self.put(place, leftover);
+            } else if there.is_like(leftover) {
+                self.put(place, there.of(there.count + 1));
+            } else if !self.add(&mut leftover) {
+                thrown(leftover);
+            }
+        }
+        self.update_result();
+    }
+
+    fn take_or_put(&mut self, place: usize, all: bool, thrown: Thrown) {
+        let (there, mut cursor) = (self.stacks[place], self.stacks[CURSOR]);
+        let count = if all { cursor.count } else { 1 };
+        if there.is_empty() {
+            self.insert(place, &mut cursor, count);
+        } else if cursor.is_empty() {
+            let half = there.count.div_ceil(2);
+            let count = if all { there.count } else { half };
+            cursor = self.take_out(place, count, u8::MAX, thrown);
+        } else if self.accepts(place, cursor) {
+            if there.is_like(cursor) {
+                self.insert(place, &mut cursor, count);
+            } else if cursor.count <= self.limit(place, cursor) {
+                self.change(place, cursor);
+                cursor = there;
+            }
+        } else if there.is_like(cursor) {
+            let space = cursor.most() - cursor.count;
+            let taken = self.take_out(place, there.count, space, thrown);
+            cursor.count += taken.count;
+        }
+        self.put(CURSOR, cursor);
+    }
+
+    fn swap(&mut self, place: usize, other: usize, thrown: Thrown) {
+        let (there, mut new) = (self.stacks[place], self.stacks[other]);
+        if there.is_empty() && new.is_empty() {
+            return;
+        }
+        if new.is_empty() {
+            self.put(other, there);
+            if place == RESULT {
+                self.put(RESULT, Stack::default());
+                self.use_ingredients(thrown);
+            } else if place != other {
+                self.change(place, Stack::default());
+            }
+            return;
+        }
+        if !self.accepts(place, new) {
+            return;
+        }
+        let limit = self.limit(place, new);
+        if new.count > limit {
+            let part = new.of(limit);
+            new = new.of(new.count - limit);
+            self.put(other, new);
+            self.change(place, part);
+            let mut there = there;
+            if !self.add(&mut there) {
+                thrown(there);
+            }
+        } else {
+            self.put(other, there);
+            self.change(place, new);
+        }
+    }
+
+    /// Moves a stack to another part of the window. Returns whether something was moved, and there
+    /// may be more.
+    fn move_over(&mut self, slot: usize, thrown: Thrown) -> bool {
+        let Some(place) = self.window.place(slot) else {
+            return false;
+        };
+        let first = self.stacks[place];
+        if first.is_empty() {
+            return false;
+        }
+        let mut stack = first;
+        let (storage, hotbar) = self.window.storage();
+        let grid = self.window.grid();
+        let other_part = if slot < hotbar {
+            hotbar..storage.end
+        } else {
+            storage.start..hotbar
+        };
+        if place == RESULT {
+            self.spread(&mut stack, storage, true);
+        } else if grid.contains(&slot) {
+            self.spread(&mut stack, storage, false);
+        } else if self.window == Window::CraftingTable {
+            self.spread(&mut stack, grid, false);
+            if stack == first {
+                self.spread(&mut stack, other_part, false);
+            }
+        } else {
+            let worn = usize::from(Item::of(stack.item).slot);
+            if (ARMOUR..MAIN).contains(&slot) {
+                self.spread(&mut stack, storage, false);
+            } else if worn != 0 && self.stacks[worn].is_empty() {
+                self.spread(&mut stack, worn..worn + 1, false);
+            } else if slot == OTHER_HAND {
+                self.spread(&mut stack, storage, false);
+            } else {
+                self.spread(&mut stack, other_part, false);
+            }
+        }
+        if stack.count == first.count {
+            return false;
+        }
+        if place == RESULT {
+            self.put(RESULT, Stack::default());
+            self.use_ingredients(thrown);
+            if !stack.is_empty() {
+                thrown(stack);
+            }
+        } else {
+            self.change(place, stack);
+        }
+        true
+    }
+
+    /// Puts a stack into a range of slots: first to others of the same kind, then into a free one.
+    fn spread(&mut self, stack: &mut Stack, slots: core::ops::Range<usize>, backwards: bool) {
+        let (start, count) = (slots.start, slots.len());
+        let nth = |i: usize| start + if backwards { count - 1 - i } else { i };
+        if stack.most() > 1 {
+            for i in 0..count {
+                let Some(place) = self.window.place(nth(i)) else {
+                    continue;
+                };
+                let there = self.stacks[place];
+                if !there.is_empty() && there.is_like(*stack) {
+                    let space = self.limit(place, there).saturating_sub(there.count);
+                    let moved = stack.count.min(space);
+                    self.change(place, there.of(there.count + moved));
+                    *stack = stack.of(stack.count - moved);
+                }
+                if stack.is_empty() {
+                    return;
+                }
+            }
+        }
+        for i in 0..count {
+            let Some(place) = self.window.place(nth(i)) else {
+                continue;
+            };
+            if self.stacks[place].is_empty() && self.accepts(place, *stack) {
+                let moved = stack.count.min(self.limit(place, *stack));
+                self.change(place, stack.of(moved));
+                *stack = stack.of(stack.count - moved);
+                return;
+            }
+        }
+    }
+
+    fn collect(&mut self, place: usize, backwards: bool, thrown: Thrown) {
+        let mut cursor = self.stacks[CURSOR];
+        if cursor.is_empty() || !self.stacks[place].is_empty() {
+            return;
+        }
+        let count = self.window.slots();
+        for full_ones in [false, true] {
+            for i in 0..count {
+                let slot = if backwards { count - 1 - i } else { i };
+                let Some(place) = self.window.place(slot) else {
+                    continue;
+                };
+                let there = self.stacks[place];
+                let is_full = there.count == there.most();
+                if cursor.count >= cursor.most()
+                    || there.is_empty()
+                    || !there.is_like(cursor)
+                    || place == RESULT
+                    || is_full && !full_ones
+                {
+                    continue;
+                }
+                let space = cursor.most() - cursor.count;
+                cursor.count += self.take_out(place, there.count, space, thrown).count;
+            }
+        }
+        self.put(CURSOR, cursor);
+    }
+
+    fn drag(&mut self, slot: Option<usize>, step: i32, kind: i32, creative: bool) {
+        const START: i32 = 0;
+        const ADD: i32 = 1;
+        const END: i32 = 2;
+        const COPIES: i32 = 2;
+        let cursor = self.stacks[CURSOR];
+        let is_in_order = self.drag.active == (step != START);
+        if !is_in_order || cursor.is_empty() {
+            self.drag = Drag::default();
+            return;
+        }
+        match step {
+            START if kind < COPIES || creative && kind == COPIES => {
+                self.drag = Drag {
+                    active: true,
+                    kind,
+                    slots: 0,
+                };
+            }
+            ADD => {
+                let place = slot.and_then(|slot| self.window.place(slot).zip(Some(slot)));
+                let Some((place, slot)) = place else {
+                    return;
+                };
+                let count = self.drag.slots.count_ones();
+                let has_enough = self.drag.kind == COPIES || u32::from(cursor.count) > count;
+                if has_enough && self.can_drag_to(place, cursor) {
+                    self.drag.slots |= 1 << slot;
+                }
+            }
+            END => {
+                let drag = core::mem::take(&mut self.drag);
+                let count = drag.slots.count_ones();
+                if count == 1 {
+                    // The same as a click there.
+                    let place = self.window.place(drag.slots.trailing_zeros() as usize);
+                    if let (Some(place), 0 | 1) = (place, drag.kind) {
+                        self.take_or_put(place, drag.kind == 0, &mut |_| {});
+                    }
+                    return;
+                }
+                let has_enough = drag.kind == COPIES || u32::from(cursor.count) >= count;
+                if count == 0 || !has_enough {
+                    return;
+                }
+                let share = match drag.kind {
+                    0 => cursor.count / count as u8,
+                    1 => 1,
+                    _ => cursor.most(),
+                };
+                let mut left = i32::from(cursor.count);
+                for slot in (0..self.window.slots()).filter(|slot| drag.slots >> slot & 1 != 0) {
+                    let Some(place) = self.window.place(slot) else {
+                        continue;
+                    };
+                    if !self.can_drag_to(place, cursor) {
+                        continue;
+                    }
+                    let there = self.stacks[place].count;
+                    let new = (there + share).min(self.limit(place, cursor));
+                    left -= i32::from(new) - i32::from(there);
+                    self.change(place, cursor.of(new));
+                }
+                self.put(CURSOR, cursor.of(left.max(0) as u8));
+            }
+            _ => self.drag = Drag::default(),
+        }
+    }
+
+    fn can_drag_to(&self, place: usize, cursor: Stack) -> bool {
+        let there = self.stacks[place];
+        let fits = there.is_empty() || there.is_like(cursor) && there.count <= there.most();
+        fits && self.accepts(place, cursor)
     }
 }

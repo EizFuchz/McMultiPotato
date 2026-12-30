@@ -1,0 +1,713 @@
+//! Makes the tables for survival mode: items and tools, what blocks drop, and recipes.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+    fs,
+    path::Path,
+};
+
+use serde_json::{Value, json};
+
+use crate::{Registries, Result, VERSION, index, json as read, json_files, resolve_tag, short};
+
+/// The reports about survival mode, and names of items and blocks.
+pub struct Survival<'a> {
+    /// From `Facts.java`.
+    facts: Value,
+    /// The components of every item.
+    components: Vec<Value>,
+    data: &'a Path,
+    built_in: &'a Registries,
+    /// The groups of blocks that tools differ on.
+    groups: Vec<BTreeSet<usize>>,
+    /// The groups each block is in, one bit each.
+    memberships: Vec<u32>,
+    items: String,
+}
+
+impl<'a> Survival<'a> {
+    pub fn read(
+        reports: &Path,
+        data: &'a Path,
+        built_in: &'a Registries,
+        states: &Value,
+    ) -> Result<Self> {
+        let folder = reports.join("reports/minecraft/components/item");
+        let components = built_in["item"].iter().map(|name| {
+            let item = read(&folder.join(format!("{name}.json")))?;
+            Ok(item["components"].clone())
+        });
+        let mut survival = Self {
+            facts: read(&reports.join("facts.json"))?,
+            components: components.collect::<Result<_>>()?,
+            data,
+            built_in,
+            groups: Vec::new(),
+            memberships: vec![0; built_in["block"].len()],
+            items: String::new(),
+        };
+        survival.items = survival.make_items(states)?;
+        Ok(survival)
+    }
+
+    /// The source code of `items.rs`.
+    pub fn items(&self) -> &str {
+        &self.items
+    }
+
+    fn item(&self, name: &str) -> Result<usize> {
+        index(self.built_in, "item", short(name))
+    }
+
+    /// Resolves the name of an entry, a tag that starts with `#`, or a list of them.
+    fn entries(&self, registry: &str, names: &Value) -> Result<BTreeSet<usize>> {
+        let mut entries = BTreeSet::new();
+        let list = names.as_array().map_or(std::slice::from_ref(names), |l| l);
+        for name in list {
+            let name = name.as_str().ok_or("bad name")?;
+            if let Some(tag) = name.strip_prefix('#') {
+                let folder = self.data.join("tags").join(registry);
+                resolve_tag(&folder, short(tag), &self.built_in[registry], &mut entries)?;
+            } else {
+                entries.insert(index(self.built_in, registry, short(name))?);
+            }
+        }
+        Ok(entries)
+    }
+
+    fn make_items(&mut self, states: &Value) -> Result<String> {
+        let mut tools = vec!["Tool { speed: 1.0, wear: 1, rules: &[], changes: &[] }".to_owned()];
+        let mut changes = BTreeMap::new();
+        let mut kinds: Vec<String> = Vec::new();
+        let mut kind_of = Vec::new();
+        for (name, item) in self.built_in["item"].iter().zip(self.components.clone()) {
+            let get = |component: &str| &item[format!("minecraft:{component}")];
+            let kind = get("block_transformer").as_str().map(short);
+            if let Some(kind) = kind {
+                changes.insert(kind.to_uppercase(), self.changes(kind, states)?);
+            }
+            let tool = self.tool(get("tool"), kind)?;
+            let tool = tools.iter().position(|t| *t == tool).unwrap_or_else(|| {
+                tools.push(tool);
+                tools.len() - 1
+            });
+            let slot = match get("equippable")["slot"].as_str() {
+                Some("head") => 5,
+                Some("chest") => 6,
+                Some("legs") => 7,
+                Some("feet") => 8,
+                Some("offhand") => 45,
+                _ => 0,
+            };
+            let food = &get("food");
+            let food = if food.is_object() {
+                let seconds = get("consumable")["consume_seconds"].as_f64().unwrap_or(1.6);
+                let leftover = match get("use_remainder")["id"].as_str() {
+                    Some(name) => self.item(name)?,
+                    None => 0,
+                };
+                format!(
+                    "Some(Food {{ nutrition: {}, saturation: {:?}, always: {}, ticks: {}, leftover: {leftover} }})",
+                    food["nutrition"],
+                    food["saturation"].as_f64().unwrap_or(0.0) as f32,
+                    food["can_always_eat"].as_bool().unwrap_or(false),
+                    seconds * 20.0,
+                )
+            } else {
+                "None".into()
+            };
+            let full_name = format!("minecraft:{name}");
+            let leftover = match self.facts["crafting_leftovers"][&full_name].as_str() {
+                Some(name) => self.item(name)?,
+                None if name.ends_with("_bucket") => self.item("bucket")?, // of powder snow
+                None => 0,
+            };
+            let kind = format!(
+                "Item {{ most: {}, durability: {}, slot: {slot}, tool: {tool}, leftover: {leftover}, food: {food} }}",
+                get("max_stack_size").as_u64().unwrap_or(64),
+                get("max_damage").as_u64().unwrap_or(0),
+            );
+            let index = kinds.iter().position(|k| *k == kind).unwrap_or_else(|| {
+                kinds.push(kind);
+                kinds.len() - 1
+            });
+            kind_of.push(u8::try_from(index)?.to_string());
+        }
+
+        let mut code = format!(
+            "// Generated by `codegen` from the reports of Minecraft {VERSION}. Do not edit.\n\n\
+             use crate::items::{{Change as C, Food, Item, Rule as R, Tool, Way::*}};\n\n\
+             /// The kind of each item, an index into [`KINDS`].\n\
+             #[rustfmt::skip]\n\
+             pub static KIND_OF: [u8; {}] = [\n",
+            kind_of.len(),
+        );
+        for line in kind_of.chunks(24) {
+            writeln!(code, "    {},", line.join(", "))?;
+        }
+        let changes = changes
+            .iter()
+            .map(|(name, rows)| (name.as_str(), "C", rows));
+        let tables = [("KINDS", "Item", &kinds), ("TOOLS", "Tool", &tools)];
+        for (name, kind, rows) in tables.into_iter().chain(changes) {
+            writeln!(
+                code,
+                "];\n\n#[rustfmt::skip]\npub static {name}: [{kind}; {}] = [",
+                rows.len()
+            )?;
+            rows.iter()
+                .try_for_each(|row| writeln!(code, "    {row},"))?;
+        }
+        code += "];\n";
+        println!("{} kinds of items, {} tools", kinds.len(), tools.len());
+        Ok(code)
+    }
+
+    /// The source code for a tool, whose rules refer to groups of blocks.
+    fn tool(&mut self, tool: &Value, changes: Option<&str>) -> Result<String> {
+        let mut rules = Vec::new();
+        for rule in tool["rules"].as_array().into_iter().flatten() {
+            let blocks = self.entries("block", &rule["blocks"])?;
+            let group = match self.groups.iter().position(|g| *g == blocks) {
+                Some(group) => group,
+                None => {
+                    for &block in &blocks {
+                        self.memberships[block] |= 1 << self.groups.len();
+                    }
+                    self.groups.push(blocks);
+                    self.groups.len() - 1
+                }
+            };
+            assert!(group < 32, "too many groups of blocks");
+            rules.push(format!(
+                "R({group}, {:?}, {:?})",
+                rule["speed"].as_f64().map(|s| s as f32),
+                rule["correct_for_drops"].as_bool(),
+            ));
+        }
+        Ok(format!(
+            "Tool {{ speed: {:?}, wear: {}, rules: &[{}], changes: {} }}",
+            tool["default_mining_speed"].as_f64().unwrap_or(1.0),
+            tool["damage_per_block"].as_u64().unwrap_or(1),
+            rules.join(", "),
+            changes.map_or("&[]".into(), |name| format!("&{}", name.to_uppercase())),
+        ))
+    }
+
+    /// What a kind of tool turns blocks into when it is used on them.
+    fn changes(&self, kind: &str, states: &Value) -> Result<Vec<String>> {
+        let table = read(&self.data.join(format!("block_transformer/{kind}.json")))?;
+        let mut rows = Vec::new();
+        for group in list(&table) {
+            if group["item_damage_per_use"] != 1 {
+                return Err(format!("{kind} wears out in an unknown way").into());
+            }
+            let has_roots = match group["loot"].as_str() {
+                None => false,
+                Some("minecraft:till/rooted_dirt") => true,
+                other => return Err(format!("{kind} gives {other:?}").into()),
+            };
+            let from_below = group["disallowed_faces"] != json!(["down"]);
+            for rule in list(&group["block_state_provider"]["rules"]) {
+                let (block, open) = match list(&rule["if_true"]["predicates"]) {
+                    [] => (&rule["if_true"], false),
+                    [block, above]
+                        if above["offset"] == json!([0, 1, 0])
+                            && above["tag"] == "minecraft:air" =>
+                    {
+                        (block, true)
+                    }
+                    _ => return Err(format!("{kind} has an unknown condition").into()),
+                };
+                let blocks = match block["tag"].as_str() {
+                    Some(tag) => self.entries("block", &json!(format!("#{tag}")))?,
+                    None => self.entries("block", &block["blocks"])?,
+                };
+                let new = &rule["then"];
+                let is_alike = new["type"] == "minecraft:copy_properties";
+                let new = if is_alike { &new["source"] } else { new };
+                let new_block = &states[new["id"].as_str().ok_or("no block")?];
+                let mut new_states = list(&new_block["states"]).iter();
+                let new_state = match &new["properties"] {
+                    _ if is_alike => new_states.next(),
+                    Value::Null => new_states.find(|state| state["default"] == true),
+                    properties => new_states.find(|state| state["properties"] == *properties),
+                };
+                let to = &new_state.ok_or("no such state")?["id"];
+                let way = match (is_alike, open, has_roots) {
+                    (true, false, false) => "Alike",
+                    (false, true, false) => "Open",
+                    (false, false, true) => "Roots",
+                    _ => return Err(format!("{kind} changes blocks in an unknown way").into()),
+                };
+                if open == from_below {
+                    return Err(format!("{kind} works from unexpected sides").into());
+                }
+                for block in blocks {
+                    let old = &states[format!("minecraft:{}", self.built_in["block"][block])];
+                    if is_alike && old["properties"] != new_block["properties"] {
+                        return Err(format!("{kind}: the properties differ").into());
+                    }
+                    rows.push(format!("C({}, {to}, {way})", old["states"][0]["id"]));
+                }
+            }
+        }
+        Ok(rows)
+    }
+
+    /// How high the things are that stand on a block, or 0 if they fall through it.
+    pub fn height(&self, block: &str) -> Result<f64> {
+        let height = &self.facts["heights"][format!("minecraft:{block}")];
+        Ok(height.as_f64().ok_or("no height")?)
+    }
+
+    /// The fields of a block that matter for breaking it, and whether it needs a tool.
+    pub fn block(&self, number: usize, report: &Value) -> Result<(String, bool)> {
+        let name = &self.built_in["block"][number];
+        let full_name = format!("minecraft:{name}");
+        let hardness = self.facts["hardness"][&full_name].as_f64();
+        let hardness = match hardness.ok_or("no hardness")? {
+            ..0.0 => "NONE".into(),
+            hardness => format!("{}", (hardness * 100.0).round()),
+        };
+        let needs_tool = self.facts["needs_tool"].as_array();
+        let needs_tool = needs_tool.is_some_and(|l| l.iter().any(|n| *n == *full_name));
+        let table = self.data.join(format!("loot_table/blocks/{name}.json"));
+        let drops = if table.exists() {
+            self.drops(&full_name, report, &read(&table)?)
+                .map_err(|e| format!("drops of {name}: {e}"))?
+        } else {
+            Vec::new()
+        };
+        let drops = match drops.as_slice() {
+            [] => "Nothing".into(),
+            [row] if row.is_plain() => format!("One({})", row.item),
+            rows => {
+                let rows: Vec<_> = rows.iter().map(Row::code).collect();
+                format!("Rows(&[{}])", rows.join(", "))
+            }
+        };
+        let groups = self.memberships[number];
+        let code = format!("hardness: {hardness}, groups: {groups}, drops: {drops}");
+        Ok((code, needs_tool))
+    }
+
+    /// What a block drops, without enchantments and explosions.
+    fn drops(&self, block: &str, report: &Value, table: &Value) -> Result<Vec<Row>> {
+        let mut rows = Vec::new();
+        for pool in list(&table["pools"]) {
+            let Some(condition) = Condition::new(&pool["condition"], report)? else {
+                continue;
+            };
+            let first = rows.len();
+            for entry in list(&pool["entries"]) {
+                let mut own = Vec::new();
+                self.entry(entry, &condition, report, &mut own)?;
+                for row in &mut own {
+                    modify(row, &pool["modifier"])?;
+                }
+                rows.extend(own);
+            }
+            // Only one row of each pool applies, unless they are parts of one stack.
+            for (i, row) in rows[first..].iter_mut().enumerate() {
+                row.otherwise = i > 0 && !row.is_part;
+            }
+        }
+        if rows.iter().any(|row| row.item == 0) {
+            return Err(format!("{block} drops air").into());
+        }
+        Ok(rows)
+    }
+
+    fn entry(
+        &self,
+        entry: &Value,
+        condition: &Condition,
+        report: &Value,
+        rows: &mut Vec<Row>,
+    ) -> Result<()> {
+        let Some(own) = Condition::new(&entry["condition"], report)? else {
+            return Ok(());
+        };
+        let condition = condition.and(&own);
+        match entry["type"].as_str().map(short) {
+            Some("alternatives") => {
+                for child in list(&entry["children"]) {
+                    self.entry(child, &condition, report, rows)?;
+                    if rows.last().is_some_and(|row| row.condition == condition) {
+                        break; // the others never get a chance
+                    }
+                }
+            }
+            Some("item") => {
+                let item = self.item(entry["name"].as_str().ok_or("no name")?)?;
+                let row = Row {
+                    item,
+                    least: 1,
+                    condition,
+                    ..Row::default()
+                };
+                // Counts that depend on the state become rows of their own.
+                let mut plain = row.clone();
+                let mut parts = Vec::new();
+                for modifier in list(&entry["modifier"]) {
+                    let Some(when) = Condition::new(&modifier["condition"], report)? else {
+                        continue;
+                    };
+                    if when == Condition::default() {
+                        if modifier["add"] != true {
+                            modify(&mut plain, modifier)?;
+                        }
+                        continue;
+                    }
+                    let mut part = row.clone();
+                    part.condition = part.condition.and(&when);
+                    part.is_part = modifier["add"] == true;
+                    if !part.is_part {
+                        modify(&mut part, modifier)?;
+                    }
+                    parts.push(part);
+                }
+                let only_parts = parts.iter().any(|part| part.is_part);
+                rows.extend(parts);
+                if !only_parts {
+                    rows.push(plain);
+                }
+            }
+            // A broken decorated pot, which can't happen here.
+            Some("dynamic") => {}
+            other => return Err(format!("unknown entry {other:?}").into()),
+        }
+        Ok(())
+    }
+
+    /// The source code of `recipes.rs`.
+    pub fn recipes(&self) -> Result<String> {
+        let folder = self.data.join("recipe");
+        let mut sets: Vec<BTreeSet<usize>> = Vec::new();
+        let mut ingredient = |names: &Value| -> Result<u16> {
+            let items = self.entries("item", names)?;
+            if items.len() == 1 {
+                return Ok(*items.first().unwrap() as u16);
+            }
+            let set = sets.iter().position(|s| *s == items).unwrap_or_else(|| {
+                sets.push(items);
+                sets.len() - 1
+            });
+            Ok(SETS_FROM + set as u16)
+        };
+        let mut shaped: BTreeMap<(usize, usize), Vec<Vec<u16>>> = BTreeMap::new();
+        let mut shapeless: BTreeMap<usize, Vec<Vec<u16>>> = BTreeMap::new();
+        let mut left_out = BTreeMap::new();
+        for name in json_files(&folder)? {
+            let recipe: Value = read(&folder.join(format!("{name}.json")))?;
+            let kind = recipe["type"].as_str().map(short).ok_or("no type")?;
+            let result = &recipe["result"];
+            let start = || -> Result<Vec<u16>> {
+                let item = self.item(result["id"].as_str().ok_or("no result")?)?;
+                let count = result["count"].as_u64().unwrap_or(1);
+                Ok(vec![item as u16, count as u16])
+            };
+            let has_components = result["components"].is_object();
+            match kind {
+                "crafting_shaped" if !has_components => {
+                    let pattern: Vec<&[u8]> = list(&recipe["pattern"])
+                        .iter()
+                        .filter_map(|line| line.as_str().map(str::as_bytes))
+                        .collect();
+                    let key = |x: usize, y: usize| pattern[y].get(x).filter(|&&c| c != b' ');
+                    let filled = |x: usize, y: usize| key(x, y).is_some();
+                    let rows: Vec<_> = (0..pattern.len())
+                        .filter(|&y| (0..3).any(|x| filled(x, y)))
+                        .collect();
+                    let columns: Vec<_> = (0..3)
+                        .filter(|&x| rows.iter().any(|&y| filled(x, y)))
+                        .collect();
+                    let (first_x, last_x) = (columns[0], columns[columns.len() - 1]);
+                    let (first_y, last_y) = (rows[0], rows[rows.len() - 1]);
+                    let mut code = start()?;
+                    let places =
+                        (first_y..=last_y).flat_map(|y| (first_x..=last_x).map(move |x| (x, y)));
+                    for (x, y) in places {
+                        code.push(match key(x, y) {
+                            Some(&key) => ingredient(&recipe["key"][char::from(key).to_string()])?,
+                            None => 0,
+                        });
+                    }
+                    let size = (last_x - first_x + 1, last_y - first_y + 1);
+                    shaped.entry(size).or_default().push(code);
+                }
+                "crafting_decorated_pot" => {
+                    let brick = self.item("brick")? as u16;
+                    let mut code = start()?;
+                    code.extend([0, brick, 0, brick, 0, brick, 0, brick, 0]);
+                    shaped.entry((3, 3)).or_default().push(code);
+                }
+                "crafting_shapeless" if !has_components => {
+                    let mut code = start()?;
+                    for names in list(&recipe["ingredients"]) {
+                        code.push(ingredient(names)?);
+                    }
+                    shapeless.entry(code.len() - 2).or_default().push(code);
+                }
+                "crafting_transmute" if recipe["material_count"].is_null() => {
+                    let mut code = start()?;
+                    code.push(ingredient(&recipe["input"])?);
+                    code.push(ingredient(&recipe["material"])?);
+                    shapeless.entry(2).or_default().push(code);
+                }
+                _ => *left_out.entry(kind.to_owned()).or_insert(0) += 1,
+            }
+        }
+        println!("recipes left out: {left_out:?}");
+
+        let mut code = format!(
+            "// Generated by `codegen` from the reports of Minecraft {VERSION}. Do not edit.\n\n\
+             /// Ingredients from here on are not items, but indexes into [`SETS`].\n\
+             pub const SETS_FROM: u16 = {SETS_FROM};\n\n\
+             /// Ingredients that can be different items, in ascending order.\n\
+             #[rustfmt::skip]\n\
+             pub static SETS: [&[u16]; {}] = [\n",
+            sets.len()
+        );
+        for set in &sets {
+            let items: Vec<_> = set.iter().map(usize::to_string).collect();
+            writeln!(code, "    &[{}],", items.join(", "))?;
+        }
+        let table = |recipes: Option<&Vec<Vec<u16>>>| {
+            let recipes = recipes.into_iter().flatten().map(|recipe| {
+                let numbers: Vec<_> = recipe.iter().map(u16::to_string).collect();
+                format!("\n        {},", numbers.join(", "))
+            });
+            format!("&[{}]", recipes.collect::<String>())
+        };
+        code += "];\n\n\
+             /// Recipes where the place matters, by width and height. Each consists of the result, how\n\
+             /// many of it, and the ingredients from left to right and from top to bottom.\n\
+             #[rustfmt::skip]\n\
+             pub static SHAPED: [[&[u16]; 3]; 3] = [\n";
+        for width in 1..=3 {
+            code += "    [\n";
+            for height in 1..=3 {
+                writeln!(code, "    {},", table(shaped.get(&(width, height))))?;
+            }
+            code += "    ],\n";
+        }
+        code += "];\n\n\
+             /// Recipes where the place does not matter, by the number of ingredients.\n\
+             #[rustfmt::skip]\n\
+             pub static SHAPELESS: [&[u16]; 10] = [\n";
+        for count in 0..10 {
+            writeln!(code, "    {},", table(shapeless.get(&count)))?;
+        }
+        code += "];\n";
+        let count = shaped.values().chain(shapeless.values()).map(Vec::len);
+        println!("{} recipes, {} sets", count.sum::<usize>(), sets.len());
+        Ok(code)
+    }
+
+    pub fn write(&self, out: &Path) -> Result<()> {
+        fs::write(out.join("items.rs"), self.items())?;
+        fs::write(out.join("recipes.rs"), self.recipes()?)?;
+        Ok(())
+    }
+}
+
+const SETS_FROM: u16 = 0x8000;
+
+/// A list, or a single value as a list of one. Nothing for a missing value.
+fn list(value: &Value) -> &[Value] {
+    match value {
+        Value::Null => &[],
+        Value::Array(list) => list,
+        value => std::slice::from_ref(value),
+    }
+}
+
+/// When something is dropped. By default always.
+#[derive(Clone, Debug, PartialEq)]
+struct Condition {
+    /// Properties of the block, as arguments of `When`.
+    states: Vec<String>,
+    /// Whether it needs shears, or must not be them.
+    shears: Option<bool>,
+    chance: f64,
+}
+
+impl Default for Condition {
+    fn default() -> Self {
+        Self {
+            states: Vec::new(),
+            shears: None,
+            chance: 1.0,
+        }
+    }
+}
+
+impl Condition {
+    /// `None` if it can never be true.
+    fn new(condition: &Value, report: &Value) -> Result<Option<Self>> {
+        let mut result = Self::default();
+        for condition in list(condition) {
+            if let Some(name) = condition.as_str() {
+                match short(name) {
+                    "tool/can_shear" => result.shears = Some(true),
+                    "tool/can_silk_touch" => return Ok(None),
+                    other => return Err(format!("unknown condition {other}").into()),
+                }
+                continue;
+            }
+            let chance = |value: &Value| value.as_f64().ok_or("no chance");
+            match condition["type"].as_str().map(short) {
+                // Nothing explodes here, and the only one who breaks blocks is a player.
+                Some("survives_explosion" | "entity_properties") => {}
+                Some("match_tool") => {}
+                // Half of a tall plant. The other half drops nothing, so it is not dropped twice.
+                Some("location_check") => {
+                    if condition["offsetY"] != 1 {
+                        return Ok(None);
+                    }
+                }
+                Some("table_bonus") => result.chance *= chance(&condition["chances"][0])?,
+                Some("random_chance") => result.chance *= chance(&condition["chance"])?,
+                Some("match_block") => {
+                    for (property, value) in condition["state"].as_object().into_iter().flatten() {
+                        let value = value.as_str().ok_or("bad value")?;
+                        result.states.push(when(report, property, value)?);
+                    }
+                }
+                Some("all_of") => {
+                    for term in list(&condition["terms"]) {
+                        match Self::new(term, report)? {
+                            Some(term) => result = result.and(&term),
+                            None => return Ok(None),
+                        }
+                    }
+                }
+                Some("any_of") => {
+                    let mut terms = Vec::new();
+                    for term in list(&condition["terms"]) {
+                        terms.extend(Self::new(term, report)?);
+                    }
+                    match terms.as_slice() {
+                        [] => return Ok(None),
+                        [term] => result = result.and(term),
+                        _ => return Err("a condition with several ways".into()),
+                    }
+                }
+                Some("inverted") => match Self::new(&condition["term"], report)? {
+                    None => {}
+                    Some(term) if term == Self::default() => return Ok(None),
+                    Some(term) if term.shears == Some(true) && term.states.is_empty() => {
+                        result.shears = Some(false);
+                    }
+                    Some(term) => return Err(format!("can't invert {term:?}").into()),
+                },
+                other => return Err(format!("unknown condition {other:?}").into()),
+            }
+        }
+        Ok(Some(result))
+    }
+
+    fn and(&self, other: &Self) -> Self {
+        Self {
+            states: [&self.states[..], &other.states[..]].concat(),
+            shears: self.shears.or(other.shears),
+            chance: self.chance * other.chance,
+        }
+    }
+}
+
+/// The source code that checks whether a property of a state has a value.
+fn when(report: &Value, property: &str, value: &str) -> Result<String> {
+    let values = &report["properties"][property];
+    let values = values.as_array().ok_or("unknown property")?;
+    let states = report["states"].as_array().ok_or("no states")?;
+    let first = &states[0];
+    // The state that only differs from the first one in this property.
+    let second = states.iter().position(|state| {
+        let properties = state["properties"].as_object().unwrap();
+        properties.iter().all(|(name, value)| {
+            let wanted = if name == property {
+                &values[1]
+            } else {
+                &first["properties"][name]
+            };
+            value == wanted
+        })
+    });
+    let stride = second.ok_or("no such state")?;
+    let index = values.iter().position(|v| v == value);
+    let index = index.ok_or("unknown value")?;
+    Ok(format!("W({stride}, {}, {index})", values.len()))
+}
+
+/// One thing that a block can drop.
+#[derive(Clone, Debug, Default)]
+struct Row {
+    item: usize,
+    condition: Condition,
+    /// This many, and up to `more` on top.
+    least: i64,
+    more: i64,
+    /// The chance of each of `more`. If 0, all counts are equally likely.
+    each: f64,
+    otherwise: bool,
+    is_part: bool,
+}
+
+impl Row {
+    fn is_plain(&self) -> bool {
+        self.condition == Condition::default() && (self.least, self.more) == (1, 0)
+    }
+
+    fn code(&self) -> String {
+        let part = |share: f64| (share * 65535.0).round();
+        format!(
+            "D {{ item: {}, least: {}, more: {}, each: {}, chance: {}, shears: {:?}, when: &[{}], otherwise: {} }}",
+            self.item,
+            self.least,
+            self.more,
+            part(self.each),
+            part(self.condition.chance),
+            self.condition.shears,
+            self.condition.states.join(", "),
+            self.otherwise,
+        )
+    }
+}
+
+/// Applies what a table does to the number of items.
+fn modify(row: &mut Row, modifiers: &Value) -> Result<()> {
+    for modifier in list(modifiers) {
+        match modifier["type"].as_str().map(short) {
+            // There is no way to lose or copy anything yet, and no counts reach the limits.
+            Some("explosion_decay" | "copy_components" | "copy_state" | "limit_count") => {}
+            Some("set_count") => {
+                let count = &modifier["count"];
+                let number = |name: &str| count[name].as_f64().ok_or("bad count");
+                match count["type"].as_str().map(short) {
+                    None => row.least = count.as_f64().ok_or("bad count")? as i64,
+                    Some("uniform") => {
+                        row.least = number("min")? as i64;
+                        row.more = number("max")? as i64 - row.least;
+                    }
+                    Some("binomial") => {
+                        (row.least, row.more, row.each) = (0, number("n")? as i64, number("p")?);
+                    }
+                    other => return Err(format!("unknown count {other:?}").into()),
+                }
+            }
+            Some("apply_bonus") => {
+                let parameters = &modifier["parameters"];
+                if modifier["formula"] == "minecraft:binomial_with_bonus_count" {
+                    row.more = parameters["extra"].as_i64().ok_or("no extra")?;
+                    row.each = parameters["probability"].as_f64().ok_or("no probability")?;
+                }
+            }
+            other => return Err(format!("unknown modifier {other:?}").into()),
+        }
+    }
+    Ok(())
+}

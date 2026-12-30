@@ -2,7 +2,11 @@
 
 A Minecraft Java Edition server written in Rust that runs entirely on an ESP32: 520 KB of RAM, no external memory. It is a challenge in performance optimisation: multiplayer on a potato.
 
-An unmodified Minecraft **26.3** client can join, explore an endless generated world with forests, deserts, mountains and seas, and build in it together with up to three other players. What you build survives restarts and power cuts, and players continue where they left, with the items they had. [PLAN.md](PLAN.md) has the status, measurements, design and next steps.
+An unmodified Minecraft **26.3** client can join, explore an endless generated world with forests, deserts, mountains and seas, and build in it together with up to three other players. What you build survives restarts and power cuts, and players continue where they left, with the items they had.
+
+Everyone starts in creative mode. `/gamemode survival` switches to an early version of survival mode, with mining, crafting, health and hunger, but without furnaces, chests, farming and mobs. `/gamemode creative` switches back.
+
+[PLAN.md](PLAN.md) has the status, measurements, design and next steps.
 
 ## Run it on a PC
 
@@ -51,7 +55,7 @@ Git ignores both files. **Compiled firmware contains your Wi-Fi password and the
 | `rust/firmware` | The ESP32 programs: `server`, and `chunk_bench` and `wifi_bench` for measurements |
 | `rust/desktop` | The same server for a PC |
 | `rust/bench` | `wifi-bench`: Wi-Fi tests, and firmware updates over Wi-Fi |
-| `rust/codegen` | Makes the ID lists and login data from the official server's reports |
+| `rust/codegen` | Makes the ID lists, recipes and login data from the official server's reports |
 | `main` | The ESP-IDF web server the project started with |
 
 ## Licence

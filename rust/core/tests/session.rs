@@ -91,14 +91,16 @@ fn joins_and_gets_every_chunk_once() {
     let ids: Vec<i32> = first.iter().map(|p| p.0).collect();
     use packet::play::clientbound::*;
     assert_eq!(
-        ids[..7],
+        ids[..9],
         [
             LOGIN,
             PLAYER_INFO_UPDATE,
             SET_TIME,
+            COMMANDS,
             PLAYER_POSITION,
             GAME_EVENT,
             SYSTEM_CHAT,
+            SET_HEALTH,
             SET_CHUNK_CACHE_CENTER
         ]
     );
@@ -203,6 +205,7 @@ fn accepts_data_in_any_pieces_and_skips_long_packets() {
                     p.f64(x);
                     p.f64(-60.0);
                     p.f64(x);
+                    p.u8(1);
                 }),
             );
         }

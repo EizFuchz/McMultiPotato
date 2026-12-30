@@ -10,19 +10,22 @@ use core::{
 
 use crate::{
     blocks::{Direction, item_for},
+    body::MAX_AIR,
     bytes::{Put, Reader, Text, Writer},
     edits::{Failed, Flash},
-    game::{Game, MAX_PLAYERS, Name, World, chat_message, unpack},
+    game::{Clicked, Game, MAX_PLAYERS, Mode, Name, Player, World, chat_message, unpack},
     generated::{
         CONFIGURATION,
         ids::{
             COMPRESSION_THRESHOLD, PROTOCOL, VERSION,
             block::{GLOWSTONE, STONE},
+            item::{BUCKET, LAVA_BUCKET, WATER_BUCKET},
             packet, registry,
         },
     },
-    inventory::{Slots, Stack, own_number},
-    others::{Others, list_player},
+    inventory::{CURSOR, Click, Inventory, Places, SLOTS, Stack, Window},
+    items::Item,
+    others::{Items, KnownFalling, Others, list_player},
     varint,
 };
 
@@ -52,7 +55,6 @@ const LIGHT_MS: u64 = 2_000;
 
 /// Players can't go further from the middle of the world than this.
 const WORLD_LIMIT: f64 = 29_999_984.0;
-pub const CREATIVE_MODE: i32 = 1;
 const NOON: i32 = 6000;
 /// How often others are seen to move.
 const LOOK_MS: u64 = 50;
@@ -271,12 +273,36 @@ struct Play {
     next_look: u64,
     /// The last action of the client that has been handled.
     done: Option<i32>,
-    /// Slots of the inventory that the client has to be told about.
-    new_items: Slots,
-    /// The same for the selected place in the hotbar.
+    /// Whether the client has to be told which place in the hotbar is selected.
     new_selection: bool,
     /// Whether a change could not be stored.
     failed: Option<Failed>,
+    /// Something to say to this player only.
+    hint: Option<&'static str>,
+    items: Items,
+    falling: KnownFalling,
+    shown: Shown,
+    /// The player came back to life, and the client doesn't know yet.
+    respawned: bool,
+    /// Counts how often the server moved the player.
+    teleports: i32,
+    /// A window should open.
+    opened: bool,
+    /// The last update of the inventory and of the open window. Clients say which one they know.
+    updates: [i32; 2],
+    /// The action that emptied a bucket. The client then tries to use the bucket once more.
+    emptied: Option<i32>,
+}
+
+/// What the client was told about its player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shown {
+    mode: Mode,
+    dead: bool,
+    /// Health, food, and whether there is saturation.
+    health: Option<(f32, u8, bool)>,
+    air: i16,
+    burning: bool,
 }
 
 impl Client {
@@ -463,7 +489,6 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
         return;
     };
     use packet::play::clientbound::*;
-    const OVERWORLD: &str = "minecraft:overworld";
     out.packet(true, |p| {
         p.varint(LOGIN);
         p.i32(player.id);
@@ -476,16 +501,7 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
         p.bool(false); // reduced debug info
         p.bool(true); // respawn screen
         p.bool(false); // limited crafting
-        p.varint(registry::DIMENSION_OVERWORLD);
-        p.string(OVERWORLD); // this dimension
-        p.i64(0); // hashed seed
-        p.varint(CREATIVE_MODE);
-        p.varint(0); // no previous game mode
-        p.bool(false); // debug world
-        p.bool(false); // flat world
-        p.bool(false); // no death location
-        p.varint(0); // portal cooldown
-        p.varint(63); // sea level
+        write_spawn(p, player.mode);
         p.bool(false); // online mode
         p.bool(false); // enforces secure chat
     });
@@ -511,9 +527,57 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
         p.f32(0.0);
         p.f32(0.0); // the clock stands still
     });
+    write_commands(out);
+    write_position(player, 1, out);
+}
+
+const OVERWORLD: &str = "minecraft:overworld";
+
+/// Writes what the client needs to know about the world a player appears in.
+fn write_spawn(p: &mut Writer, mode: Mode) {
+    p.varint(registry::DIMENSION_OVERWORLD);
+    p.string(OVERWORLD); // this dimension
+    p.i64(0); // hashed seed
+    p.varint(mode.number());
+    p.varint(0); // no previous game mode
+    p.bool(false); // debug world
+    p.bool(false); // flat world
+    p.bool(false); // no death location
+    p.varint(0); // portal cooldown
+    p.varint(63); // sea level
+}
+
+/// Tells the client which commands there are, so that it can complete them.
+fn write_commands(out: &mut Writer) {
+    const WORD: u8 = 1;
+    const COMPLETE: u8 = 4;
+    /// Each with the numbers of the words that can follow.
+    const WORDS: [(u8, &[u8], &str); 4] = [
+        (WORD, &[2, 3], "gamemode"),
+        (WORD | COMPLETE, &[], "survival"),
+        (WORD | COMPLETE, &[], "creative"),
+        (WORD | COMPLETE, &[], "kill"),
+    ];
+    out.packet(true, |p| {
+        p.varint(packet::play::clientbound::COMMANDS);
+        p.varint(1 + WORDS.len() as i32);
+        p.put(&[0, 2, 1, 4]); // the start, and what can follow
+        for (kind, next, word) in WORDS {
+            p.u8(kind);
+            p.varint(next.len() as i32);
+            p.put(next);
+            p.string(word);
+        }
+        p.varint(0); // number of the start
+    });
+}
+
+/// Moves the client's player. The client confirms this with the number.
+fn write_position(player: &Player, number: i32, out: &mut Writer) {
+    use packet::play::clientbound::*;
     out.packet(true, |p| {
         p.varint(PLAYER_POSITION);
-        p.varint(1); // number of this teleport
+        p.varint(number);
         player.at.iter().for_each(|&c| p.f64(c));
         for _ in 0..3 {
             p.f64(0.0); // velocity
@@ -530,13 +594,28 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
     });
 }
 
+impl Shown {
+    fn new(mode: Mode) -> Self {
+        Self {
+            mode,
+            dead: false,
+            health: None,
+            air: MAX_AIR,
+            burning: false,
+        }
+    }
+}
+
 impl Play {
-    fn new<F>(slot: usize, news: u32, game: &Game<F>) -> Self {
-        let player = game.players[slot].as_ref();
-        let [x, _, z] = player.map_or([0.0; 3], |player| player.at);
+    fn new<F>(slot: usize, news: u32, game: &mut Game<F>) -> Self {
+        let mut player = game.players[slot].as_mut();
+        if let Some(player) = &mut player {
+            player.inventory.tell_new();
+        }
+        let [x, _, z] = player.as_ref().map_or([0.0; 3], |player| player.at);
         Self {
             slot,
-            id: player.map_or(0, |player| player.id),
+            id: player.as_ref().map_or(0, |player| player.id),
             placed: false,
             chunks: Chunks::around(chunk_of(x), chunk_of(z)),
             last_keep_alive: None,
@@ -544,9 +623,17 @@ impl Play {
             others: Others::new(),
             next_look: 0,
             done: None,
-            new_items: player.map_or(0, |player| player.inventory.used()),
-            new_selection: player.is_some_and(|player| player.inventory.selected() != 0),
+            new_selection: player.as_ref().is_some_and(|p| p.inventory.selected() != 0),
             failed: None,
+            hint: None,
+            items: Items::new(),
+            falling: KnownFalling::new(),
+            shown: Shown::new(player.map_or(Mode::Creative, |player| player.mode)),
+            respawned: false,
+            teleports: 1,
+            opened: false,
+            updates: [0; 2],
+            emptied: None,
         }
     }
 
@@ -567,27 +654,42 @@ impl Play {
         use packet::play::serverbound::*;
         const SNEAK_KEY: u8 = 0x20;
         let player = game.players[self.slot].as_mut()?;
+        let creative = player.mode == Mode::Creative;
+        if player.death.is_some() && !matches!(id, CHAT | CHAT_COMMAND | CLIENT_COMMAND) {
+            return Some(());
+        }
         match id {
-            ACCEPT_TELEPORTATION => self.placed = true,
-            MOVE_PLAYER_POS | MOVE_PLAYER_POS_ROT | MOVE_PLAYER_ROT if self.placed => {
-                if id != MOVE_PLAYER_ROT {
+            ACCEPT_TELEPORTATION => self.placed = packet.varint()? == self.teleports,
+            MOVE_PLAYER_POS | MOVE_PLAYER_POS_ROT | MOVE_PLAYER_ROT | MOVE_PLAYER_STATUS_ONLY
+                if self.placed =>
+            {
+                let mut new_place = None;
+                if matches!(id, MOVE_PLAYER_POS | MOVE_PLAYER_POS_ROT) {
                     let mut at = [packet.f64()?, packet.f64()?, packet.f64()?];
                     if at.iter().any(|c| c.is_nan()) {
                         return Some(());
                     }
                     at.iter_mut()
                         .for_each(|c| *c = c.clamp(-WORLD_LIMIT, WORLD_LIMIT));
-                    player.at = at;
+                    new_place = Some(at);
                     self.chunks.target = (chunk_of(at[0]), chunk_of(at[2]));
                 }
-                if id != MOVE_PLAYER_POS {
-                    let (yaw, pitch) = (packet.f32()?, packet.f32()?);
-                    if yaw.is_finite() && pitch.is_finite() {
-                        (player.yaw, player.pitch) = (yaw, pitch);
-                    }
+                if matches!(id, MOVE_PLAYER_ROT | MOVE_PLAYER_POS_ROT) {
+                    player.look(packet.f32()?, packet.f32()?);
+                }
+                const ON_GROUND: u8 = 1;
+                let on_ground = packet.u8()? & ON_GROUND != 0;
+                game.move_to(self.slot, new_place, on_ground);
+            }
+            PLAYER_ABILITIES => player.flying = creative && packet.u8()? & 2 != 0,
+            PLAYER_COMMAND => {
+                packet.varint()?; // the player
+                match packet.varint()? {
+                    1 => player.sprinting = true,
+                    2 => player.sprinting = false,
+                    _ => {}
                 }
             }
-            PLAYER_ABILITIES => player.flying = packet.u8()? & 2 != 0,
             PLAYER_INPUT => player.sneaking = packet.u8()? & SNEAK_KEY != 0,
             CHUNK_BATCH_RECEIVED => {
                 self.chunks.unconfirmed = self.chunks.unconfirmed.saturating_sub(1);
@@ -595,53 +697,99 @@ impl Play {
             }
             PLAYER_ACTION => {
                 const START_DIGGING: i32 = 0;
+                const STOP_DIGGING: i32 = 2;
+                const FINISH_DIGGING: i32 = 3;
                 const DROP_ALL: i32 = 4;
                 const DROP_ONE: i32 = 5;
+                const STOP_USING: i32 = 6;
                 const SWAP_HANDS: i32 = 7;
                 let action = packet.varint()?;
-                match action {
-                    // The client has done this already. What is dropped just disappears.
-                    DROP_ALL | DROP_ONE => player.inventory.drop_held(action == DROP_ALL),
-                    SWAP_HANDS => self.new_items |= player.inventory.swap_hands(),
-                    _ => {}
-                }
                 let at = unpack(packet.i64()?);
                 packet.u8()?; // the side
-                if action == START_DIGGING {
-                    // In creative mode, blocks break right away.
-                    let result = game.dig(self.slot, at);
-                    self.finish(result, packet.varint()?);
+                let number = packet.varint()?;
+                match action {
+                    START_DIGGING => {
+                        let result = game.dig(self.slot, at);
+                        self.finish(result, number);
+                    }
+                    FINISH_DIGGING => {
+                        let result = game.finish_digging(self.slot, at);
+                        self.finish(result, number);
+                    }
+                    STOP_DIGGING => game.stop_digging(self.slot),
+                    DROP_ALL | DROP_ONE => game.with_inventory(self.slot, |inventory, thrown| {
+                        thrown(inventory.drop_held(action == DROP_ALL));
+                    }),
+                    STOP_USING => game.stop_using(self.slot),
+                    SWAP_HANDS => player.inventory.swap_hands(),
+                    _ => {}
                 }
             }
             USE_ITEM_ON => {
-                let hand = packet.varint()?;
+                let other_hand = packet.varint()? != 0;
                 let at = unpack(packet.i64()?);
                 let face = Direction::new(packet.varint()?)?;
                 let cursor = [packet.f32()?, packet.f32()?, packet.f32()?];
                 packet.take(2)?; // inside a block, at the world border
-                let stack = match hand {
-                    0 => player.inventory.held(),
-                    _ => player.inventory.in_other_hand(),
+                let number = packet.varint()?;
+                let item = |player: &Player| {
+                    let hand = player.inventory.hand(other_hand);
+                    player.inventory.get(hand).item
                 };
-                let result = game.click(self.slot, stack.item.into(), at, face, cursor);
-                self.finish(result, packet.varint()?);
+                let was_full = matches!(item(player), WATER_BUCKET | LAVA_BUCKET);
+                let result = game.click(self.slot, other_hand, at, face, cursor);
+                self.opened |= result == Ok(Clicked::Opened);
+                let is_empty = game.players[self.slot].as_ref().map(item) == Some(BUCKET);
+                self.emptied = (was_full && is_empty).then_some(number);
+                self.finish(result.map(|_| ()), number);
             }
             USE_ITEM => {
-                packet.varint()?; // the hand
-                self.finish(Ok(()), packet.varint()?);
+                let other_hand = packet.varint()? != 0;
+                let number = packet.varint()?;
+                player.look(packet.f32()?, packet.f32()?);
+                let result = match self.emptied.take() {
+                    Some(emptied) if emptied.wrapping_add(1) == number => Ok(()),
+                    _ => game.use_item(self.slot, other_hand),
+                };
+                self.finish(result, number);
             }
+            CONTAINER_CLICK => self.click(packet, game)?,
+            CONTAINER_CLOSE => {
+                game.with_inventory(self.slot, |inventory, thrown| inventory.close(thrown));
+            }
+            CLIENT_COMMAND => {
+                const RESPAWN: i32 = 0;
+                if packet.varint()? == RESPAWN && game.respawn(self.slot) {
+                    let [x, _, z] = game.players[self.slot].as_ref()?.at;
+                    self.chunks.target = (chunk_of(x), chunk_of(z));
+                    self.respawned = true;
+                    self.placed = false;
+                }
+            }
+            CHAT_COMMAND => match packet.string()?.trim() {
+                "gamemode survival" => game.set_mode(self.slot, Mode::Survival),
+                "gamemode creative" => game.set_mode(self.slot, Mode::Creative),
+                "kill" => game.give_up(self.slot),
+                _ => {
+                    self.hint =
+                        Some("There is only /gamemode survival, /gamemode creative and /kill");
+                }
+            },
             SET_CARRIED_ITEM => player.inventory.select(packet.i16()?.into()),
-            SET_CREATIVE_MODE_SLOT => {
+            SET_CREATIVE_MODE_SLOT if creative => {
                 let slot = packet.i16()?;
-                let count = packet.varint()?;
-                let item = if count > 0 { packet.varint()? } else { 0 };
-                player.inventory.set(slot.into(), Stack::new(item, count));
+                let stack = read_stack(&mut packet)?;
+                if slot >= 0 {
+                    player.inventory.set(slot.into(), stack);
+                } else {
+                    game.with_inventory(self.slot, |_, thrown| thrown(stack));
+                }
             }
             PICK_ITEM_FROM_BLOCK => {
                 use crate::blocks::Blocks as _;
                 let at = unpack(packet.i64()?);
                 if let Some(item) = item_for(game.world.block(at)) {
-                    self.new_items |= player.inventory.pick(item);
+                    player.inventory.pick(item, creative);
                     self.new_selection = true;
                 }
             }
@@ -669,6 +817,50 @@ impl Play {
         Some(())
     }
 
+    /// Handles a click in the inventory or an open window.
+    fn click<F: Flash>(&mut self, mut packet: Reader, game: &mut Game<F>) -> Option<()> {
+        const BESIDE: i16 = -999;
+        let container = packet.varint()?;
+        let update = packet.varint()?;
+        let slot = packet.i16()?;
+        let button = packet.u8()?;
+        let mode = packet.varint()?;
+        let click = Click::new(mode, button.into());
+        let player = game.players[self.slot].as_ref()?;
+        let creative = player.mode == Mode::Creative;
+        let window = player.inventory.window;
+        if container != container_number(window) || player.death.is_some() {
+            return Some(());
+        }
+        if let Some(click) = click
+            && (slot >= 0 || slot == BESIDE)
+        {
+            let slot = usize::try_from(slot).ok();
+            game.with_inventory(self.slot, |inventory, thrown| {
+                inventory.click(slot, click, creative, thrown);
+            });
+        }
+        // The client has guessed what changed. Only what it got wrong has to be sent.
+        let inventory = &mut game.players[self.slot].as_mut()?.inventory;
+        let is_current = update == self.updates[window as usize];
+        for _ in 0..packet.varint()? {
+            let slot = packet.i16()?;
+            let guess = Guess::read(&mut packet)?;
+            let place = usize::try_from(slot)
+                .ok()
+                .and_then(|slot| window.place(slot));
+            if let Some(place) = place {
+                guess.compare(inventory, place);
+            }
+        }
+        Guess::read(&mut packet)?.compare(inventory, CURSOR);
+        if !is_current {
+            // It didn't know the latest changes, so nobody knows what it shows now.
+            inventory.tell_all();
+        }
+        Some(())
+    }
+
     /// Remembers to confirm an action, once everything it changed has been sent.
     fn finish(&mut self, result: Result<(), Failed>, action: i32) {
         self.done = self.done.max(Some(action));
@@ -683,6 +875,9 @@ impl Play {
         // The first one waits a full interval too. The client answers these right away, even in the
         // moment after joining when it can't send yet, and then it gives up the connection.
         let last = *self.last_keep_alive.get_or_insert(now);
+        if let Err(failed) = game.advance(now) {
+            self.failed = Some(failed);
+        }
         if now >= last + KEEP_ALIVE_MS {
             self.last_keep_alive = Some(now);
             out.packet(true, |p| {
@@ -711,23 +906,16 @@ impl Play {
             };
             out.packet(true, |p| chat_message(p, &[reason]));
         }
-        if let Some(player) = &game.players[self.slot] {
-            let new = core::mem::take(&mut self.new_items);
-            for (slot, stack) in player.inventory.stacks().iter().enumerate() {
-                if new >> slot & 1 != 0 {
-                    out.packet(true, |p| {
-                        p.varint(SET_PLAYER_INVENTORY);
-                        p.varint(own_number(slot));
-                        stack.write(p);
-                    });
-                }
+        if let Some(hint) = self.hint.take() {
+            out.packet(true, |p| chat_message(p, &[hint]));
+        }
+        if let Some(player) = &mut game.players[self.slot] {
+            if core::mem::take(&mut self.respawned) {
+                self.respawn(player, out);
             }
-            if core::mem::take(&mut self.new_selection) {
-                out.packet(true, |p| {
-                    p.varint(SET_HELD_SLOT);
-                    p.varint(player.inventory.selected().into());
-                });
-            }
+            self.show_body(player, out);
+            self.show_inventory(&mut player.inventory, out);
+            self.falling.send(&player.at, &game.falling, out);
         }
         if now >= self.next_look && out.space() >= 1024 {
             self.next_look = now + LOOK_MS;
@@ -737,6 +925,195 @@ impl Play {
                 dx.abs().max(dz.abs()) <= VIEW_DISTANCE
             };
             self.others.send(self.slot, &game.players, is_visible, out);
+            if let Some(player) = &game.players[self.slot] {
+                self.items.send(&player.at, game.pile, out);
+            }
+        }
+    }
+
+    /// Lets the client's player come back to life.
+    fn respawn(&mut self, player: &mut Player, out: &mut Writer) {
+        out.packet(true, |p| {
+            p.varint(packet::play::clientbound::RESPAWN);
+            write_spawn(p, player.mode);
+            p.u8(0); // keeps nothing of the old player
+        });
+        self.teleports += 1;
+        write_position(player, self.teleports, out);
+        self.shown = Shown::new(player.mode);
+        player.inventory.tell_new();
+        self.new_selection = player.inventory.selected() != 0;
+        self.updates = [0; 2];
+        self.opened = false;
+    }
+
+    /// Tells the client what changed about its player.
+    fn show_body(&mut self, player: &mut Player, out: &mut Writer) {
+        use packet::play::clientbound::*;
+        let shown = &mut self.shown;
+        if shown.mode != player.mode {
+            shown.mode = player.mode;
+            out.packet(true, |p| {
+                const CHANGE_MODE: u8 = 3;
+                p.varint(GAME_EVENT);
+                p.u8(CHANGE_MODE);
+                p.f32(player.mode.number() as f32);
+            });
+        }
+        if let (Some((cause, _)), false) = (player.death, shown.dead) {
+            shown.dead = true;
+            out.packet(true, |p| {
+                p.varint(PLAYER_COMBAT_KILL);
+                p.varint(player.id);
+                p.text(&[player.name.as_str(), cause.story()]);
+            });
+        }
+        let body = &player.body;
+        let health = Some((body.health, body.food, body.saturation > 0.0));
+        if shown.health != health {
+            shown.health = health;
+            out.packet(true, |p| {
+                p.varint(SET_HEALTH);
+                p.f32(body.health);
+                p.varint(body.food.into());
+                p.f32(body.saturation);
+            });
+        }
+        let burning = body.fire > 0;
+        if (shown.air, shown.burning) != (body.air, burning) {
+            (shown.air, shown.burning) = (body.air, burning);
+            out.packet(true, |p| {
+                p.varint(SET_ENTITY_DATA);
+                p.varint(player.id);
+                p.put(&[0, 0, player.flags()]);
+                p.put(&[1, 1]);
+                p.varint(body.air.into());
+                p.u8(0xFF); // the end
+            });
+        }
+        if core::mem::take(&mut player.has_eaten) {
+            out.packet(true, |p| {
+                const HAS_EATEN: u8 = 9;
+                p.varint(ENTITY_EVENT);
+                p.i32(player.id);
+                p.u8(HAS_EATEN);
+            });
+        }
+    }
+
+    /// Tells the client what changed in its inventory.
+    fn show_inventory(&mut self, inventory: &mut Inventory, out: &mut Writer) {
+        use packet::play::clientbound::*;
+        let window = inventory.window;
+        if core::mem::take(&mut self.opened) && window != Window::Own {
+            out.packet(true, |p| {
+                p.varint(OPEN_SCREEN);
+                p.varint(container_number(window));
+                p.varint(registry::MENU_CRAFTING);
+                p.text(&["Crafting"]);
+            });
+        }
+        if core::mem::take(&mut self.new_selection) {
+            out.packet(true, |p| {
+                p.varint(SET_HELD_SLOT);
+                p.varint(inventory.selected().into());
+            });
+        }
+        let new = core::mem::take(&mut inventory.news);
+        for place in (0..Places::BITS as usize).filter(|place| new >> place & 1 != 0) {
+            // What the open window doesn't show is still in the inventory.
+            let (window, slot) = match window.slot(place) {
+                Some(slot) => (window, slot),
+                None if place < SLOTS => (Window::Own, place),
+                None if place == CURSOR => {
+                    out.packet(true, |p| {
+                        p.varint(SET_CURSOR_ITEM);
+                        inventory.get(CURSOR).write(p);
+                    });
+                    continue;
+                }
+                None => continue,
+            };
+            let update = &mut self.updates[window as usize];
+            *update = (*update + 1) & 0x7FFF;
+            out.packet(true, |p| {
+                p.varint(CONTAINER_SET_SLOT);
+                p.varint(container_number(window));
+                p.varint(*update);
+                p.i16(slot as i16);
+                inventory.get(place).write(p);
+            });
+        }
+    }
+}
+
+/// The number of a window in the protocol. The inventory always has 0.
+fn container_number(window: Window) -> i32 {
+    window as i32
+}
+
+/// Reads a stack that a player in creative mode has made up. Of all that can be special about it,
+/// only the damage matters.
+fn read_stack(packet: &mut Reader) -> Option<Stack> {
+    let count = packet.varint()?;
+    if count <= 0 {
+        return Some(Stack::default());
+    }
+    let mut stack = Stack::new(packet.varint()?, count);
+    let added = packet.varint()?;
+    packet.varint()?; // how many are removed
+    for _ in 0..added {
+        let kind = packet.varint()?;
+        let size = usize::try_from(packet.varint()?).ok()?;
+        let mut value = Reader(packet.take(size)?);
+        if kind == registry::COMPONENT_DAMAGE {
+            let most = Item::of(stack.item).durability.saturating_sub(1);
+            stack.damage = value.varint()?.clamp(0, most.into()) as u16;
+        }
+    }
+    Some(stack)
+}
+
+/// What the client expects to be in a slot after a click.
+struct Guess {
+    item: i32,
+    count: i32,
+    is_damaged: bool,
+}
+
+impl Guess {
+    fn read(packet: &mut Reader) -> Option<Self> {
+        let mut guess = Self {
+            item: 0,
+            count: 0,
+            is_damaged: false,
+        };
+        if packet.u8()? == 0 {
+            return Some(guess);
+        }
+        guess.item = packet.varint()?;
+        guess.count = packet.varint()?;
+        for _ in 0..packet.varint()? {
+            // The value is only there as a checksum. The kind is enough, because clicks don't change
+            // the damage of anything.
+            guess.is_damaged |= packet.varint()? == registry::COMPONENT_DAMAGE;
+            packet.i32()?;
+        }
+        for _ in 0..packet.varint()? {
+            packet.varint()?;
+        }
+        Some(guess)
+    }
+
+    /// Notes whether the client has to be told what is really there.
+    fn compare(&self, inventory: &mut Inventory, place: usize) {
+        let stack = inventory.get(place);
+        let is_right = (self.item, self.count) == (stack.item.into(), stack.count.into())
+            && self.is_damaged == (stack.damage > 0);
+        if is_right {
+            inventory.news &= !(1 << place);
+        } else {
+            inventory.news |= 1 << place;
         }
     }
 }

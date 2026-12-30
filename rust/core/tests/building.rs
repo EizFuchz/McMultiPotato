@@ -48,8 +48,7 @@ impl Site {
         let stone = (x, 200, z);
         game.borrow_mut()
             .world
-            .edits
-            .set(x, 200, z, block::STONE)
+            .set(Pos { x, y: 200, z }, block::STONE)
             .unwrap();
         client.stand([f64::from(x) + 0.5, 202.0, f64::from(z) + 3.5], 180.0, 0.0);
         client.read();
@@ -121,8 +120,14 @@ fn blocks_face_the_right_way() {
         site.game
             .borrow_mut()
             .world
-            .edits
-            .set(at.0, at.1, at.2, block::AIR)
+            .set(
+                Pos {
+                    x: at.0,
+                    y: at.1,
+                    z: at.2,
+                },
+                block::AIR,
+            )
             .unwrap();
         state.unwrap_or_else(|| panic!("block {block} was not placed"))
     };
@@ -165,8 +170,14 @@ fn slabs_and_candles_add_up() {
     site.game
         .borrow_mut()
         .world
-        .edits
-        .set(beside.0, beside.1, beside.2, block::STONE)
+        .set(
+            Pos {
+                x: beside.0,
+                y: beside.1,
+                z: beside.2,
+            },
+            block::STONE,
+        )
         .unwrap();
     let candles = step(beside, UP);
     site.place(block::CANDLE, beside, UP, 1.0).unwrap();
@@ -202,8 +213,14 @@ fn doors_and_beds_have_two_parts() {
     site.game
         .borrow_mut()
         .world
-        .edits
-        .set(floor.0, floor.1, floor.2, block::STONE)
+        .set(
+            Pos {
+                x: floor.0,
+                y: floor.1,
+                z: floor.2,
+            },
+            block::STONE,
+        )
         .unwrap();
     site.turn(180.0);
     site.place(block::WHITE_BED, floor, UP, 1.0).unwrap();
@@ -237,8 +254,14 @@ fn neighbours_connect() {
     site.game
         .borrow_mut()
         .world
-        .edits
-        .set(stone.0, stone.1, stone.2, block::STONE)
+        .set(
+            Pos {
+                x: stone.0,
+                y: stone.1,
+                z: stone.2,
+            },
+            block::STONE,
+        )
         .unwrap();
     site.place(block::OAK_STAIRS, stone, UP, 1.0).unwrap();
     let outer_right = 4;
@@ -273,8 +296,14 @@ fn refuses_what_is_not_possible() {
     site.game
         .borrow_mut()
         .world
-        .edits
-        .set(top.0, 319, top.2, block::STONE)
+        .set(
+            Pos {
+                x: top.0,
+                y: 319,
+                z: top.2,
+            },
+            block::STONE,
+        )
         .unwrap();
     assert_eq!(site.place(block::STONE, top, UP, 1.0), None);
 }
@@ -433,10 +462,9 @@ fn middle_click_picks_the_block() {
             p.u8(0);
         });
     let packets = site.client.read();
-    assert_eq!(ids(&packets), [SET_PLAYER_INVENTORY, SET_HELD_SLOT]);
-    let mut slot = Reader(&packets[0].1);
-    assert_eq!((slot.varint(), slot.varint()), (Some(0), Some(1)));
-    assert_eq!(slot.varint(), item_for(block::STONE));
+    assert_eq!(ids(&packets), [SET_HELD_SLOT, CONTAINER_SET_SLOT]);
+    let stone = item_for(block::STONE).unwrap();
+    assert_eq!(items_in(&packets), (vec![(36, stone, 1)], Some(0)));
 }
 
 /// Many random clicks by two players must look the same to everyone, also after a restart.
@@ -525,10 +553,9 @@ fn large_buildings_arrive_completely() {
         let mut game = game.borrow_mut();
         for i in 0..9000 {
             let (x, y, z) = (i % 16, 100 + i / 256, i / 16 % 16);
-            game.world.edits.set(x, y, z, block::OAK_PLANKS).unwrap();
+            game.world.set(Pos { x, y, z }, block::OAK_PLANKS).unwrap();
             game.world
-                .edits
-                .set(x, y, z, block::STONE + (i % 7) as u16)
+                .set(Pos { x, y, z }, block::STONE + (i % 7) as u16)
                 .unwrap();
         }
     }
@@ -553,8 +580,14 @@ fn ores_appear_next_to_dug_blocks() {
     let own = near.next().unwrap();
     game.borrow_mut()
         .world
-        .edits
-        .set(own.0, own.1, own.2, block::STONE)
+        .set(
+            Pos {
+                x: own.0,
+                y: own.1,
+                z: own.2,
+            },
+            block::STONE,
+        )
         .unwrap();
 
     for depth in 1..=(y - 1 + 64) {
@@ -630,8 +663,14 @@ fn players_appear_on_top_of_a_built_over_spawn_point() {
     for height in [0, 1, 3, 4, 5] {
         let mut game = game.borrow_mut();
         game.world
-            .edits
-            .set(x, y + height, z, block::STONE)
+            .set(
+                Pos {
+                    x,
+                    y: y + height,
+                    z,
+                },
+                block::STONE,
+            )
             .unwrap();
     }
     let _client = TestClient::enter(&game, "Tester_1");
@@ -665,7 +704,7 @@ fn changes_in(packets: &[Packet]) -> Vec<(At, u16)> {
 fn changes_come_again_for_the_light() {
     const PLENTY: u64 = 4_000;
     let game = start(&Ram::new());
-    let set = |(x, y, z), state| game.borrow_mut().world.edits.set(x, y, z, state).unwrap();
+    let set = |(x, y, z), state| game.borrow_mut().world.set(Pos { x, y, z }, state).unwrap();
     set((3, 100, 3), block::GLOWSTONE);
     set((4, 100, 3), block::STONE);
     let far = (-9 * 16, 100, 3);
@@ -777,11 +816,13 @@ fn players_continue_where_they_were() {
 
 /// What a client has in its slots and hand after these packets, as far as they say.
 fn items_in(packets: &[Packet]) -> (Vec<(i32, i32, i32)>, Option<i32>) {
-    use play::clientbound::{SET_HELD_SLOT, SET_PLAYER_INVENTORY};
-    let slots = packets.iter().filter(|p| p.0 == SET_PLAYER_INVENTORY);
+    use play::clientbound::{CONTAINER_SET_SLOT, SET_HELD_SLOT};
+    let slots = packets.iter().filter(|p| p.0 == CONTAINER_SET_SLOT);
     let slots = slots.map(|(_, contents)| {
         let mut p = Reader(contents);
-        let (slot, count) = (p.varint().unwrap(), p.varint().unwrap());
+        assert_eq!(p.varint(), Some(0), "the inventory");
+        p.varint().unwrap(); // the number of the update
+        let (slot, count) = (p.i16().unwrap().into(), p.varint().unwrap());
         let item = if count > 0 { p.varint().unwrap() } else { 0 };
         assert_eq!(p.0, if count > 0 { &[0, 0][..] } else { &[] });
         (slot, item, count)
@@ -828,7 +869,7 @@ fn players_keep_their_items() {
     put(&mut client, 5, 10, 1); // the head
     put(&mut client, 8, 11, 1); // the feet
     // None of these exist.
-    for (slot, item) in [(0, 1), (4, 1), (46, 1), (-1, 1), (i16::MIN, 1)] {
+    for (slot, item) in [(0, 1), (4, 1), (46, 1)] {
         put(&mut client, slot, item, 1);
     }
     for (slot, item) in [(37, 1658), (39, -1), (40, i32::MAX), (41, 65_537)] {
@@ -843,9 +884,9 @@ fn players_keep_their_items() {
     client.session.leave(&mut game.borrow_mut());
 
     let everything = |torches, other| {
-        let mut slots = vec![(39, 10, 1), (36, 11, 1), (9, 8, 99), (35, 9, 2), (0, 1, 64)];
-        slots.push((2, TORCH, torches));
-        slots.extend([(8, 5, 3), other]);
+        let mut slots = vec![(5, 10, 1), (8, 11, 1), (9, 8, 64), (35, 9, 2), (36, 1, 64)];
+        slots.push((38, TORCH, torches));
+        slots.extend([(44, 5, 3), other]);
         (slots, Some(2))
     };
     let rejoin = |game: &SharedGame| {
@@ -857,16 +898,20 @@ fn players_keep_their_items() {
     };
     let game = start(&flash);
     let (mut client, found) = rejoin(&game);
-    assert_eq!(found, everything(64, (40, 7, 1)));
+    assert_eq!(found, everything(64, (45, 7, 1)));
 
     // The server knows what is in the hands, without hearing about it again.
     let (x, y, z) = game.borrow().spawn;
     let floor = (x + 2, y + 5, z);
     let set = |state| {
-        game.borrow_mut()
-            .world
-            .edits
-            .set(floor.0, floor.1, floor.2, state)
+        game.borrow_mut().world.set(
+            Pos {
+                x: floor.0,
+                y: floor.1,
+                z: floor.2,
+            },
+            state,
+        )
     };
     set(block::STONE).unwrap();
     client.click(floor, UP, [0.5, 1.0, 0.5]);
@@ -876,7 +921,7 @@ fn players_keep_their_items() {
     // Swapping hands is up to the server, and dropping something to the client.
     act(&mut client, SWAP_HANDS);
     let (slots, _) = items_in(&client.read());
-    assert_eq!(slots, [(2, 7, 1), (40, TORCH, 64)]);
+    assert_eq!(slots, [(38, 7, 1), (45, TORCH, 64)]);
     act(&mut client, SWAP_HANDS);
     client.read();
     act(&mut client, DROP_ONE);
@@ -885,7 +930,7 @@ fn players_keep_their_items() {
     (0..64).for_each(|_| game.borrow_mut().tidy_up().unwrap());
     let game = start(&flash);
     let (mut client, found) = rejoin(&game);
-    assert_eq!(found, everything(63, (40, 7, 1)));
+    assert_eq!(found, everything(63, (45, 7, 1)));
 
     act(&mut client, DROP_ALL);
     act(&mut client, DROP_ONE); // nothing left
@@ -894,6 +939,6 @@ fn players_keep_their_items() {
     client.session.leave(&mut game.borrow_mut());
     let (slots, selected) = rejoin(&game).1;
     assert_eq!(slots.len(), 6);
-    assert!(!slots.iter().any(|s| s.0 == 2 || s.0 == 40));
+    assert!(!slots.iter().any(|s| s.0 == 38 || s.0 == 45));
     assert_eq!(selected, None, "the first place is the usual one");
 }

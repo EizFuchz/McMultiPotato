@@ -5,9 +5,12 @@
 //!
 //! `java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --server --output generated`
 //!
+//! `java -cp "versions/<version>/*;libraries/<all of them>" ../codegen/Facts.java generated/facts.json`
+//!
 //! Then run `cargo run -p codegen` in `rust/`.
 
 mod blocks;
+mod survival;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,6 +21,7 @@ use std::{
 };
 
 use serde_json::Value;
+use survival::Survival;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -98,7 +102,9 @@ fn main() -> Result<()> {
         out.join("ids.rs"),
         ids(&packets, &blocks, &synchronized, &built_in)?,
     )?;
-    let table = blocks::blocks(&blocks, &data.join("tags"), &built_in)?;
+    let survival = Survival::read(&reports, &data, &built_in, &blocks)?;
+    survival.write(&out)?;
+    let table = blocks::blocks(&blocks, &data.join("tags"), &built_in, &survival)?;
     fs::write(out.join("blocks.rs"), table)?;
     let configuration = configuration(&packets, &data, &synchronized, &built_in)?;
     fs::write(out.join("configuration.bin"), &configuration)?;
@@ -217,17 +223,41 @@ fn ids(
         "}}\n\n/// Number of block states.\npub const BLOCK_STATES: u32 = {states};\n"
     )?;
 
-    code += "/// Numbers of entries in registries.\n";
+    code += "/// The number of each item.\npub mod item {\n";
+    for (id, name) in built_in["item"].iter().enumerate() {
+        writeln!(code, "    pub const {}: u16 = {id};", constant(name))?;
+    }
+    code += "}\n\n/// Numbers of entries in registries.\n";
     code += "pub mod registry {\n";
     for (name, registry, entry) in [
         ("DIMENSION_OVERWORLD", "dimension_type", "overworld"),
         ("CLOCK_OVERWORLD", "world_clock", "overworld"),
+        ("DAMAGE_CACTUS", "damage_type", "cactus"),
+        ("DAMAGE_CAMPFIRE", "damage_type", "campfire"),
+        ("DAMAGE_DROWN", "damage_type", "drown"),
+        ("DAMAGE_FALL", "damage_type", "fall"),
+        ("DAMAGE_FALLING_ANVIL", "damage_type", "falling_anvil"),
+        ("DAMAGE_HOT_FLOOR", "damage_type", "hot_floor"),
+        ("DAMAGE_IN_FIRE", "damage_type", "in_fire"),
+        ("DAMAGE_IN_WALL", "damage_type", "in_wall"),
+        ("DAMAGE_LAVA", "damage_type", "lava"),
+        ("DAMAGE_ON_FIRE", "damage_type", "on_fire"),
+        ("DAMAGE_OUT_OF_WORLD", "damage_type", "out_of_world"),
+        ("DAMAGE_STARVE", "damage_type", "starve"),
     ] {
         let id = index(synchronized, registry, entry)?;
         writeln!(code, "    pub const {name}: i32 = {id};")?;
     }
-    let player = index(built_in, "entity_type", "player")?;
-    writeln!(code, "    pub const ENTITY_PLAYER: i32 = {player};")?;
+    for (name, registry, entry) in [
+        ("COMPONENT_DAMAGE", "data_component_type", "damage"),
+        ("ENTITY_FALLING_BLOCK", "entity_type", "falling_block"),
+        ("ENTITY_ITEM", "entity_type", "item"),
+        ("ENTITY_PLAYER", "entity_type", "player"),
+        ("MENU_CRAFTING", "menu", "crafting"),
+    ] {
+        let id = index(built_in, registry, entry)?;
+        writeln!(code, "    pub const {name}: i32 = {id};")?;
+    }
     code += "}\n\n/// Numbers of the biomes.\npub mod biome {\n";
     for (id, name) in synchronized["worldgen/biome"].iter().enumerate() {
         writeln!(code, "    pub const {}: u8 = {id};", constant(name))?;

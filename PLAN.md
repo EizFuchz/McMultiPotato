@@ -12,7 +12,40 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 5: released as v0.4.0** (2026-12-30). All speed targets are met. The 24-hour test with four simulated players started on the same day and was still running at the release.
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
-- **Next:** something from milestone 6. Milestone 7 is deferred and may never be built.
+- **Milestone 6: survival mode has started** (2026-12-30). The first part works with a real 26.3 client and with simulated players on the board, see below.
+- **Next:** furnaces and chests, then farming. Milestone 7 is deferred and may never be built.
+
+### Milestone 6: survival mode, first part
+
+Every player has a game mode of their own. New players and existing worlds start in creative mode as before, and `/gamemode survival` and `/gamemode creative` switch.
+
+- **Mining** takes the original times, for all blocks and tools, also under water and in the air. Tools wear out and break. Blocks drop what they should, and only for the right tool where that matters.
+- **Items lie on the ground**, fall, float, join up and get picked up. There can be 64 at once, then the oldest disappear. They last 5 minutes, and are gone after a restart.
+- **All clicks in the inventory work**, and crafting with 1,218 recipes, in the inventory and at a crafting table.
+- **Health and hunger**: falling, drowning, lava, fire, cactuses, magma and suffocating hurt. Food fills up, and with enough of it players heal. Whoever dies loses everything there and starts again at the spawn point. Hunger does not kill yet, because there is little to eat: apples from oak leaves.
+- **Sand, gravel, concrete powder and anvils fall** when nothing is below them. Whoever gets buried suffocates. Anvils hurt, and get damaged themselves the further they fall. What lands on a slab or torch becomes an item, and concrete powder gets hard in water.
+- **Hoes, shovels and axes change blocks**: they make farmland and paths, strip logs and scrape copper. Nothing grows on farmland yet.
+- **Placing uses things up.** Buckets can be filled and emptied, and right-clicking puts armour on. Armour does not protect from anything yet.
+- **`/kill`** helps whoever is stuck.
+
+What is missing: containers other than the crafting table, farming, mobs, fighting, experience, enchantments, and water and lava that flow. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
+
+| Check | Result |
+|---|---|
+| Random clicks, compared with the original game's own inventory code | 457,237, one different: copying a map, which this server doesn't know |
+| Filled crafting grids, compared in the same way | 34,904; the ones that differ are only recipes that are left out on purpose |
+| Packets of a session in survival mode, read by the original game's code | all of them, also with falling blocks |
+| Four players who mine, build, craft, fall, die and come back, on the board | no mistakes, 99% of ticks at most 5 to 9 ms late in three runs, the latest 21 ms |
+| One step of the game (every 50 ms) with these four players | 1.3 ms on average, 6 ms at most |
+| Four players who build towers of 14 blocks of sand and dig away the block below | all come down completely, after 1.2 to 1.8 seconds; 99% of ticks at most 43 ms late, the latest 96 ms, because all four build as fast as they can |
+| Stack of the first core, and heap | 5 of 15 KB and 36 of 108 KB never used |
+
+- **Mining, drops and recipes come from the original data** (`rust/codegen/src/survival.rs`), as tables of numbers in flash: 66 KB more. The code grew by 90 KB, so the firmware takes 955 of the 1,280 KB it can have. Hardness, crafting leftovers and heights are in none of the reports, so a small Java program asks the server's classes for them (`rust/codegen/Facts.java`).
+- **The client guesses the result of every click**, and the server only sends what the client got wrong (`rust/core/src/inventory.rs`).
+- **Falling blocks need two messages.** The client gets one when a block starts to fall and one when it lands, and moves it in the same steps as the server in between (`rust/core/src/falling.rs`).
+- **The last 64 blocks that were looked at stay in RAM** (`Recent` in `rust/core/src/game.rs`). One action looks at the same few blocks again and again, and each time searched everything that was ever changed in the chunk. Checking for loose blocks after each change made that worse: a change took 2.0 ms, and now takes 1.3.
+- **What touches a player counts, not only what is at the feet.** The first version missed cactuses at a corner or at the height of the head.
+- **What players do no longer waits for chunks.** The board only read from a connection when it had nothing left to send, so an action right after joining or coming back to life could take 1.4 seconds. Now it is at most 0.4.
 
 ### Fixes in v0.4.2
 
@@ -227,7 +260,7 @@ Packet IDs, block IDs and tags will be generated at build time from the official
 
 ### 3. Creative building first, survival later
 
-Creative mode tests the hard parts (chunks, networking, storage) without inventories, health or mobs.
+Creative mode tests the hard parts (chunks, networking, storage) without inventories, health or mobs. It is still what new players start with.
 
 ## Architecture
 
@@ -236,7 +269,7 @@ rust/
   core/      no_std: protocol, terrain, chunk encoder, world edits, game tick
   firmware/  ESP32: Wi-Fi, TCP, flash storage, tasks
   desktop/   the same core on Windows, for fast testing with a real client
-  codegen/   makes the ID lists and login data in core from the official server's reports
+  codegen/   makes the ID lists, recipes and login data in core from the official server's reports
   mc-data/   the official server and its reports, ignored by Git
   bench/     measurements, with an ESP-IDF version of the test firmware; bot clients later
 ```
@@ -254,8 +287,8 @@ rust/
 | World edits, with the last pages read | 25 |
 | Task stacks | 32 |
 | Chunk encoder and output buffer | 12 |
-| Players and entities | 4 |
-| **Total** | **213** |
+| Players and entities | 9 |
+| **Total** | **218** |
 
 A minimal Rust build with the Wi-Fi library leaves about 261 KB for all of this (165 KB main RAM plus 96 KB reclaimed from the bootloader), read from the compiled program. Milestone 1 confirmed it on the board: Wi-Fi ran at full speed with 4 players' TCP buffers and 84 KB reserved for the rest, including 20 KB spare.
 

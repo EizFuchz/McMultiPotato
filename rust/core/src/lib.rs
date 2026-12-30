@@ -12,13 +12,19 @@
 extern crate std;
 
 pub mod blocks;
+pub mod body;
 pub mod bytes;
 pub mod cache;
 pub mod chunk;
+pub mod crafting;
 pub mod deflate;
 pub mod edits;
+pub mod falling;
 pub mod game;
 pub mod inventory;
+pub mod items;
+pub mod loose;
+pub mod mining;
 pub mod names;
 mod noise;
 mod ores;
@@ -27,11 +33,14 @@ pub mod places;
 pub mod session;
 pub mod terrain;
 pub mod varint;
+mod view;
 
 /// Numbers from the official server's data reports. See the `codegen` crate.
 pub mod generated {
     pub mod blocks;
     pub mod ids;
+    pub mod items;
+    pub mod recipes;
 
     /// Every packet of the configuration phase, ready to send.
     pub static CONFIGURATION: &[u8] = include_bytes!("generated/configuration.bin");

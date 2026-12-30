@@ -5,10 +5,13 @@
 //! flowing water.
 
 use crate::{
+    falling::hardened,
     generated::{
         blocks::{BLOCKS, ITEMS},
-        ids::block::{AIR, WATER},
+        ids::block::{AIR, DIRT, DIRT_PATH, FARMLAND, WATER},
     },
+    items::{Change, Way},
+    mining::Drops,
     terrain::MIN_Y,
 };
 
@@ -28,6 +31,10 @@ pub mod flags {
     pub const SWITCH: u8 = 16;
     /// A click opens a window in the original game.
     pub const MENU: u8 = 32;
+    /// It only drops something for the right tool.
+    pub const NEEDS_TOOL: u8 = 64;
+    /// It is lower than a whole block. Nothing that falls on it can stay there.
+    pub const LOW: u8 = 128;
 }
 
 /// How the direction of a new block is found.
@@ -98,6 +105,11 @@ pub struct Block {
     pub rule: Rule,
     pub flags: u8,
     pub properties: &'static [PropertyInfo],
+    /// In hundredths. [`NONE`] means that players can't break it.
+    pub hardness: u16,
+    /// The groups it is in that tools differ on, one bit each.
+    pub groups: u32,
+    pub drops: Drops,
 }
 
 impl Block {
@@ -322,6 +334,9 @@ impl Click {
     }
 }
 
+/// The last of its states.
+const WET_FARMLAND: u16 = FARMLAND + 7;
+
 /// Most blocks that change at once. Taller stacks of plants stay in the air.
 const MAX_CHANGES: usize = 32;
 
@@ -332,6 +347,10 @@ pub struct Changes {
 }
 
 impl Changes {
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (Pos, u16)> {
         self.changes[..self.len].iter().copied()
     }
@@ -387,22 +406,8 @@ impl<'a, W: Blocks> Draft<'a, W> {
     /// Breaks a block, and everything that can't stay without it.
     pub fn remove(&mut self, at: Pos) {
         let state = self.block(at);
-        let block = Block::of(state);
         self.clear(at);
-        let partner = match (
-            block.get(state, Property::Tall),
-            block.get(state, Property::Part),
-            block.facing(state),
-        ) {
-            (Some(0), ..) => Some(at.next(Down)),
-            (Some(_), ..) => Some(at.next(Up)),
-            (_, Some(0), Some(facing)) => Some(at.next(facing.opposite())),
-            (_, Some(_), Some(facing)) => Some(at.next(facing)),
-            _ => None,
-        };
-        if let Some(partner) = partner
-            && Block::of(self.block(partner)).is(block)
-        {
+        if let Some(partner) = self.partner(at, state) {
             self.clear(partner);
         }
         if let Some((other, single)) = self.other_half_of_chest(at, state) {
@@ -412,6 +417,49 @@ impl<'a, W: Blocks> Draft<'a, W> {
         while self.len < MAX_CHANGES && Block::of(self.block(above)).has(flags::STANDING) {
             self.clear(above);
             above = above.next(Up);
+        }
+        self.settle();
+    }
+
+    /// The other half of a door, bed or tall plant.
+    fn partner(&mut self, at: Pos, state: u16) -> Option<Pos> {
+        let block = Block::of(state);
+        let partner = match (
+            block.get(state, Property::Tall),
+            block.get(state, Property::Part),
+            block.facing(state),
+        ) {
+            (Some(0), ..) => at.next(Down),
+            (Some(_), ..) => at.next(Up),
+            (_, Some(0), Some(facing)) => at.next(facing.opposite()),
+            (_, Some(_), Some(facing)) => at.next(facing),
+            _ => return None,
+        };
+        Block::of(self.block(partner)).is(block).then_some(partner)
+    }
+
+    /// Lets a block that has fallen take its place.
+    pub fn land(&mut self, at: Pos, state: u16) {
+        let is_wet = is_wet(self.block(at));
+        self.set(at, hardened(state).filter(|_| is_wet).unwrap_or(state));
+        self.settle();
+    }
+
+    /// Lets a tool turn a block into another one, if that works from this side.
+    pub fn change(&mut self, click: &Click, &Change(from, to, way): &Change) {
+        let at = click.at;
+        let state = self.block(at);
+        match way {
+            Way::Alike => {
+                let chest = self.other_half_of_chest(at, state).map(|half| half.0);
+                let other = self.partner(at, state).or(chest);
+                for at in [Some(at), other].into_iter().flatten() {
+                    let state = self.block(at);
+                    self.set(at, state - from + to);
+                }
+            }
+            Way::Open if click.face == Down || self.block(at.next(Up)) != AIR => return,
+            Way::Open | Way::Roots => self.set(at, to),
         }
         self.settle();
     }
@@ -506,6 +554,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
         let block = Block::of(state); // a sign or torch at a wall is a different block
         let water = if old == WATER { TRUE } else { FALSE };
         let state = block.with(state, Property::Waterlogged, water);
+        let state = hardened(state).filter(|_| old == WATER).unwrap_or(state);
 
         let below = self.block(at.next(Down));
         let stands = |below: u16| Block::of(below).has(flags::SOLID) || Block::of(below).is(block);
@@ -669,7 +718,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
         state
     }
 
-    /// Adapts fences, walls, panes and stairs in and around the changed places.
+    /// Adapts blocks to their neighbours, in and around the changed places.
     fn settle(&mut self) {
         for i in 0..self.len {
             let (at, _) = self.changes[i];
@@ -686,6 +735,16 @@ impl<'a, W: Blocks> Draft<'a, W> {
 
     /// The state of a block after looking at its neighbours.
     fn connected(&mut self, at: Pos, mut state: u16) -> u16 {
+        if let Some(concrete) = hardened(state) {
+            let around = [Up, North, South, West, East];
+            let is_wet = around.iter().any(|&side| is_wet(self.block(at.next(side))));
+            return if is_wet { concrete } else { state };
+        }
+        if matches!(state, FARMLAND..=WET_FARMLAND | DIRT_PATH) {
+            let above = Block::of(self.block(at.next(Up)));
+            let is_covered = above.has(flags::SOLID) && above.rule != Rule::Gate;
+            return if is_covered { DIRT } else { state };
+        }
         let block = Block::of(state);
         match block.rule {
             Rule::Stairs => {
@@ -801,6 +860,36 @@ fn add_to(block: &Block, state: u16, click: Option<&Click>) -> Option<u16> {
     let &PropertyInfo(_, count, _) = block.info(Property::Amount)?;
     let amount = block.get(state, Property::Amount)?;
     (amount + 1 < count).then(|| block.with(state, Property::Amount, amount + 1))
+}
+
+/// Whether a block is water, or stands in water.
+pub fn is_wet(state: u16) -> bool {
+    use crate::generated::ids::block::*;
+    let block = Block::of(state);
+    let plants = [KELP, KELP_PLANT, SEAGRASS, TALL_SEAGRASS, BUBBLE_COLUMN];
+    block.is(Block::of(WATER))
+        || block.get(state, Property::Waterlogged) == Some(TRUE)
+        || plants.iter().any(|&plant| block.is(Block::of(plant)))
+}
+
+/// Whether players can hold on to a block and don't fall.
+pub fn is_climbable(state: u16) -> bool {
+    use crate::generated::ids::block::*;
+    let kinds = [
+        LADDER,
+        VINE,
+        SCAFFOLDING,
+        COBWEB,
+        POWDER_SNOW,
+        CAVE_VINES,
+        CAVE_VINES_PLANT,
+        TWISTING_VINES,
+        TWISTING_VINES_PLANT,
+        WEEPING_VINES,
+        WEEPING_VINES_PLANT,
+    ];
+    let block = Block::of(state);
+    kinds.iter().any(|&kind| block.is(Block::of(kind)))
 }
 
 /// The item that places a block, for picking it with the middle mouse button.

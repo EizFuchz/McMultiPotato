@@ -1,16 +1,28 @@
 //! What all players share: the world, who is there, and the news everyone gets.
 
 use crate::{
-    blocks::{Block, Blocks, Changes, Click, Direction, Draft, Pos, flags},
+    blocks::{
+        self, Block, Blocks, Changes, Click, Direction, Draft, Pos, flags, is_climbable,
+        is_replaceable, is_wet,
+    },
+    body::{Body, Cause, MAX_AIR, Posture, pos},
     bytes::{Put, Writer},
     edits::{Edits, Failed, Flash},
+    falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
     generated::ids::{
-        block::{AIR, DEEPSLATE, STONE},
+        block::{
+            AIR, CRAFTING_TABLE, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, LAVA, SLIME_BLOCK, STONE, WATER,
+        },
+        item::{BUCKET, HANGING_ROOTS, LAVA_BUCKET, WATER_BUCKET},
         packet::play::clientbound,
     },
-    inventory::Inventory,
-    places::{self, Place},
+    inventory::{Inventory, OTHER_HAND, Stack, Thrown, Window},
+    items::{Item, Way},
+    loose::{Loose, Pile},
+    mining::{self, Random},
+    places::{self, Condition, Place},
     terrain::Terrain,
+    view,
 };
 
 pub const MAX_PLAYERS: usize = 4;
@@ -18,7 +30,25 @@ pub const MAX_PLAYERS: usize = 4;
 /// The generated world with everything that was built in it.
 pub struct World<'a, F> {
     pub terrain: Terrain,
+    /// Only [`World::set`] may change blocks here.
     pub edits: Edits<'a, F>,
+    recent: Recent,
+}
+
+impl<'a, F: Flash> World<'a, F> {
+    fn new(terrain: Terrain, edits: Edits<'a, F>) -> Self {
+        Self {
+            terrain,
+            edits,
+            recent: Recent::new(),
+        }
+    }
+
+    pub fn set(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
+        self.edits.set(at.x, at.y, at.z, state)?;
+        self.recent.put(at, state);
+        Ok(())
+    }
 }
 
 impl<F: Flash> Blocks for World<'_, F> {
@@ -26,11 +56,108 @@ impl<F: Flash> Blocks for World<'_, F> {
         if !at.is_in_world() {
             return AIR;
         }
-        match self.edits.get(at.x, at.y, at.z) {
+        if let Some(state) = self.recent.get(at) {
+            return state;
+        }
+        let stored = self.edits.get(at.x, at.y, at.z);
+        let state = match stored {
             Ok(Some(state)) => state,
             _ => self.terrain.block(at.x, at.y, at.z),
+        };
+        if stored.is_ok() {
+            self.recent.put(at, state);
+        }
+        state
+    }
+}
+
+/// The blocks that were looked at last.
+///
+/// One action looks at the same few blocks several times, and looking one up means searching
+/// everything that was ever changed in its chunk.
+struct Recent {
+    places: [Pos; RECENT],
+    states: [u16; RECENT],
+}
+
+const RECENT: usize = 64;
+
+impl Recent {
+    const fn new() -> Self {
+        const NOWHERE: Pos = Pos {
+            x: 0,
+            y: i32::MIN,
+            z: 0,
+        };
+        Self {
+            places: [NOWHERE; _],
+            states: [AIR; _],
         }
     }
+
+    /// Where a block belongs. Those within 4 blocks of each other don't get in each other's way.
+    fn index(at: Pos) -> usize {
+        ((at.x & 3) | (at.y & 3) << 2 | (at.z & 3) << 4) as usize
+    }
+
+    fn get(&self, at: Pos) -> Option<u16> {
+        let index = Self::index(at);
+        (self.places[index] == at).then(|| self.states[index])
+    }
+
+    fn put(&mut self, at: Pos, state: u16) {
+        let index = Self::index(at);
+        (self.places[index], self.states[index]) = (at, state);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Survival,
+    Creative,
+}
+
+impl Mode {
+    pub fn number(self) -> i32 {
+        self as i32
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Survival => "survival",
+            Self::Creative => "creative",
+        }
+    }
+}
+
+/// A block that a player is breaking.
+struct Digging {
+    at: Pos,
+    state: u16,
+    /// From 0 to 1.
+    progress: f32,
+    /// How far the others see that it is broken.
+    stage: u8,
+    /// The client is done already, and waits.
+    finished: bool,
+}
+
+/// A player who eats.
+struct Eating {
+    hand: usize,
+    item: u16,
+    /// The tick in which it is done.
+    until: u32,
+}
+
+/// What a click on a block did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clicked {
+    Nothing,
+    /// Something was placed, opened or closed.
+    Changed,
+    /// A window should open.
+    Opened,
 }
 
 pub struct Player {
@@ -44,8 +171,21 @@ pub struct Player {
     pub yaw: f32,
     pub pitch: f32,
     pub sneaking: bool,
+    pub sprinting: bool,
     pub flying: bool,
+    pub mode: Mode,
+    pub body: Body,
     pub inventory: Inventory,
+    /// What a dead player died of, and when.
+    pub death: Option<(Cause, u32)>,
+    /// Whether the client has to be told that it finished eating.
+    pub has_eaten: bool,
+    /// Whether the player died a moment ago, so that others don't see them any more.
+    pub gone: bool,
+    /// Counts up when the player comes back.
+    pub life: u8,
+    digging: Option<Digging>,
+    eating: Option<Eating>,
 }
 
 impl Player {
@@ -57,12 +197,56 @@ impl Player {
             pitch: self.pitch,
             flying: self.flying,
         };
-        places::save(edits, &self.name, &place, &self.inventory)
+        let condition = Condition {
+            mode: self.mode,
+            health: self.body.health,
+            food: self.body.food,
+            saturation: self.body.saturation,
+        };
+        places::save(edits, &self.name, &place, &self.inventory, &condition)
+    }
+
+    pub fn look(&mut self, yaw: f32, pitch: f32) {
+        if yaw.is_finite() && pitch.is_finite() {
+            (self.yaw, self.pitch) = (yaw, pitch);
+        }
+    }
+
+    /// What clients want to know about each entity, one bit each.
+    pub fn flags(&self) -> u8 {
+        let burns = self.body.fire > 0;
+        u8::from(burns) | u8::from(self.sneaking) << 1 | u8::from(self.sprinting) << 3
+    }
+
+    fn posture(&self) -> Posture {
+        Posture {
+            sneaking: self.sneaking,
+            sprinting: self.sprinting,
+        }
+    }
+
+    fn eyes(&self) -> [f64; 3] {
+        [self.at[0], self.at[1] + 1.62, self.at[2]]
+    }
+
+    /// Where items start that the player throws, and how fast they are.
+    fn throw(&self) -> ([f64; 3], [f32; 3]) {
+        const SPEED: f32 = 0.3;
+        let [x, y, z] = view::direction(self.yaw, self.pitch).map(|c| c * SPEED);
+        let [eyes_x, eyes_y, eyes_z] = self.eyes();
+        ([eyes_x, eyes_y - 0.3, eyes_z], [x, y + 0.1, z])
+    }
+
+    /// How much of a block the player breaks in one tick.
+    fn dig(&self, state: u16) -> f32 {
+        let under_water = self.body.under_water;
+        let item = self.inventory.held().item;
+        mining::progress(state, item, under_water, self.body.on_ground)
     }
 
     /// Whether the player is close enough to a block to change it.
     fn reaches(&self, at: Pos) -> bool {
-        let eyes = [self.at[0], self.at[1] + 1.62, self.at[2]];
+        let eyes = self.eyes();
         let middle = [at.x, at.y, at.z].map(|c| f64::from(c) + 0.5);
         let distance = |i: usize| (eyes[i] - middle[i]) * (eyes[i] - middle[i]);
         distance(0) + distance(1) + distance(2) < 8.0 * 8.0
@@ -90,7 +274,14 @@ pub struct Game<'a, F> {
     pub spawn: (i32, i32, i32),
     pub players: [Option<Player>; MAX_PLAYERS],
     pub news: News,
-    next_id: i32,
+    pub pile: &'a mut Pile,
+    pub falling: FallingBlocks,
+    /// Counts steps of 50 ms.
+    pub ticks: u32,
+    /// When the next one is due.
+    next_tick: Option<u64>,
+    random: Random,
+    last_id: i32,
     /// How often [`Game::tidy_up`] was called.
     rounds: usize,
 }
@@ -99,14 +290,19 @@ pub struct Game<'a, F> {
 const ROUNDS: usize = 16;
 
 impl<'a, F: Flash> Game<'a, F> {
-    pub fn new(seed: u32, edits: Edits<'a, F>) -> Self {
+    pub fn new(seed: u32, edits: Edits<'a, F>, pile: &'a mut Pile) -> Self {
         let terrain = Terrain::new(seed);
         Self {
             spawn: terrain.spawn(),
-            world: World { terrain, edits },
+            world: World::new(terrain, edits),
             players: [const { None }; MAX_PLAYERS],
             news: News::new(),
-            next_id: 1,
+            pile,
+            falling: FallingBlocks::new(),
+            ticks: 0,
+            next_tick: None,
+            random: Random::new(seed),
+            last_id: 0,
             rounds: 0,
         }
     }
@@ -128,7 +324,7 @@ impl<'a, F: Flash> Game<'a, F> {
             }
             None => self.players.iter().position(Option::is_none)?,
         };
-        let (place, inventory) = places::load(&mut self.world.edits, name);
+        let (place, inventory, condition) = places::load(&mut self.world.edits, name);
         let place = place.unwrap_or_else(|| {
             let (x, y, z) = self.free_spawn();
             Place {
@@ -138,20 +334,50 @@ impl<'a, F: Flash> Game<'a, F> {
                 flying: false,
             }
         });
+        let mut body = Body::new(place.at[1]);
+        let mut mode = Mode::Creative;
+        if let Some(condition) = condition {
+            mode = condition.mode;
+            body.health = condition.health;
+            body.food = condition.food;
+            body.saturation = condition.saturation;
+        }
         self.players[slot] = Some(Player {
-            id: self.next_id,
+            id: self.new_id(),
             uuid,
             name: *name,
             at: place.at,
             yaw: place.yaw,
             pitch: place.pitch,
             sneaking: false,
-            flying: place.flying,
+            sprinting: false,
+            flying: place.flying && mode == Mode::Creative,
+            mode,
+            body,
             inventory,
+            death: None,
+            has_eaten: false,
+            gone: false,
+            life: 0,
+            digging: None,
+            eating: None,
         });
-        self.next_id = self.next_id.wrapping_add(1).max(1);
         self.say(&[name.as_str(), " joined the game"]);
         Some(slot)
+    }
+
+    /// A number for a new entity that no other one has.
+    fn new_id(&mut self) -> i32 {
+        loop {
+            self.last_id = self.last_id % i32::from(u16::MAX) + 1;
+            let id = self.last_id;
+            let players = self.players.iter().flatten().map(|player| player.id);
+            let items = self.pile.items().iter().flatten().map(|item| item.id);
+            let blocks = self.falling.get().iter().flatten().map(|b| b.id.into());
+            if !players.chain(items).chain(blocks).any(|used| used == id) {
+                return id;
+            }
+        }
     }
 
     /// The spawn point, or the first place above it that has not been built over.
@@ -178,6 +404,9 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     pub fn leave(&mut self, slot: usize) {
+        self.respawn(slot); // only if the player is dead
+        self.stop_digging(slot);
+        self.with_inventory(slot, |inventory, thrown| inventory.close(thrown));
         if let Some(player) = self.players[slot].take() {
             // If that fails, the player starts at the spawn point again.
             let _ = player.save(&mut self.world.edits);
@@ -190,30 +419,568 @@ impl<'a, F: Flash> Game<'a, F> {
         self.news.publish(None, |p| chat_message(p, parts));
     }
 
-    /// Breaks a block if the player reaches it.
+    /// Does something with a player's inventory that may throw items on the ground.
+    pub fn with_inventory(&mut self, slot: usize, act: impl FnOnce(&mut Inventory, Thrown)) {
+        const DELAY: u8 = 40;
+        let id = self.new_id();
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let (at, speed) = player.throw();
+        let mut stacks = [Stack::default(); 8];
+        let mut count = 0;
+        act(&mut player.inventory, &mut |stack| {
+            if count < stacks.len() {
+                stacks[count] = stack;
+                count += 1;
+            }
+        });
+        let mut id = Some(id);
+        for &stack in &stacks[..count] {
+            let id = id.take().unwrap_or_else(|| self.new_id());
+            self.pile.add(Loose::new(id, stack, at, speed, DELAY));
+        }
+    }
+
+    /// Lets time pass. All connections call this, and it does each step of 50 ms once.
+    pub fn advance(&mut self, now: u64) -> Result<(), Failed> {
+        const TICK_MS: u64 = 50;
+        /// After a longer pause, the time in between is skipped.
+        const MOST_MS: u64 = 500;
+        let mut next = self
+            .next_tick
+            .unwrap_or(now)
+            .max(now.saturating_sub(MOST_MS));
+        let mut result = Ok(());
+        while next <= now {
+            next += TICK_MS;
+            result = result.and(self.tick());
+        }
+        self.next_tick = Some(next);
+        result
+    }
+
+    fn tick(&mut self) -> Result<(), Failed> {
+        self.ticks = self.ticks.wrapping_add(1);
+        self.pile.tick(&mut self.world);
+        let mut result = self.let_fall();
+        for slot in 0..MAX_PLAYERS {
+            let Some(player) = &mut self.players[slot] else {
+                continue;
+            };
+            if let Some((_, since)) = player.death {
+                const VISIBLE: u32 = 20;
+                player.gone = self.ticks.wrapping_sub(since) >= VISIBLE;
+                continue;
+            }
+            let news = &mut self.news;
+            let Player { inventory, id, .. } = player;
+            self.pile.collect(&player.at, |item| {
+                let mut left = item.stack;
+                inventory.add(&mut left);
+                let taken = item.stack.count - left.count;
+                if taken > 0 {
+                    news.publish(None, |p| {
+                        p.varint(clientbound::TAKE_ITEM_ENTITY);
+                        p.varint(item.id);
+                        p.varint(*id);
+                        p.varint(taken.into());
+                    });
+                }
+                left
+            });
+            if player.mode == Mode::Survival {
+                result = result.and(self.dig_on(slot));
+                self.eat(slot);
+                self.live(slot);
+            }
+        }
+        result
+    }
+
+    /// Lets one tick pass for sand and the like.
+    fn let_fall(&mut self) -> Result<(), Failed> {
+        let mut result = Ok(());
+        for place in 0..MAX_FALLING {
+            let Some(mut block) = self.falling.get()[place] else {
+                continue;
+            };
+            if block.id == 0 {
+                // The next one above needs a place too.
+                let starts = block.is_due() && self.falling.has_space();
+                self.falling.put(place, Some(block));
+                if starts {
+                    result = result.and(self.start_falling(place, block));
+                }
+                continue;
+            }
+            let step = block.fall(&mut self.world);
+            let falls = matches!(step, Step::Falls);
+            self.falling.put(place, falls.then_some(block));
+            if matches!(step, Step::Lands | Step::Breaks)
+                && falling::is_anvil(block.state)
+                && !self.strike(&mut block)
+            {
+                continue;
+            }
+            match step {
+                Step::Lands => result = result.and(self.land(&block)),
+                Step::Breaks => {
+                    let item = blocks::item_for(block.state).unwrap_or(0);
+                    self.drop_from(block.at, Stack::new(item, 1));
+                }
+                Step::Falls | Step::Gone => {}
+            }
+        }
+        result
+    }
+
+    /// Turns a block into an entity, if there is still nothing below it.
+    fn start_falling(&mut self, place: usize, mut block: Falling) -> Result<(), Failed> {
+        let at = block.at;
+        let state = self.world.block(at);
+        self.falling.put(place, None);
+        if !falling::is_loose(state) || !self.has_nothing_below(at) {
+            return Ok(());
+        }
+        block.start(self.new_id() as u16, state);
+        self.falling.put(place, Some(block));
+        let mut draft = Draft::new(&mut self.world);
+        draft.remove(at);
+        let changes = draft.finish();
+        self.drop_all(&changes, Some(at), 0);
+        self.apply(&changes)
+    }
+
+    fn land(&mut self, block: &Falling) -> Result<(), Failed> {
+        let at = block.at;
+        let mut draft = Draft::new(&mut self.world);
+        draft.land(at, block.state);
+        let changes = draft.finish();
+        self.apply(&changes)?;
+        let state = self.world.block(at);
+        // The client shows this until it has drawn the changed part of the world.
+        self.news.publish(None, |p| {
+            p.varint(clientbound::ADD_TRANSIENT_BLOCK);
+            p.i64(pack(at));
+            p.varint(state.into());
+        });
+        Ok(())
+    }
+
+    /// Lets an anvil hit the ground and whoever is there. Returns whether something is left of it.
+    fn strike(&mut self, anvil: &mut Falling) -> bool {
+        const LANDS: i32 = 1031;
+        const BREAKS: i32 = 1029;
+        let at = anvil.at;
+        let height = (anvil.from - at.y - 1).max(0); // the first block does no harm
+        let mut event = LANDS;
+        if height > 0 {
+            for slot in 0..MAX_PLAYERS {
+                if self.players[slot].as_ref().is_some_and(|p| p.is_in(at)) {
+                    self.hurt(slot, Cause::Anvil, (2 * height).min(40) as f32);
+                }
+            }
+            let percent = 5 + 5 * height as u32;
+            if self.random.below(100) < percent {
+                match falling::worn(anvil.state) {
+                    Some(state) => anvil.state = state,
+                    None => event = BREAKS,
+                }
+            }
+        }
+        self.news.publish(None, |p| {
+            p.varint(clientbound::LEVEL_EVENT);
+            p.i32(event);
+            p.i64(pack(at));
+            p.i32(0);
+            p.bool(false); // only for those who are near
+        });
+        event != BREAKS
+    }
+
+    fn has_nothing_below(&mut self, at: Pos) -> bool {
+        let below = at.next(Direction::Down);
+        below.is_in_world() && is_replaceable(self.world.block(below))
+    }
+
+    /// Lets blocks around a change fall if they have nothing below them now.
+    fn loosen(&mut self, changed: Pos) {
+        let sides = Direction::ALL.into_iter().skip(1); // all but the one below
+        for at in [changed]
+            .into_iter()
+            .chain(sides.map(|side| changed.next(side)))
+        {
+            if falling::is_loose(self.world.block(at)) && self.has_nothing_below(at) {
+                self.falling.add(at);
+            }
+        }
+    }
+
+    /// Hunger, and everything around the player that hurts.
+    fn live(&mut self, slot: usize) {
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let hunger = player.body.digest();
+        // Not everyone at the same time.
+        let ticks = self.ticks.wrapping_add(3 * slot as u32);
+        let posture = player.posture();
+        let around = (player.body).check(ticks, &player.at, posture, &mut self.world);
+        for (cause, amount) in [hunger, around].into_iter().flatten() {
+            self.hurt(slot, cause, amount);
+        }
+    }
+
+    fn hurt(&mut self, slot: usize, cause: Cause, amount: f32) {
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        if player.death.is_some() || player.mode == Mode::Creative {
+            return;
+        }
+        player.body.health = (player.body.health - amount).max(0.0);
+        let id = player.id;
+        self.news.publish(None, |p| {
+            p.varint(clientbound::DAMAGE_EVENT);
+            p.varint(id);
+            p.varint(cause.number());
+            p.put(&[0, 0, 0]); // nobody did it, from nowhere
+        });
+        if player.body.is_dead() {
+            self.die(slot, cause);
+        }
+    }
+
+    fn die(&mut self, slot: usize, cause: Cause) {
+        self.stop_digging(slot);
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        player.death = Some((cause, self.ticks));
+        player.eating = None;
+        let (id, name, at) = (player.id, player.name, player.at);
+        let mut inventory = core::mem::take(&mut player.inventory);
+        inventory.empty(&mut |stack| {
+            const DELAY: u8 = 40;
+            let mut side = || (self.random.below(200) as f32 - 100.0) / 500.0;
+            let speed = [side(), 0.2, side()];
+            let id = self.new_id();
+            let at = [at[0], at[1] + 0.5, at[2]];
+            self.pile.add(Loose::new(id, stack, at, speed, DELAY));
+        });
+        self.news.publish(Some(slot), |p| {
+            const DEATH: u8 = 3;
+            p.varint(clientbound::ENTITY_EVENT);
+            p.i32(id);
+            p.u8(DEATH);
+        });
+        self.say(&[name.as_str(), cause.story()]);
+    }
+
+    /// Kills a player on their own wish.
+    pub fn give_up(&mut self, slot: usize) {
+        if let Some(player) = &mut self.players[slot]
+            && player.death.is_none()
+        {
+            player.body.health = 0.0;
+            self.die(slot, Cause::Own);
+        }
+    }
+
+    /// Brings a dead player back at the spawn point. Returns whether the player was dead.
+    pub fn respawn(&mut self, slot: usize) -> bool {
+        if !(self.players[slot].as_ref()).is_some_and(|player| player.death.is_some()) {
+            return false;
+        }
+        let (x, y, z) = self.free_spawn();
+        if let Some(player) = &mut self.players[slot] {
+            player.at = [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5];
+            player.body = Body::new(y.into());
+            player.death = None;
+            player.gone = false;
+            player.life = player.life.wrapping_add(1);
+        }
+        true
+    }
+
+    pub fn set_mode(&mut self, slot: usize, mode: Mode) {
+        self.stop_digging(slot);
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        if player.mode == mode || player.death.is_some() {
+            return;
+        }
+        player.mode = mode;
+        player.flying = false;
+        player.eating = None;
+        player.body.peak = player.at[1];
+        player.body.fire = 0;
+        player.body.air = MAX_AIR;
+        let (name, uuid) = (player.name, player.uuid);
+        self.news.publish(None, |p| {
+            const GAME_MODE: u8 = 0x04;
+            p.varint(clientbound::PLAYER_INFO_UPDATE);
+            p.u8(GAME_MODE);
+            p.varint(1);
+            p.put(&uuid);
+            p.varint(mode.number());
+        });
+        self.say(&[name.as_str(), " is now in ", mode.name(), " mode"]);
+    }
+
+    /// Notes where a player is now, and whether they stand on something.
+    pub fn move_to(&mut self, slot: usize, at: Option<[f64; 3]>, on_ground: bool) {
+        /// Players can fall this far without getting hurt.
+        const SAFE: f64 = 3.0;
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        if player.death.is_some() {
+            return;
+        }
+        let from = player.at;
+        player.at = at.unwrap_or(from);
+        let body = &mut player.body;
+        let y = player.at[1];
+        if player.mode == Mode::Creative || player.flying {
+            body.peak = y;
+            body.on_ground = on_ground;
+            return;
+        }
+        if body.on_ground && !on_ground && y > from[1] {
+            body.exhaust(if player.sprinting { 0.2 } else { 0.05 }); // a jump
+        }
+        if player.sprinting && on_ground {
+            let way = [0, 2].map(|i| ((player.at[i] - from[i]) * 1000.0) as i32);
+            let square = way
+                .map(|c| c.unsigned_abs().min(30_000).pow(2))
+                .iter()
+                .sum::<u32>();
+            body.exhaust(square.isqrt() as f32 / 1000.0 * 0.1);
+        }
+        if body.peak - y > SAFE {
+            let feet = self.world.block(pos(player.at));
+            if is_wet(feet) || is_climbable(feet) {
+                body.peak = y;
+            }
+        }
+        let height = body.move_to(y, on_ground);
+        if height > SAFE {
+            let below = [player.at[0], y - 0.2, player.at[2]];
+            let softness = match self.world.block(pos(below)) {
+                SLIME_BLOCK => 0.0,
+                HAY_BLOCK | HONEY_BLOCK => 0.2,
+                _ => 1.0,
+            };
+            let damage = ((height - SAFE + 1e-6) * softness) as i32;
+            if damage > 0 {
+                self.hurt(slot, Cause::Fall, damage as f32);
+            }
+        }
+    }
+
+    /// Starts to break a block, if the player reaches it.
     pub fn dig(&mut self, slot: usize, at: Pos) -> Result<(), Failed> {
-        let reaches = |p: &Player| p.reaches(at);
-        if !self.players[slot].as_ref().is_some_and(reaches) || self.world.block(at) == AIR {
+        self.stop_digging(slot);
+        let state = self.world.block(at);
+        let Some(player) = self.players[slot].as_mut().filter(|p| p.reaches(at)) else {
+            return Ok(());
+        };
+        if state == AIR || player.death.is_some() {
+            return Ok(());
+        }
+        if player.mode == Mode::Creative {
+            return self.remove(slot, at, false);
+        }
+        let posture = player.posture();
+        (player.body).look_around(&player.at, posture, &mut self.world);
+        let progress = player.dig(state);
+        if progress >= 1.0 {
+            return self.remove(slot, at, true);
+        }
+        player.digging = Some(Digging {
+            at,
+            state,
+            progress,
+            stage: 0,
+            finished: false,
+        });
+        Ok(())
+    }
+
+    /// Breaks the block that the client says is broken now.
+    pub fn finish_digging(&mut self, slot: usize, at: Pos) -> Result<(), Failed> {
+        /// Packets don't arrive evenly, so some time can be missing.
+        const ENOUGH: f32 = 0.7;
+        let player = self.players[slot].as_mut();
+        let digging = player.and_then(|player| player.digging.as_mut());
+        let Some(digging) = digging.filter(|digging| digging.at == at) else {
+            return Ok(());
+        };
+        if digging.progress < ENOUGH {
+            digging.finished = true;
+            return Ok(());
+        }
+        self.stop_digging(slot);
+        self.remove(slot, at, true)
+    }
+
+    pub fn stop_digging(&mut self, slot: usize) {
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let id = player.id;
+        if let Some(digging) = player.digging.take()
+            && digging.stage > 0
+        {
+            self.show_cracks(slot, id, digging.at, u8::MAX);
+        }
+    }
+
+    fn show_cracks(&mut self, slot: usize, id: i32, at: Pos, stage: u8) {
+        self.news.publish(Some(slot), |p| {
+            p.varint(clientbound::BLOCK_DESTRUCTION);
+            p.varint(id);
+            p.i64(pack(at));
+            p.u8(stage);
+        });
+    }
+
+    /// Continues to break a block for one tick.
+    fn dig_on(&mut self, slot: usize) -> Result<(), Failed> {
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
+        let Some(digging) = &player.digging else {
+            return Ok(());
+        };
+        if self.world.block(digging.at) != digging.state {
+            self.stop_digging(slot); // someone else was faster
+            return Ok(());
+        }
+        let more = player.dig(digging.state);
+        let id = player.id;
+        let Some(digging) = &mut player.digging else {
+            return Ok(());
+        };
+        digging.progress += more;
+        let at = digging.at;
+        if digging.progress >= 1.0 && digging.finished {
+            self.stop_digging(slot);
+            return self.remove(slot, at, true);
+        }
+        let stage = (digging.progress * 10.0).min(9.0) as u8;
+        if core::mem::replace(&mut digging.stage, stage) != stage {
+            self.show_cracks(slot, id, at, stage);
+        }
+        Ok(())
+    }
+
+    /// Breaks a block. In survival mode, it takes effort and leaves something behind.
+    fn remove(&mut self, slot: usize, at: Pos, survival: bool) -> Result<(), Failed> {
+        let state = self.world.block(at);
+        if state == AIR {
             return Ok(());
         }
         let mut draft = Draft::new(&mut self.world);
         draft.remove(at);
         let changes = draft.finish();
+        self.news.publish(Some(slot), |p| {
+            const BLOCK_BREAKS: i32 = 2001;
+            p.varint(clientbound::LEVEL_EVENT);
+            p.i32(BLOCK_BREAKS);
+            p.i64(pack(at));
+            p.i32(state.into());
+            p.bool(false); // only for those who are near
+        });
+        if !survival {
+            return self.apply(&changes);
+        }
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
+        let (hand, tool) = (player.inventory.hand(false), player.inventory.held().item);
+        player.body.exhaust(0.005);
+        if Block::of(state).hardness > 0 {
+            self.wear(slot, hand, Item::of(tool).tool().wear);
+        }
+        self.drop_all(&changes, None, tool);
         self.apply(&changes)
     }
 
-    /// Uses an item on a block: opens a door, or places a block.
+    /// Wears out the item in a player's hand.
+    fn wear(&mut self, slot: usize, hand: usize, amount: u8) {
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let id = player.id;
+        if player.inventory.wear(hand, amount) {
+            self.news.publish(None, |p| {
+                const MAIN_HAND_BREAKS: u8 = 47;
+                p.varint(clientbound::ENTITY_EVENT);
+                p.i32(id);
+                p.u8(MAIN_HAND_BREAKS + u8::from(hand == OTHER_HAND));
+            });
+        }
+    }
+
+    /// Lets everything drop that is about to be broken by changes, except for one block.
+    fn drop_all(&mut self, changes: &Changes, except: Option<Pos>, tool: u16) {
+        for (at, new) in changes.iter() {
+            let old = self.world.block(at);
+            let breaks = matches!(new, AIR | WATER) && !matches!(old, AIR | WATER);
+            if !breaks || except == Some(at) {
+                continue;
+            }
+            let mut stacks = [Stack::default(); 8];
+            let mut count = 0;
+            mining::drops(old, tool, &mut self.random, |stack| {
+                if count < stacks.len() {
+                    stacks[count] = stack;
+                    count += 1;
+                }
+            });
+            for &stack in &stacks[..count] {
+                self.drop_from(at, stack);
+            }
+        }
+    }
+
+    /// Lets an item pop out of a place.
+    fn drop_from(&mut self, at: Pos, stack: Stack) {
+        const DELAY: u8 = 10;
+        let mut part = |least: f64| least + f64::from(self.random.below(500)) / 1000.0;
+        let place = [
+            f64::from(at.x) + part(0.25),
+            f64::from(at.y) + 0.25,
+            f64::from(at.z) + part(0.25),
+        ];
+        let id = self.new_id();
+        let item = Loose::new(id, stack, place, [0.0, 0.2, 0.0], DELAY);
+        self.pile.add(item);
+    }
+
+    /// Uses the item in a hand on a block: opens a door, or places a block.
     pub fn click(
         &mut self,
         slot: usize,
-        item: i32,
+        other_hand: bool,
         at: Pos,
         face: Direction,
         cursor: [f32; 3],
-    ) -> Result<(), Failed> {
-        let Some(player) = self.players[slot].as_ref().filter(|p| p.reaches(at)) else {
-            return Ok(());
+    ) -> Result<Clicked, Failed> {
+        let player = self.players[slot].as_mut();
+        let Some(player) = player.filter(|p| p.reaches(at) && p.death.is_none()) else {
+            return Ok(Clicked::Nothing);
         };
+        let hand = player.inventory.hand(other_hand);
+        let item = player.inventory.get(hand).item;
+        let survival = player.mode == Mode::Survival;
+        if survival && item != 0 {
+            player.inventory.news |= 1 << hand; // the client may expect something else
+        }
         let click = Click {
             at,
             face,
@@ -223,20 +990,143 @@ impl<'a, F: Flash> Game<'a, F> {
         };
         // Sneaking players can place blocks against a door or chest.
         let interacts = !player.sneaking || item == 0;
+        if interacts && self.world.block(at) == CRAFTING_TABLE {
+            self.with_inventory(slot, |inventory, thrown| {
+                inventory.close(thrown);
+                inventory.window = Window::CraftingTable;
+            });
+            return Ok(Clicked::Opened);
+        }
+        let change = (Item::of(item).tool()).change_of(Block::of(self.world.block(at)));
         let mut draft = Draft::new(&mut self.world);
+        let mut used = false;
         if !interacts || !draft.interact(&click) {
-            draft.place(item, &click);
+            match change {
+                Some(change) => draft.change(&click, change),
+                None => draft.place(item.into(), &click),
+            }
+            used = true;
         }
         let changes = draft.finish();
+        if changes.is_empty() {
+            return Ok(Clicked::Nothing);
+        }
         let in_the_way = changes.iter().any(|(at, state)| {
             Block::of(state).has(flags::SOLID)
                 && !Block::of(self.world.block(at)).has(flags::SOLID)
                 && self.players.iter().flatten().any(|p| p.is_in(at))
         });
         if in_the_way {
-            return Ok(());
+            return Ok(Clicked::Nothing);
         }
-        self.apply(&changes)
+        self.apply(&changes)?;
+        if let Some(change) = change.filter(|_| used) {
+            if change.2 == Way::Roots {
+                self.drop_from(at.next(face), Stack::new(HANGING_ROOTS.into(), 1));
+            }
+            if survival {
+                self.wear(slot, hand, 1);
+            }
+        } else if used && survival {
+            let leftover = Item::of(item).leftover;
+            self.with_inventory(slot, |i, thrown| i.use_up(hand, leftover, thrown));
+        }
+        Ok(Clicked::Changed)
+    }
+
+    /// Uses the item in a hand without a block: eats it, puts it on, or fills a bucket.
+    pub fn use_item(&mut self, slot: usize, other_hand: bool) -> Result<(), Failed> {
+        let Some(player) = self.players[slot].as_mut().filter(|p| p.death.is_none()) else {
+            return Ok(());
+        };
+        let hand = player.inventory.hand(other_hand);
+        let item = player.inventory.get(hand).item;
+        let survival = player.mode == Mode::Survival;
+        if item == BUCKET {
+            let (eyes, direction) = (player.eyes(), view::direction(player.yaw, player.pitch));
+            return self.fill_bucket(slot, hand, eyes, direction);
+        }
+        if let Some(food) = &Item::of(item).food {
+            if survival && player.body.wants(food) {
+                player.eating = Some(Eating {
+                    hand,
+                    item,
+                    until: self.ticks.wrapping_add(food.ticks.into()),
+                });
+            }
+        } else if hand != OTHER_HAND {
+            player.inventory.wear_from(hand);
+        }
+        Ok(())
+    }
+
+    fn fill_bucket(
+        &mut self,
+        slot: usize,
+        hand: usize,
+        eyes: [f64; 3],
+        direction: [f32; 3],
+    ) -> Result<(), Failed> {
+        let stops = |state| matches!(state, WATER | LAVA) || Block::of(state).has(flags::SOLID);
+        let Some(at) = view::look_for(&mut self.world, eyes, direction, stops) else {
+            return Ok(());
+        };
+        let liquid = self.world.block(at);
+        let full = match liquid {
+            WATER => WATER_BUCKET,
+            LAVA => LAVA_BUCKET,
+            _ => return Ok(()),
+        };
+        // Water comes back if there is enough of it around.
+        let sides = [
+            Direction::North,
+            Direction::South,
+            Direction::West,
+            Direction::East,
+        ];
+        let around = sides.map(|side| self.world.block(at.next(side)) == WATER);
+        let refills = liquid == WATER && around.iter().filter(|&&water| water).count() >= 2;
+        if !refills {
+            let mut draft = Draft::new(&mut self.world);
+            draft.remove(at);
+            let changes = draft.finish();
+            self.apply(&changes)?;
+        }
+        let survival = |p: &Player| p.mode == Mode::Survival;
+        if self.players[slot].as_ref().is_some_and(survival) {
+            self.with_inventory(slot, |i, thrown| i.use_up(hand, full, thrown));
+        }
+        Ok(())
+    }
+
+    /// Ends eating before it is done.
+    pub fn stop_using(&mut self, slot: usize) {
+        if let Some(player) = &mut self.players[slot] {
+            player.eating = None;
+        }
+    }
+
+    /// Finishes eating if it is time.
+    fn eat(&mut self, slot: usize) {
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let Some(eating) = &player.eating else {
+            return;
+        };
+        let (hand, item) = (eating.hand, eating.item);
+        let still_there = player.inventory.get(hand).item == item
+            && (hand == OTHER_HAND || hand == player.inventory.hand(false));
+        if !still_there {
+            player.eating = None;
+        } else if self.ticks == eating.until {
+            player.eating = None;
+            if let Some(food) = &Item::of(item).food {
+                player.body.eat(food);
+                player.has_eaten = true;
+                self.with_inventory(slot, |i, thrown| i.use_up(hand, food.leftover, thrown));
+            }
+        }
     }
 
     /// Stores changes and tells everyone.
@@ -252,6 +1142,7 @@ impl<'a, F: Flash> Game<'a, F> {
                 self.reveal_ores(at)?;
             }
         }
+        changes.iter().for_each(|(at, _)| self.loosen(at));
         Ok(())
     }
 
@@ -270,7 +1161,8 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     fn set(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
-        self.world.edits.set(at.x, at.y, at.z, state)?;
+        self.world.set(at, state)?;
+        self.pile.wake(at);
         self.news.publish(None, |p| {
             p.varint(clientbound::BLOCK_UPDATE);
             p.i64(pack(at));
