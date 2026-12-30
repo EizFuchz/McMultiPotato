@@ -1,14 +1,14 @@
 //! Plays the client's part and decodes everything the server sends, following the protocol
 //! documentation rather than the server's code.
 
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, net::Ipv4Addr, rc::Rc};
 
 use mc_core::{
     bytes::{Put, Reader, Writer},
     edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
     game::Game,
     generated::ids::{COMPRESSION_THRESHOLD, PROTOCOL, block, packet},
-    session::{Output, Session, Workspace},
+    session::{Host, Output, Session, Workspace},
 };
 
 const LOGIN_COMPRESSION: i32 = packet::login::clientbound::LOGIN_COMPRESSION;
@@ -92,7 +92,7 @@ impl TestClient {
     pub fn on(game: &SharedGame, name: &str) -> Self {
         Self {
             game: game.clone(),
-            session: Session::new(),
+            session: Session::new(Host::Pc(Ipv4Addr::LOCALHOST.into())),
             work: Box::new(Workspace::new()),
             now: 0,
             compressed: false,

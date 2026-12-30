@@ -17,7 +17,7 @@ use std::{
 use mc_core::{
     edits::{Edits, Index},
     game::Game,
-    session::{Output, Session, Workspace},
+    session::{Host, Output, Session, Workspace},
 };
 use storage::FileFlash;
 
@@ -63,7 +63,10 @@ fn main() -> io::Result<()> {
     for stream in listener.incoming() {
         let stream = stream?;
         thread::spawn(move || {
-            let mut session = Session::new();
+            let Ok(address) = stream.local_addr() else {
+                return; // the client is gone already
+            };
+            let mut session = Session::new(Host::Pc(address.ip()));
             let begin = Instant::now();
             let mut sent = 0;
             let result = serve(stream, &mut session, server, &mut sent);

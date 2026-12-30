@@ -8,7 +8,7 @@ use common::client::{Packet, Ram, TestClient, start};
 use mc_core::{
     bytes::{Put, Reader},
     generated::ids::{BLOCK_STATES, PROTOCOL, packet},
-    session::{Invalid, Output},
+    session::{Host, Invalid, Output},
 };
 
 fn check_configuration(packets: &[Packet]) {
@@ -66,7 +66,11 @@ fn server_list_entry() {
     assert_eq!(status[0].0, packet::status::clientbound::STATUS_RESPONSE);
     let json = Reader(&status[0].1).string().unwrap().to_owned();
     assert!(json.contains(r#""protocol":777"#) && json.contains(r#""max":4,"online":0"#));
-    assert!(json.ends_with(r#"Rust"}"#), "cut off: {json}");
+    let version = env!("CARGO_PKG_VERSION");
+    let expected = format!(r#""description":"localhost · v{version}"}}"#);
+    assert!(json.ends_with(&expected), "{json}");
+    let board = Host::Esp32([255, 255, 255, 255].into());
+    assert_eq!(board.to_string(), "ESP32 255.255.255.255");
 
     client.write(packet::status::serverbound::PING_REQUEST, |p| p.i64(-5));
     let pong = client.read();

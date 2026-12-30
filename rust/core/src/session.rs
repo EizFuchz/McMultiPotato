@@ -3,7 +3,10 @@
 //! Knows nothing about sockets. The caller passes received bytes to [`Session::receive`], and then
 //! calls [`Session::send`] until it returns [`Output::Idle`]. All sessions share one [`Game`].
 
-use core::fmt::Write as _;
+use core::{
+    fmt::{self, Write as _},
+    net::IpAddr,
+};
 
 use crate::{
     blocks::{Direction, item_for},
@@ -82,22 +85,34 @@ pub enum Output {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Invalid;
 
+/// Where the server runs, as shown in the server list.
+#[derive(Clone, Copy, Debug)]
+pub enum Host {
+    Esp32(IpAddr),
+    Pc(IpAddr),
+}
+
+impl fmt::Display for Host {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Esp32(address) => write!(f, "ESP32 {address}"),
+            Self::Pc(address) if address.is_loopback() => f.write_str("localhost"),
+            Self::Pc(address) => write!(f, "PC {address}"),
+        }
+    }
+}
+
 pub struct Session {
     frames: Frames,
     client: Client,
 }
 
-impl Default for Session {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Session {
-    pub fn new() -> Self {
+    pub fn new(host: Host) -> Self {
         Self {
             frames: Frames::new(),
             client: Client {
+                host,
                 state: State::Handshake,
                 compressed: false,
                 closing: false,
@@ -217,6 +232,7 @@ impl Frames {
 }
 
 struct Client {
+    host: Host,
     state: State,
     /// Whether packets use the format with compression, see [`Writer::packet`].
     compressed: bool,
@@ -406,10 +422,12 @@ impl Client {
         use packet::{login, status};
         match reply {
             Reply::Status => out.packet(false, |p| {
+                const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+                let host = self.host;
                 let mut json = Text::default();
                 let _ = write!(
                     json,
-                    r#"{{"version":{{"name":"{VERSION}","protocol":{PROTOCOL}}},"players":{{"max":{MAX_PLAYERS},"online":{online}}},"description":"Minecraft on an ESP32, written in Rust"}}"#
+                    r#"{{"version":{{"name":"{VERSION}","protocol":{PROTOCOL}}},"players":{{"max":{MAX_PLAYERS},"online":{online}}},"description":"{host} · v{SERVER_VERSION}"}}"#
                 );
                 p.varint(status::clientbound::STATUS_RESPONSE);
                 p.string(json.as_str());
@@ -970,10 +988,10 @@ impl Text {
     }
 }
 
-impl core::fmt::Write for Text {
-    fn write_str(&mut self, text: &str) -> core::fmt::Result {
+impl fmt::Write for Text {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
         let end = self.len + text.len();
-        let space = self.bytes.get_mut(self.len..end).ok_or(core::fmt::Error)?;
+        let space = self.bytes.get_mut(self.len..end).ok_or(fmt::Error)?;
         space.copy_from_slice(text.as_bytes());
         self.len = end;
         Ok(())

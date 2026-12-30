@@ -255,7 +255,7 @@ fn configuration(
 
     let mut brand = packet(id("custom_payload")?);
     string(&mut brand, "minecraft:brand");
-    string(&mut brand, "ESPserver");
+    string(&mut brand, "McMultiPotato");
     frame(&mut out, &brand);
 
     let mut features = packet(id("update_enabled_features")?);

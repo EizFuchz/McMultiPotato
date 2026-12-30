@@ -1185,7 +1185,7 @@ dependencies = [
 
 [[package]]
 name = "firmware"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crc32fast",
  "embassy-executor",
@@ -1449,7 +1449,7 @@ dependencies = [
 
 [[package]]
 name = "mc-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "memchr"

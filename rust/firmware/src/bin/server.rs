@@ -20,7 +20,7 @@ use log::info;
 use mc_core::{
     edits::{Edits, Index},
     game::{Game, MAX_PLAYERS},
-    session::{Output, SEND_BUFFER, Session, Workspace},
+    session::{Host, Output, SEND_BUFFER, Session, Workspace},
 };
 use static_cell::{ConstStaticCell, StaticCell};
 
@@ -130,8 +130,10 @@ async fn serve_player(
         let mut socket = TcpSocket::new(stack, &mut buffers.rx, &mut buffers.tx);
         socket.set_timeout(Some(Duration::from_secs(30)));
         socket.set_nagle_enabled(false);
-        if socket.accept(PORT).await.is_ok() {
-            let mut session = Session::new();
+        if socket.accept(PORT).await.is_ok()
+            && let Some(local) = socket.local_endpoint()
+        {
+            let mut session = Session::new(Host::Esp32(local.addr.into()));
             let reason = run(&mut socket, &mut session, shared).await;
             if session.is_playing() {
                 info!("{} left: {reason}", session.name());

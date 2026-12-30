@@ -1,4 +1,4 @@
-# Plan: a Minecraft server in Rust on an ESP32
+# McMultiPotato: a Minecraft server in Rust on an ESP32
 
 Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not measurements on the board.
 
@@ -8,7 +8,8 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 1: done** (2026-12-30). Speed, RAM and stability pass. Wi-Fi drops in earlier long tests are fixed (see step 5 below): the final settings ran for 75 minutes under full load without one.
 - **Milestone 2: done** (2026-12-30). A real 26.3 client stayed in the world for over 20 minutes on the PC version and for 10 minutes on the board.
 - **Milestone 3: done** (2026-12-30). A real 26.3 client walked around the generated world on the PC version and on the board.
-- **Milestone 4: nearly done** (2026-12-30). A real 26.3 client built on the board together with a simulated second player, and everything was still there after the board was unplugged. Two real players at once are still to be tested.
+- **Milestone 4: done** (2026-12-30). A real 26.3 client built on the board together with a simulated second player, and everything was still there after the board was unplugged. Two people at once have not been tested yet.
+- **Next:** milestone 5, optimisation.
 
 First measurement on the board: 741 ns to encode, decode and check one VarInt (100,000 rounds, mostly 5-byte values, flash at 40 MHz DIO).
 
@@ -91,7 +92,7 @@ The baseline for later optimisation, measured on a second, identical board while
 - **All players share one work area**, and a slow client can't hold up the others.
 - **Working out chunks is now the slowest part of joining**, so it comes first in milestone 5. Ideas: move the code to instruction RAM, use the second core, calculate the noise on a coarser grid.
 
-### Milestone 4 results so far (2026-12-30)
+### Milestone 4 results (2026-12-30)
 
 Measured with two simulated players on the second board.
 
@@ -252,7 +253,7 @@ Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble late
 
 Milestones 2 to 4 are built on the desktop version first, then moved to the board.
 
-Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the minor number, fixes in between raise the patch number.
+Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the minor number, fixes in between raise the patch number. Between releases, the version in the `Cargo.toml` files ends in `-dev`. The server list shows the version, and the address of the board.
 
 ## Performance targets
 
