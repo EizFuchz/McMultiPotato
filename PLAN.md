@@ -16,14 +16,24 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Animals, fighting and monsters are released as v0.6.0** (2026-12-31). All of it works with a real 26.3 client on the board, except that fights between real players still have to be tried. See below.
 - **Next:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
+### Things without support, after v0.6.0
+
+Not released yet, and still to be tried with a real client. Tested with simulated players on the PC and on the board.
+
+- **Torches, buttons, ladders, signs, banners, levers, lanterns, bells and the like fall off** when the block they hold on to is gone, at walls and ceilings too. Before, only what stood on top of a block broke with it. It doesn't matter whether a player, a creeper, or falling sand took the block away, or a trapdoor opened.
+- **Hanging signs, cakes, wall corals, dripstone, lily pads and hanging plants** need something to hold on to now as well.
+- **Vines** need a wall, or a vine above. They can cover several sides of a place, and lose only those without a wall.
+- **Cocoa beans** can be planted on jungle wood. They did nothing before, because the item has another name than the block.
+- **Flower pots can float**, and candles stay in the air when the block below is gone. The original game does the same.
+- **Checked with the original game's code** for all 30,000 states of all blocks, with each neighbour taken away. Chorus plants, scaffolding and portals still stay when they shouldn't.
+- **Cost:** 3 KB of the firmware, which leaves 36 KB.
+
 ### Placing blocks, corrected in v0.6.0
 
 - **Buttons, levers, torches, ladders, pressure plates, rails, doors, signs, lanterns and the like need something firm** at the side they hold on to, as in the original game. Before, a pressure plate could stand on another one, and a button could hang on a button.
 - **A click on a button places nothing** any more. The same goes for beds, signs, repeaters, note blocks and other blocks that react to a click in the original game, even though most of them do nothing here yet.
 - **Carpets still go on top of carpets**, because the original game allows it.
-- **Checked with the original game's code:** for each kind of block that needs support, it told for all 30,000 states of all blocks whether they give it. For what players use most, only rare cases differ, such as scaffolding and extended pistons. Vines, dripstone, wall corals and some other plants can still be placed anywhere.
-
-Still missing: torches, buttons and other things at a wall stay in the air when the wall is removed. Only what stands on top of a block breaks with it.
+- **Checked with the original game's code:** for each kind of block that needs support, it told for all 30,000 states of all blocks whether they give it. For what players use most, only rare cases differ, such as scaffolding and extended pistons.
 
 ### Monsters
 

@@ -23,8 +23,8 @@ pub mod flags {
     pub const REPLACEABLE: u16 = 1;
     /// Players can't walk through it.
     pub const SOLID: u16 = 2;
-    /// It breaks without a block below.
-    pub const STANDING: u16 = 4;
+    /// It always needs a block above it.
+    pub const HANGING: u16 = 4;
     /// Fences connect to all of its sides.
     pub const FULL: u16 = 8;
     /// A click opens or closes it, or flips it.
@@ -77,10 +77,10 @@ pub enum Rule {
     WoodenFence,
 }
 
-/// What a block needs to hold on to, below or behind it.
+/// What a block needs to hold on to, at the side that [`support`] tells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need {
-    /// It can float, or it is a plant.
+    /// It can float, or has rules of its own, like plants and vines.
     Nothing,
     /// Any block but air.
     Anything,
@@ -92,6 +92,12 @@ pub enum Need {
     RimOrMiddle,
     /// A side that is firm everywhere.
     Whole,
+    /// The same, or another part of a column like itself.
+    Kin,
+    /// The wood of jungle trees.
+    Jungle,
+    /// Water without a current, or ice.
+    Water,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -464,11 +470,6 @@ impl<'a, W: Blocks> Draft<'a, W> {
         if let Some((other, single)) = self.other_half_of_chest(at, state) {
             self.set(other, single);
         }
-        let mut above = at.next(Up);
-        while self.len < MAX_CHANGES && Block::of(self.block(above)).has(flags::STANDING) {
-            self.clear(above);
-            above = above.next(Up);
-        }
         self.settle();
     }
 
@@ -524,9 +525,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
     /// Leaves air, or the water that was in the block.
     fn clear(&mut self, at: Pos) {
         let state = self.block(at);
-        let wet = Block::of(state).get(state, Property::Waterlogged) == Some(TRUE);
-        let empty = if wet { WATER } else { AIR };
-        self.set(at, empty);
+        self.set(at, without(state));
     }
 
     /// The other half of a double chest, and its state as a single one.
@@ -565,6 +564,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
                 self.set(other, block.with(other_state, property, new));
             }
         }
+        self.settle(); // what hangs on a trapdoor, for example
         true
     }
 
@@ -652,6 +652,9 @@ impl<'a, W: Blocks> Draft<'a, W> {
             Rule::Front if block.directions().len() == 6 => {
                 state = block.with_facing(state, click.look().opposite());
             }
+            Rule::Front if block.need == Need::Jungle && face.is_horizontal() => {
+                state = block.with_facing(state, face.opposite());
+            }
             Rule::Front => state = block.with_facing(state, player.opposite()),
             Rule::Away | Rule::Gate | Rule::Stairs => state = block.with_facing(state, player),
             Rule::Side => state = block.with_facing(state, face),
@@ -682,7 +685,14 @@ impl<'a, W: Blocks> Draft<'a, W> {
             Rule::Vine => {
                 let property = face.opposite().property();
                 block.info(property)?;
+                let old = self.block(at);
+                if block.is(Block::of(old)) {
+                    state = old; // it can cover several sides
+                }
                 state = block.with(state, property, TRUE);
+                if state == old {
+                    return None;
+                }
             }
             Rule::Plain => state = block.with(state, Rotation, turn(click.yaw)),
             Rule::Fence | Rule::WoodenFence | Rule::Pane | Rule::Wall => {}
@@ -771,14 +781,25 @@ impl<'a, W: Blocks> Draft<'a, W> {
         while i < self.len {
             let (at, state) = self.changes[i];
             i += 1;
-            // Of what changes here, only plants that are gone matter for others.
-            if i > first && !matches!(state, AIR | WATER) {
+            // Of what changes here, only what is gone matters for others, and vines with fewer sides.
+            let is_vine = Block::of(state).rule == Rule::Vine;
+            if i > first && !is_vine && !matches!(state, AIR | WATER) {
                 continue;
             }
-            let around = [North, East, South, West, Down, Up].map(|side| at.next(side));
-            for at in [at].into_iter().chain(around) {
+            let around = [North, East, South, West, Down, Up].map(Some);
+            for side in [None].into_iter().chain(around) {
+                let at = side.map_or(at, |side| at.next(side));
                 let old = self.block(at);
-                let new = self.connected(at, old);
+                // In the original game, candles stay where they are.
+                let is_candle = Block::of(old).need == Need::Middle
+                    && Block::of(old).info(Property::Amount).is_some();
+                let lost = side.is_some_and(|side| support(old) == Some(side.opposite()))
+                    && !is_candle
+                    && !self.is_held(at, old);
+                let new = match lost {
+                    true => without(old),
+                    false => self.connected(at, old),
+                };
                 if new != old {
                     self.set(at, new);
                 }
@@ -789,20 +810,17 @@ impl<'a, W: Blocks> Draft<'a, W> {
     /// Whether a block that isn't a plant has something to hold on to.
     fn is_held(&mut self, at: Pos, state: u16) -> bool {
         let block = Block::of(state);
-        if block.need == Need::Nothing {
-            return true;
+        if block.rule == Rule::Vine {
+            return self.held_vines(at, state) == state;
         }
-        const CEILING: u8 = 2;
-        let hangs = block.get(state, Property::Hanging) == Some(TRUE);
-        let side = match block.get(state, Property::Face) {
-            Some(0) => Down,
-            Some(CEILING) => Up,
-            None if hangs => Up,
-            None if block.rule != Rule::Side => Down,
-            _ => block.facing(state).map_or(Down, Direction::opposite),
+        let Some(side) = support(state) else {
+            return true;
         };
         let other = self.block(at.next(side));
         let other_block = Block::of(other);
+        if block.get(state, Property::Tall) == Some(0) {
+            return other_block.is(block) && other_block.get(other, Property::Tall) == Some(1);
+        }
         let is_whole = || is_firm(other, side.opposite());
         let has_middle = || is_firm_in_the_middle(other, side.opposite());
         let has_rim = || {
@@ -819,9 +837,46 @@ impl<'a, W: Blocks> Draft<'a, W> {
             Need::RimOrMiddle => is_whole() || has_middle() || has_rim(),
             Need::Whole => {
                 let is_leaves = other_block.info(Property::Persistent).is_some();
-                is_whole() || is_leaves && block.default == SNOW
+                let is_ceiling = side == Up && block.is(Block::of(BELL));
+                is_whole() || is_leaves && block.default == SNOW || is_ceiling && has_middle()
+            }
+            Need::Kin => is_whole() || other_block.need == Need::Kin,
+            Need::Jungle => {
+                let wood = [
+                    JUNGLE_LOG,
+                    JUNGLE_WOOD,
+                    STRIPPED_JUNGLE_LOG,
+                    STRIPPED_JUNGLE_WOOD,
+                ];
+                wood.iter().any(|&log| other_block.is(Block::of(log)))
+            }
+            Need::Water => {
+                let is_ice = matches!(other_block.default, ICE | PACKED_ICE | BLUE_ICE);
+                is_ice || other == WATER || !other_block.is(Block::of(WATER)) && is_wet(other)
             }
         }
+    }
+
+    /// What is left of vines, or of something else that covers the sides of blocks.
+    fn held_vines(&mut self, at: Pos, mut state: u16) -> u16 {
+        let block = Block::of(state);
+        let above = self.block(at.next(Up));
+        let mut is_empty = true;
+        for side in Direction::ALL {
+            let property = side.property();
+            if block.get(state, property) != Some(TRUE) {
+                continue;
+            }
+            let hangs = block.default == VINE
+                && block.is(Block::of(above))
+                && block.get(above, property) == Some(TRUE);
+            if hangs && side != Up || is_firm(self.block(at.next(side)), side.opposite()) {
+                is_empty = false;
+            } else {
+                state = block.with(state, property, FALSE);
+            }
+        }
+        if is_empty { without(state) } else { state }
     }
 
     /// Whether a plant can stay in a place.
@@ -864,16 +919,14 @@ impl<'a, W: Blocks> Draft<'a, W> {
         }
         let block = Block::of(state);
         if block.soil != 0 && !self.can_grow(at, state) {
-            return match block.get(state, Property::Waterlogged) {
-                Some(TRUE) => WATER,
-                _ => AIR,
-            };
+            return without(state);
         }
         if let Some(stem) = stem_without_fruit(block.default) {
             let fruit = block.facing(state).map(|side| self.block(at.next(side)));
             return if fruit == Some(stem.0) { state } else { stem.1 };
         }
         match block.rule {
+            Rule::Vine => self.held_vines(at, state),
             Rule::Stairs => {
                 let shape = self.stairs_shape(at, state, block);
                 block.with(state, Property::Stairs, shape)
@@ -943,6 +996,39 @@ impl<'a, W: Blocks> Draft<'a, W> {
             }
         }
         0
+    }
+}
+
+/// What is left in the place of a block that breaks: air, or the water that it stood in.
+fn without(state: u16) -> u16 {
+    let is_water = Block::of(state).is(Block::of(WATER));
+    if is_wet(state) && !is_water {
+        WATER
+    } else {
+        AIR
+    }
+}
+
+/// The side at which a block holds on to another one, if it has to.
+fn support(state: u16) -> Option<Direction> {
+    let block = Block::of(state);
+    let get = |property| block.get(state, property);
+    let behind = block.facing(state).map(Direction::opposite);
+    if block.need == Need::Nothing {
+        return None;
+    }
+    if let Some(face) = get(Property::Face) {
+        return [Some(Down), behind, Some(Up)][usize::from(face)];
+    }
+    let hangs = block.has(flags::HANGING)
+        || get(Property::Hanging) == Some(TRUE)
+        || get(Property::Pointing) == Some(1);
+    match (hangs, get(Property::Bell), block.rule) {
+        (true, ..) | (_, Some(1), _) => Some(Up),
+        (_, Some(2..), _) => block.facing(state),
+        _ if block.need == Need::Jungle => block.facing(state),
+        (_, _, Rule::Side) => behind,
+        _ => Some(Down),
     }
 }
 

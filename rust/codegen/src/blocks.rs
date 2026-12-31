@@ -94,6 +94,7 @@ const ITEMS: &[(&str, &str)] = &[
     ("string", "tripwire"),
     ("wheat_seeds", "wheat"),
     ("beetroot_seeds", "beetroots"),
+    ("cocoa_beans", "cocoa"),
     ("carrot", "carrots"),
     ("potato", "potatoes"),
     ("melon_seeds", "melon_stem"),
@@ -243,7 +244,14 @@ pub fn blocks(
         } else if part("wall_")
             || shulkers.contains(name)
             || rods.contains(name)
-            || ["ladder", "tripwire_hook", "end_rod", "amethyst_cluster"].contains(&name)
+            || [
+                "ladder",
+                "tripwire_hook",
+                "end_rod",
+                "amethyst_cluster",
+                "shelf_mushroom",
+            ]
+            .contains(&name)
             || part("amethyst_bud")
         {
             "Side"
@@ -276,7 +284,11 @@ pub fn blocks(
             || signs.contains(name)
             || banners.contains(name) && !part("wall")
             || ["cactus", "sugar_cane", "bamboo"].contains(&name);
-        flag("STANDING", stands);
+        let hangs = part("hanging_sign") && !part("wall")
+            || part("weeping_vines")
+            || part("cave_vines")
+            || ["spore_blossom", "hanging_roots", "pale_hanging_moss"].contains(&name);
+        flag("HANGING", hangs);
         let full = motion.contains(name)
             && !has("Waterlogged")
             && !has("Rotation")
@@ -342,9 +354,19 @@ pub fn blocks(
             "Anything"
         } else if part("banner")
             || part("sign") && !part("hanging")
+            || part("cake")
             || one_of("cactus_flower kelp sea_pickle")
         {
             "Solid"
+        } else if name == "cocoa" {
+            "Jungle"
+        } else if name == "lily_pad" {
+            "Water"
+        } else if hangs && !part("sign") && name != "spore_blossom"
+            || part("twisting_vines")
+            || one_of("big_dripleaf_stem pointed_dripstone sulfur_spike")
+        {
+            "Kin"
         } else if part("rail") || one_of("repeater comparator redstone_wire") {
             "Rim"
         } else if plates.contains(name) {
@@ -352,13 +374,15 @@ pub fn blocks(
         } else if part("wall_torch")
             || part("button")
             || part("amethyst_bud")
+            || part("coral") && !part("block")
             || doors.contains(name)
-            || one_of("lever ladder tripwire_hook amethyst_cluster")
+            || one_of("lever ladder tripwire_hook amethyst_cluster shelf_mushroom bell")
         {
             "Whole"
         } else if part("torch") && !part("torchflower")
             || part("candle") && !part("cake")
             || part("lantern") && !one_of("jack_o_lantern sea_lantern")
+            || hangs
         {
             "Middle"
         } else if stands && soil == 0 && !part("pot") {

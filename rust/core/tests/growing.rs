@@ -212,7 +212,7 @@ fn crops_need_light() {
         "it is dark"
     );
     // 14 minus the distance is enough up to 5 blocks away.
-    site.put(4, 2, 4, TORCH);
+    site.put(4, 2, 4, END_ROD); // as bright as a torch, and can float
     site.turns(100);
     for x in -4..=4 {
         for z in -4..=4i32 {

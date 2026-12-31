@@ -365,6 +365,100 @@ fn things_need_something_firm_to_hold_on_to() {
 }
 
 #[test]
+fn things_fall_off_when_their_support_is_gone() {
+    let mut site = Site::new();
+    let stone = site.stone;
+    for (thing, support, side) in [
+        (block::TORCH, block::STONE, UP),
+        (block::TORCH, block::STONE, SOUTH),
+        (block::LADDER, block::STONE, WEST),
+        (block::STONE_BUTTON, block::STONE, DOWN),
+        (block::STONE_BUTTON, block::STONE, EAST),
+        (block::LEVER, block::STONE, UP),
+        (block::OAK_SIGN, block::STONE, NORTH),
+        (block::OAK_HANGING_SIGN, block::STONE, DOWN),
+        (block::WHITE_BANNER, block::STONE, SOUTH),
+        (block::LANTERN, block::IRON_CHAIN, DOWN),
+        (block::BELL, block::STONE, EAST),
+        (block::BELL, block::STONE, DOWN),
+        (block::CAKE, block::STONE, UP),
+        (block::COCOA, block::JUNGLE_LOG, SOUTH),
+        (block::DEAD_FIRE_CORAL_FAN, block::STONE, SOUTH),
+        (block::VINE, block::STONE, SOUTH),
+        (block::POINTED_DRIPSTONE, block::STONE, DOWN),
+        (block::OAK_DOOR, block::STONE, UP),
+    ] {
+        let at = step(stone, side);
+        put(&site.game, stone, support);
+        put(&site.game, at, block::AIR);
+        let placed = site.place(thing, stone, side, 0.4);
+        assert!(placed.is_some(), "{thing} at {side}");
+        // Other neighbours don't matter.
+        for other in (0..6).filter(|&other| other != side ^ 1) {
+            let beside = step(at, other);
+            if look(&site.game, beside) == block::AIR {
+                put(&site.game, beside, block::STONE);
+                site.client.dig(beside);
+            }
+        }
+        assert_eq!(Some(look(&site.game, at)), placed, "{thing} at {side}");
+        site.client.dig(stone);
+        assert_eq!(look(&site.game, at), block::AIR, "{thing} at {side}");
+    }
+    // The upper half of a door goes with the lower one.
+    assert_eq!(look(&site.game, step(step(stone, UP), UP)), block::AIR);
+
+    // Candles only need support when they are placed, and flower pots never do.
+    for thing in [block::CANDLE, block::FLOWER_POT] {
+        put(&site.game, stone, block::STONE);
+        let placed = site.place(thing, stone, UP, 1.0);
+        site.client.dig(stone);
+        assert_eq!(Some(look(&site.game, step(stone, UP))), placed);
+        put(&site.game, step(stone, UP), block::AIR);
+    }
+
+    // A trapdoor that opens is not firm any more.
+    let trapdoor = Block::of(block::OAK_TRAPDOOR);
+    let upper = trapdoor.with(trapdoor.default, Property::Half, 0);
+    put(&site.game, stone, upper);
+    site.sneak(true);
+    assert!(site.place(block::TORCH, stone, UP, 1.0).is_some());
+    site.sneak(false);
+    site.client.click(stone, SOUTH, [0.5; 3]);
+    assert_ne!(look(&site.game, stone), upper);
+    assert_eq!(look(&site.game, step(stone, UP)), block::AIR);
+}
+
+#[test]
+fn vines_cover_several_sides() {
+    let mut site = Site::new();
+    let (x, y, z) = site.stone;
+    let (corner, east) = ((x, y, z + 1), (x + 1, y, z + 1));
+    put(&site.game, east, block::STONE);
+    let first = site.place(block::VINE, site.stone, SOUTH, 0.5).unwrap();
+    assert_eq!(value(first, Property::North), 0);
+    let both = site.place(block::VINE, east, WEST, 0.5).unwrap();
+    assert_eq!(
+        (value(both, Property::North), value(both, Property::East)),
+        (0, 0)
+    );
+    assert_eq!(
+        site.place(block::VINE, east, WEST, 0.5),
+        None,
+        "it is there already"
+    );
+    // One below hangs on the one above.
+    let below = (corner.0, corner.1 - 1, corner.2);
+    put(&site.game, below, both);
+    site.client.dig(east);
+    assert_eq!(look(&site.game, corner), first);
+    assert_eq!(look(&site.game, below), first);
+    site.client.dig(site.stone);
+    assert_eq!(look(&site.game, corner), block::AIR);
+    assert_eq!(look(&site.game, below), block::AIR);
+}
+
+#[test]
 fn refuses_what_is_not_possible() {
     let mut site = Site::new();
     let stone = site.stone;
