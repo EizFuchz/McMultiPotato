@@ -423,9 +423,11 @@ fn random_clicks_never_make_more() {
                 let lies = game.pile.items().iter().flatten().map(|item| item.stack);
                 let mut all = BTreeMap::new();
                 for stack in held.chain(lies).filter(|stack| !stack.is_empty()) {
-                    // Repairing and refining may change the tools.
+                    // The blocks turn some things into others, but one into one.
                     let item = match stack.item {
                         NETHERITE_PICKAXE => DIAMOND_PICKAXE,
+                        IRON_INGOT if kind == block::FURNACE => RAW_IRON,
+                        LAVA_BUCKET => BUCKET,
                         item => item,
                     };
                     *all.entry(item).or_insert(0) += u32::from(stack.count);
