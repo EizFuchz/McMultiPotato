@@ -1176,7 +1176,7 @@ dependencies = [
 
 [[package]]
 name = "firmware"
-version = "0.7.0-dev"
+version = "0.7.0"
 dependencies = [
  "embassy-executor",
  "embassy-futures",
@@ -1439,7 +1439,7 @@ dependencies = [
 
 [[package]]
 name = "mc-core"
-version = "0.7.0-dev"
+version = "0.7.0"
 
 [[package]]
 name = "memchr"
