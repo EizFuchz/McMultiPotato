@@ -7,7 +7,7 @@ use crate::{
     blocks::{Block, Blocks, Pos, Property, TRUE},
     bytes::{Put, Writer, nbt},
     containers::{ENTRY, contents, entry_for, position},
-    edits::{Chunk, Edits, Failed, Flash},
+    edits::{Edits, Failed, Flash, kept},
     game::{Game, pack},
     generated::{
         ids::{
@@ -27,8 +27,6 @@ use crate::{
 pub const MAX_CAMPFIRES: usize = 16;
 const SLOTS: usize = 4;
 const COOKING_TICKS: u16 = 600;
-/// This chunk remembers where they are. The one next to it is for burning furnaces.
-const COOKING: Chunk = (i32::MAX - 3, 0);
 
 /// What can lie on a campfire, and how the client knows it.
 const FOOD: [(u16, &str); 9] = [
@@ -127,7 +125,7 @@ impl Campfires {
     /// Finds the campfires again that had food on them when the power went out.
     pub fn restore<F: Flash>(&mut self, world: &mut World<F>) -> Result<(), Failed> {
         let mut entries = [0; MAX_CAMPFIRES * ENTRY];
-        world.edits.load_numbers(COOKING, &mut entries)?;
+        world.edits.load_numbers(kept::CAMPFIRES, &mut entries)?;
         for (place, entry) in self.0.iter_mut().zip(entries.as_chunks::<ENTRY>().0) {
             let Some(at) = position(entry) else {
                 continue;
@@ -203,7 +201,7 @@ impl<F: Flash> Game<'_, F> {
         self.campfires.save(&mut self.world.edits, place)?;
         if known.is_none() {
             let entry = entry_for(at);
-            (self.world.edits).store_numbers(COOKING, place * ENTRY, &entry)?;
+            (self.world.edits).store_numbers(kept::CAMPFIRES, place * ENTRY, &entry)?;
         }
         Ok(true)
     }
@@ -260,7 +258,7 @@ impl<F: Flash> Game<'_, F> {
         };
         let edits = &mut self.world.edits;
         // In this order, a power cut in between does no harm.
-        edits.store_numbers(COOKING, place * ENTRY, &[0])?;
+        edits.store_numbers(kept::CAMPFIRES, place * ENTRY, &[0])?;
         edits.forget(contents(fire.at))
     }
 

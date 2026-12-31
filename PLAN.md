@@ -177,6 +177,8 @@ What is missing: bows, rods and books from the water are not enchanted, and bott
 
 **`/tp` takes players to others or to places:** `/tp <name>`, `/tp 100 80 -200`, or with `~` for "from here". The client completes names and places. On board 1, the first chunk is there within 0.3 s, also with four players who jump around at the same time.
 
+**Fixed: food on a campfire could change the time of day.** Campfires and the clock were stored in the same place, so after a restart it could be another day, or the food was gone. v0.6.1 to v0.7.1 have this mistake. All of these places are now in one list (`kept` in `rust/core/src/edits.rs`), so that it can't happen again. Food that lies on a campfire during the update is lost.
+
 ### v0.7.1: an installer
 
 Released on 2026-12-31. The server itself is the same as in v0.7.0.

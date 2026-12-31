@@ -6,7 +6,7 @@
 
 use crate::{
     blocks::{Block, Blocks, Pos, Property},
-    edits::{Chunk, Edits, Failed, Flash},
+    edits::{Chunk, Edits, Failed, Flash, kept},
     game::MAX_PLAYERS,
     generated::{
         ids::{block, item, registry::*},
@@ -29,13 +29,6 @@ const FURNACE_SLOTS: usize = 3;
 const MAX_CHESTS: usize = 2 * MAX_PLAYERS;
 /// Furnaces that burn or are open.
 pub const MAX_FURNACES: usize = 24;
-
-/// The X coordinates of the chunks for the contents. The furthest one in the world is about 1.9
-/// million, and players use the largest number.
-const CONTENTS_X: i32 = 0x4000_0000;
-const ENDER_CHESTS_X: i32 = i32::MAX - 1;
-/// This one chunk remembers which furnaces burn.
-const BURNING: Chunk = (i32::MAX - 2, 0);
 
 /// Numbers for each slot: the item, how many, and how much they have been used.
 const PARTS: usize = 3;
@@ -345,7 +338,7 @@ impl Containers {
     /// Finds the furnaces again that were burning when the power went out.
     pub fn restore<F: Flash>(&mut self, world: &mut World<F>) -> Result<(), Failed> {
         let mut entries = [0; MAX_FURNACES * ENTRY];
-        world.edits.load_numbers(BURNING, &mut entries)?;
+        world.edits.load_numbers(kept::FURNACES, &mut entries)?;
         let entries = entries.as_chunks::<ENTRY>().0;
         for (furnace, entry) in self.furnaces.iter_mut().zip(entries) {
             let Some(at) = position(entry) else {
@@ -575,7 +568,7 @@ impl Containers {
         let result = self.save_furnace(edits, place);
         let changed = if entry[0] == 0 { 1 } else { ENTRY };
         let entry = &entry[..changed];
-        result.and(edits.store_numbers(BURNING, place * ENTRY, entry))
+        result.and(edits.store_numbers(kept::FURNACES, place * ENTRY, entry))
     }
 
     /// Forgets a furnace that nobody uses.
@@ -595,7 +588,7 @@ impl Containers {
         if kind.is_furnace() {
             let furnace = match self.furnace_at(at) {
                 Some(place) => {
-                    edits.store_numbers(BURNING, place * ENTRY, &[0])?;
+                    edits.store_numbers(kept::FURNACES, place * ENTRY, &[0])?;
                     self.furnaces[place].take()
                 }
                 None => Some(load_furnace(edits, at, kind)?),
@@ -624,14 +617,14 @@ impl Containers {
 pub(crate) fn contents(at: Pos) -> Chunk {
     let y = at.y - MIN_Y;
     (
-        CONTENTS_X | (at.x & 0x3FF_FFFF) << 3 | y >> 6,
+        kept::CONTENTS_X | (at.x & 0x3FF_FFFF) << 3 | y >> 6,
         (at.z & 0x3FF_FFFF) << 6 | y & 63,
     )
 }
 
 /// The chunk that stores what a player has in ender chests.
 pub fn ender_chest(player: u32) -> Chunk {
-    (ENDER_CHESTS_X, player as i32)
+    (kept::ENDER_CHESTS_X, player as i32)
 }
 
 /// How many numbers remember a burning furnace, or a campfire with food: whether there is one, and

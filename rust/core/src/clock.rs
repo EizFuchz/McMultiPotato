@@ -4,7 +4,7 @@
 
 use crate::{
     bytes::{Put, Writer},
-    edits::{Chunk, Edits, Failed, Flash},
+    edits::{Edits, Failed, Flash, kept},
     generated::ids::{
         packet::play::clientbound::{CHANGE_DIFFICULTY, SET_TIME},
         registry::CLOCK_OVERWORLD,
@@ -16,8 +16,6 @@ use crate::{
 /// Ticks in a day.
 pub const DAY: u32 = 24_000;
 
-/// The time is stored as if it were blocks of this chunk, which is far outside the world.
-const STORED: Chunk = (i32::MAX - 3, 0);
 /// Stored numbers can't be much larger than this many bits allow, so the time needs three of them.
 const PART_BITS: u32 = 15;
 
@@ -29,10 +27,6 @@ pub struct Clock {
     pub peaceful: bool,
     pub weather: Weather,
 }
-
-/// Numbers that are stored about the time, and in total.
-const OF_TIME: usize = 4;
-const NUMBERS: usize = OF_TIME + Weather::NUMBERS;
 
 impl Clock {
     /// In the morning of the first day.
@@ -46,12 +40,16 @@ impl Clock {
 
     /// The time when the world was used last.
     pub fn load<F: Flash>(edits: &mut Edits<F>) -> Self {
-        let mut numbers = [0; NUMBERS];
-        let is_known = edits.load_numbers(STORED, &mut numbers).is_ok() && numbers != [0; NUMBERS];
+        let mut numbers = [0; 4];
+        let is_known = edits.load_numbers(kept::CLOCK, &mut numbers).is_ok() && numbers != [0; 4];
         if !is_known {
             return Self::new();
         }
-        let [low, middle, peaceful, high, weather @ ..] = numbers;
+        let mut weather = [0; Weather::NUMBERS];
+        if edits.load_numbers(kept::WEATHER, &mut weather).is_err() {
+            weather.fill(0);
+        }
+        let [low, middle, peaceful, high] = numbers;
         let parts = [high, middle, low].map(u32::from);
         let time = parts
             .iter()
@@ -67,8 +65,8 @@ impl Clock {
         let part =
             |number: u32| (self.time >> (number * PART_BITS)) as u16 & ((1 << PART_BITS) - 1);
         let numbers = [part(0), part(1), self.peaceful.into(), part(2)];
-        edits.store_numbers(STORED, 0, &numbers)?;
-        edits.store_numbers(STORED, OF_TIME, &self.weather.numbers())
+        edits.store_numbers(kept::CLOCK, 0, &numbers)?;
+        edits.store_numbers(kept::WEATHER, 0, &self.weather.numbers())
     }
 
     pub fn tick(&mut self) {

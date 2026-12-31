@@ -612,6 +612,36 @@ fn campfires_cook() {
     );
 }
 
+#[test]
+fn food_on_a_campfire_does_not_change_the_time() {
+    for is_food_last in [true, false] {
+        let flash = Ram::new();
+        let mut site = Site::on(&flash);
+        let at = site.beside(1, 1, 0);
+        put(&site.game, at, block::CAMPFIRE);
+        site.give(HAND, item::BEEF, 4);
+        if !is_food_last {
+            site.client.click(at, UP, MIDDLE);
+        }
+        site.client.command("weather thunder 2d");
+        // Until it rains as much as it can.
+        site.client.skip(100);
+        site.client.command("time set noon");
+        if is_food_last {
+            site.client.click(at, UP, MIDDLE);
+        }
+        site.client.read();
+        let clock = site.game.borrow().clock;
+
+        let game = start(&flash);
+        assert_eq!(game.borrow().clock, clock);
+        let mut site = Site::on(&flash);
+        site.client.skip(620);
+        let cooked = lying(&site.game, item::COOKED_BEEF) + site.count(item::COOKED_BEEF);
+        assert_eq!(cooked, 1, "it goes on after a restart");
+    }
+}
+
 const FRONT: i32 = 1;
 const BACK: i32 = 0;
 

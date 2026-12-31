@@ -51,6 +51,27 @@ const FEW: u32 = 2 * RESERVE;
 
 /// The coordinates of a chunk.
 pub type Chunk = (i32, i32);
+
+/// Chunks that store something else than blocks: numbers. They are all listed here, so that no two
+/// things ever use the same one. The furthest chunk in the world is about 1.9 million.
+pub mod kept {
+    use super::Chunk;
+
+    /// The animals of a region, at its coordinates.
+    pub const HERDS_X: i32 = 0x2000_0000;
+    /// What is in a chest or furnace, by its position.
+    pub const CONTENTS_X: i32 = 0x4000_0000;
+    /// Players, by their names.
+    pub const PLAYERS_X: i32 = i32::MAX;
+    /// Ender chests, by the names of the players.
+    pub const ENDER_CHESTS_X: i32 = i32::MAX - 1;
+    /// Which furnaces burn.
+    pub const FURNACES: Chunk = (i32::MAX - 2, 0);
+    pub const CLOCK: Chunk = (i32::MAX - 3, 0);
+    /// Which campfires have food on them.
+    pub const CAMPFIRES: Chunk = (i32::MAX - 4, 0);
+    pub const WEATHER: Chunk = (i32::MAX - 5, 0);
+}
 type Page = [u32; PAGE_WORDS];
 
 /// Flash memory. Offsets are in bytes, and always multiples of 4.

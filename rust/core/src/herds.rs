@@ -9,7 +9,7 @@
 
 use crate::{
     blocks::{Block, Pos, flags},
-    edits::{Chunk, Edits, Failed, Flash, MAX_NUMBERS},
+    edits::{Chunk, Edits, Failed, Flash, MAX_NUMBERS, kept},
     game::MAX_PLAYERS,
     generated::ids::block::{GRASS_BLOCK, SNOWY_GRASS_BLOCK},
     math::Turn,
@@ -27,9 +27,6 @@ const CHUNKS: i32 = REGION / 16;
 const REACH: i32 = 2;
 const SIDE: i32 = 2 * REACH + 1;
 
-/// The X coordinate that the chunks for the regions count from. The furthest one in the world is
-/// about 1.9 million, and the contents of chests start at twice this.
-const REGIONS_X: i32 = 0x2000_0000;
 /// The numbers for the herds of a region: which animals are gone, one bit each.
 pub const HERDS: usize = (CHUNKS * CHUNKS) as usize;
 /// The numbers for each stored animal.
@@ -256,7 +253,7 @@ pub fn region_of(at: Pos) -> Chunk {
 }
 
 fn key((x, z): Chunk) -> Chunk {
-    (REGIONS_X + x, z)
+    (kept::HERDS_X + x, z)
 }
 
 /// The region of a chunk, and the number of its herd there.

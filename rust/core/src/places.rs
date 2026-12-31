@@ -8,7 +8,7 @@ use crate::{
     beds::Home,
     blocks::Pos,
     body::MAX_HEALTH,
-    edits::{Edits, Failed, Flash, MAX_NUMBERS},
+    edits::{Edits, Failed, Flash, MAX_NUMBERS, kept},
     effects::{self, Effect, Effects},
     experience::Experience,
     game::{Mode, Name},
@@ -17,9 +17,6 @@ use crate::{
     math::Turn,
     terrain::MIN_Y,
 };
-
-/// The X coordinate of these chunks. The furthest one in the world is about 1.9 million.
-const CHUNK_X: i32 = i32::MAX;
 
 /// Coordinates take 5 numbers of 13 bits each, so that they are exact. Rounding could put someone
 /// inside a wall or floor.
@@ -177,7 +174,7 @@ pub fn load<F: Flash>(
 ) -> (Option<Place>, Inventory, Option<Condition>) {
     let mut inventory = Inventory::default();
     let mut numbers = [0; ALL];
-    if (edits.load_numbers((CHUNK_X, hash(name) as i32), &mut numbers)).is_err() {
+    if (edits.load_numbers((kept::PLAYERS_X, hash(name) as i32), &mut numbers)).is_err() {
         return (None, inventory, None);
     }
     for slot in 0..SLOTS {
@@ -254,5 +251,5 @@ pub fn save<F: Flash>(
     }
     numbers[GOLD] = (condition.gold * GOLD_STEPS) as u16;
     numbers[SELECTED] = inventory.selected().into();
-    edits.store_numbers((CHUNK_X, hash(name) as i32), 0, &numbers)
+    edits.store_numbers((kept::PLAYERS_X, hash(name) as i32), 0, &numbers)
 }
