@@ -20,6 +20,7 @@ use mc_core::{
         registry::*,
     },
     herds::Species,
+    loose::Pile,
     mobs::Mob,
     monsters::{MAX_MONSTERS, mood},
     terrain::{Kind, Terrain},
@@ -835,4 +836,86 @@ fn a_peaceful_world_heals() {
     site.client.click(site.beside(2, 0, 0), UP, [0.5, 1.0, 0.5]);
     assert!(monsters(&site.game).is_empty());
     assert_eq!(site.slot(36).count, 1);
+}
+
+fn interact(client: &mut TestClient, mob: &Mob) {
+    client.write(serverbound::INTERACT, |p| {
+        p.varint(mob.id.into());
+        p.varint(0); // main hand
+        p.u8(0); // the middle
+        p.bool(false);
+    });
+}
+
+#[test]
+fn a_lit_creeper_explodes_anyway() {
+    for (lighter, is_worn) in [(FLINT_AND_STEEL, true), (FIRE_CHARGE, false)] {
+        let mut site = night();
+        runway(&site, 12);
+        let at = site.beside(2, 0, 0);
+        site.client.command("gamemode creative");
+        let creeper = summon(&mut site, Species::Creeper, at);
+        site.give(36, lighter, 1);
+        interact(&mut site.client, &creeper);
+        let packets = site.client.wait(2);
+        assert!(sounds(&packets).contains(&SOUND_CREEPER_PRIMED));
+        match is_worn {
+            true => assert_eq!(site.slot(36).damage, 1),
+            false => assert!(site.slot(36).is_empty()),
+        }
+        // Nobody is near any more, which calms down the others.
+        site.client.stand(above(site.beside(11, 0, 4)), 0.0, 0.0);
+        let packets = site.client.wait(26);
+        assert!(now(&site.game, &creeper).is_some(), "it takes 1.5 seconds");
+        assert!(find(&packets, clientbound::EXPLODE).is_none());
+        let packets = site.client.wait(6);
+        assert!(now(&site.game, &creeper).is_none());
+        assert!(find(&packets, clientbound::EXPLODE).is_some());
+    }
+}
+
+#[test]
+fn strays_and_parched_drop_their_arrows() {
+    let of = [
+        (Species::Skeleton, None),
+        (Species::Stray, Some(effect::SLOWNESS)),
+        (Species::Parched, Some(effect::WEAKNESS)),
+    ];
+    for (species, expected) in of {
+        let mut site = night();
+        let mut found = 0;
+        for _ in 0..30 {
+            let at = site.beside(2, 0, 0);
+            let mob = summon(&mut site, species, at);
+            site.client.command("gamemode creative");
+            site.give(36, NETHERITE_SWORD, 1);
+            for _ in 0..8 {
+                let id = mob.id.into();
+                site.client.write(serverbound::ATTACK, |p| p.varint(id));
+                site.client.write(serverbound::PUNCH, |_| {});
+                site.client.wait(12);
+            }
+            site.client.wait(20);
+            assert!(now(&site.game, &mob).is_none());
+            let mut game = site.game.borrow_mut();
+            let items: Vec<_> = game
+                .pile
+                .items()
+                .iter()
+                .flatten()
+                .map(|i| i.stack)
+                .collect();
+            for stack in items.iter().filter(|stack| stack.item == TIPPED_ARROW) {
+                let given = stack.potion().unwrap().effects;
+                assert_eq!(given.len(), 1);
+                assert_eq!((Some(given[0].kind), stack.count), (expected, 1));
+                found += 1;
+            }
+            *game.pile = Pile::default();
+        }
+        match expected {
+            None => assert_eq!(found, 0),
+            Some(_) => assert!((8..=22).contains(&found), "about half: {found}"),
+        }
+    }
 }

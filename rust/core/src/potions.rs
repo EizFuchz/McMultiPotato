@@ -42,6 +42,8 @@ pub struct Potion {
 
 /// The number of water.
 const PLAIN_WATER: u16 = 1;
+pub(crate) const SLOWNESS: u16 = 17;
+pub(crate) const WEAKNESS: u16 = 38;
 
 /// Whether an effect does everything at once.
 pub(crate) fn is_quick(given: &Given) -> bool {

@@ -19,7 +19,8 @@ use crate::{
     inventory::Stack,
     loose::{Loose, is_beside},
     math::{Turn, root},
-    monsters::{HOSTILE, Hunt, MAX_MONSTERS, Pack},
+    monsters::{HOSTILE, Hunt, LIT, MAX_MONSTERS, Pack},
+    potions,
     swimming::BREATH,
     walking::{Drive, Footing, Matter, Motion, Progress, Route, Search, Size, Spot, floor},
 };
@@ -437,7 +438,8 @@ pub struct Mob {
     pitch: Turn,
     /// What a monster shows about its plans. See [`mood`](crate::monsters::mood).
     pub(crate) mood: u8,
-    /// How close a creeper is to exploding, in ticks.
+    /// How close a creeper is to exploding, in ticks, and [`LIT`](crate::monsters::LIT) if a player
+    /// lit it.
     pub(crate) swell: u8,
     /// Whether lightning has hit a creeper. It explodes twice as strongly then.
     pub is_charged: bool,
@@ -1823,6 +1825,16 @@ impl<F: Flash> Game<'_, F> {
             bow.damage = self.random.below(380) as u16;
             self.toss(&mob.motion.spot, bow);
         }
+        let tipped = match mob.species {
+            Species::Stray => potions::SLOWNESS,
+            Species::Parched => potions::WEAKNESS,
+            _ => 0,
+        };
+        if tipped != 0 && mob.credit > 0 && self.random.below(2) == 1 {
+            let mut arrow = Stack::one(TIPPED_ARROW);
+            arrow.damage = tipped;
+            self.toss(&mob.motion.spot, arrow);
+        }
         for (item, least, most) in things {
             let span = (most - least + 1).max(0) as u32;
             let count = least + self.random.below(span) as i32;
@@ -1871,6 +1883,11 @@ impl<F: Flash> Game<'_, F> {
         let mut leftover = None;
         if mob.species.is_swimmer() {
             self.scoop(slot, hand, mob);
+        }
+        if mob.species == Species::Creeper && matches!(item, FLINT_AND_STEEL | FIRE_CHARGE) {
+            self.hear_lighter(slot, item, mob.motion.spot.cell);
+            self.use_lighter(slot, hand, item);
+            mob.swell |= LIT;
         }
         if !Species::ANIMALS.contains(&mob.species) {
             return Ok(());

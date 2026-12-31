@@ -27,6 +27,8 @@ use crate::{
 
 /// How many there can be at the same time. Players share them.
 pub const MAX_MONSTERS: usize = 16;
+/// Marks a creeper that a player has lit. Nothing stops it from exploding then.
+pub(crate) const LIT: u8 = 0x80;
 /// One player never gets more than this.
 const MOST_EACH: usize = 12;
 /// They appear further away than this from every player, in blocks, ...
@@ -275,6 +277,10 @@ impl<F: Flash> Game<'_, F> {
         mob: &mut Mob,
         people: &People,
     ) -> Result<Option<[f32; 2]>, Failed> {
+        if mob.swell & LIT != 0 {
+            mob.stop();
+            return self.burn_fuse(mob).map(|()| None);
+        }
         let Task::Hunt(mut hunt) = mob.task else {
             mob.swell = mob.swell.saturating_sub(1);
             mob.set_mood(0);
@@ -396,7 +402,6 @@ impl<F: Flash> Game<'_, F> {
     fn swell(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) -> Result<(), Failed> {
         const STARTS: f32 = 3.0 * 3.0;
         const STOPS: f32 = 7.0 * 7.0;
-        const FUSE: u8 = 30;
         let away = mob.motion.spot.square_to(&person.spot);
         let swells = mob.is_in(mood::SWELLS);
         if !hunt.sees || away >= if swells { STOPS } else { STARTS } {
@@ -407,14 +412,22 @@ impl<F: Flash> Game<'_, F> {
         }
         if !swells {
             mob.stop();
-            mob.set_mood(mood::SWELLS);
         }
-        if mob.swell == 0 {
+        self.burn_fuse(mob)
+    }
+
+    /// Brings a creeper one tick closer to exploding.
+    fn burn_fuse(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        const FUSE: u8 = 30;
+        mob.set_mood(mood::SWELLS);
+        let (lit, burnt) = (mob.swell & LIT, mob.swell & !LIT);
+        if burnt == 0 {
             let at = mob.motion.spot.exact();
             self.play(SOUND_CREEPER_PRIMED, HOSTILE, at, 1.0, 0.5);
         }
-        mob.swell = (mob.swell + 1).min(FUSE);
-        if mob.swell == FUSE && self.blast.is_over() {
+        let burnt = (burnt + 1).min(FUSE);
+        mob.swell = lit | burnt;
+        if burnt == FUSE && self.blast.is_over() {
             mob.dying = DEATH + 1; // nothing is left of it
             let strength = if mob.is_charged { 2.0 } else { 1.0 } * CREEPER;
             return self.explode(strength, &Self::foe(mob));

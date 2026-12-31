@@ -111,7 +111,11 @@ What is missing: beacons, and the swirls that others see around players with an 
 - **Strays** are skeletons whose arrows make slow for 30 seconds. They burn in the sun.
 - **Parched** are skeletons that don't burn. They shoot less often, and their arrows make weak for 30 seconds.
 
-What is missing: they don't drop arrows with an effect, and husks don't turn into zombies under water.
+Half of the strays and parched that a player kills drop an arrow of slowness or weakness.
+
+**Creepers can be lit** with flint and steel or a fire charge. They explode 1.5 seconds later, even if everyone runs away.
+
+What is missing: husks don't turn into zombies under water.
 
 | Check | Result |
 |---|---|
@@ -477,7 +481,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **`/difficulty peaceful`** removes all monsters, heals players and keeps them fed. `/difficulty normal` brings them back.
 - **Spawn eggs** work for all four, but not in a peaceful world.
 
-What is missing: most other monsters, weapons and armour for zombies, and fights among monsters. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit.
+What is missing: most other monsters, weapons and armour for zombies, and fights among monsters. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit before v0.8.0.
 
 Two constants limit how many there are, and a bigger board can raise them: 16 monsters (`MAX_MONSTERS`, at most 12 for one player), and 32 animals (`MAX_ANIMALS`, 40 before). Where herds already fill all 32 places, spawn eggs for animals do nothing.
 
