@@ -1,0 +1,150 @@
+//! Shooting with bows, and throwing things.
+
+use crate::{
+    edits::Flash,
+    fighting::PLAYERS,
+    game::{Game, Mode, Player},
+    generated::ids::{
+        item::{ARROW, BLUE_EGG, BROWN_EGG, EGG, ENDER_PEARL, SNOWBALL},
+        registry::{
+            SOUND_ARROW_SHOOT, SOUND_EGG_THROW, SOUND_ENDER_PEARL_THROW, SOUND_SNOWBALL_THROW,
+        },
+    },
+    herds::Climate,
+    inventory::{Inventory, OTHER_HAND},
+    mobs::NEUTRAL,
+    shots::{Keep, Kind, Shot},
+    view,
+    walking::Spot,
+};
+
+/// For how many ticks a player can't throw another ender pearl.
+pub const PEARL_PAUSE: u16 = 20;
+
+/// Where the player carries the next arrow for a bow.
+pub fn next_arrow(inventory: &Inventory) -> Option<usize> {
+    const HOTBAR: core::ops::Range<usize> = 36..45;
+    const REST: core::ops::Range<usize> = 9..36;
+    let hands = [OTHER_HAND, inventory.hand(false)].into_iter();
+    let mut places = hands.chain(HOTBAR).chain(REST);
+    places.find(|&place| inventory.get(place).item == ARROW)
+}
+
+/// How far a bow is drawn after some ticks, from 0 to 1.
+fn strain(ticks: u32) -> f32 {
+    const LONGEST: u32 = 20;
+    let time = ticks.min(LONGEST) as f32 / LONGEST as f32;
+    (time * time + time * 2.0) / 3.0
+}
+
+impl Player {
+    /// How far the player has just moved, in blocks per tick.
+    fn pace(&self, ticks: u32) -> [f32; 3] {
+        const FASTEST: f32 = 2.0;
+        match self.stance.moved {
+            Some((way, when)) if ticks.wrapping_sub(when) <= 1 => {
+                way.map(|c| c.clamp(-FASTEST, FASTEST))
+            }
+            _ => [0.0; 3],
+        }
+    }
+}
+
+impl<F: Flash> Game<'_, F> {
+    /// Lets go of a bow that was drawn since some tick.
+    pub(crate) fn release(&mut self, slot: usize, hand: usize, since: u32) {
+        const LEAST: f32 = 0.1;
+        const SPEED: f32 = 3.0;
+        let strain = strain(self.ticks.wrapping_sub(since));
+        let Some(player) = self.players[slot].as_ref().filter(|_| strain >= LEAST) else {
+            return;
+        };
+        let creative = player.mode == Mode::Creative;
+        let place = next_arrow(&player.inventory);
+        if place.is_none() && !creative {
+            return;
+        }
+        let at = player.at;
+        let Some(mut shot) = self.thrown(slot, Kind::Arrow, strain * SPEED) else {
+            return;
+        };
+        shot.critical = strain >= 1.0;
+        shot.keep = if creative {
+            Keep::Creative
+        } else {
+            Keep::Everyone
+        };
+        self.shoot(shot);
+        if let (Some(place), false) = (place, creative) {
+            self.consume(slot, place, 0);
+            self.wear(slot, hand, 1);
+        }
+        let pitch = 1.0 / (1.2 + self.random.below(400) as f32 / 1000.0) + strain * 0.5;
+        self.play(SOUND_ARROW_SHOOT, PLAYERS, at, 1.0, pitch);
+    }
+
+    /// Throws an item, if it is one for that. Returns whether it is.
+    pub(crate) fn throw(&mut self, slot: usize, hand: usize, item: u16) -> bool {
+        const SPEED: f32 = 1.5;
+        let (kind, sound, group) = match item {
+            SNOWBALL => (Kind::Snowball, SOUND_SNOWBALL_THROW, NEUTRAL),
+            EGG => (Kind::Egg(Climate::Temperate), SOUND_EGG_THROW, PLAYERS),
+            BROWN_EGG => (Kind::Egg(Climate::Warm), SOUND_EGG_THROW, PLAYERS),
+            BLUE_EGG => (Kind::Egg(Climate::Cold), SOUND_EGG_THROW, PLAYERS),
+            ENDER_PEARL => (Kind::Pearl, SOUND_ENDER_PEARL_THROW, NEUTRAL),
+            _ => return false,
+        };
+        let ticks = self.ticks;
+        let Some(player) = &mut self.players[slot] else {
+            return true;
+        };
+        let at = player.at;
+        if kind == Kind::Pearl {
+            let is_ready = |since: u32| ticks.wrapping_sub(since) >= PEARL_PAUSE.into();
+            if !player.stance.threw_pearl.is_none_or(is_ready) {
+                return true;
+            }
+            player.stance.threw_pearl = Some(ticks);
+            player.stance.has_thrown_pearl = true;
+        }
+        if let Some(shot) = self.thrown(slot, kind, SPEED) {
+            self.shoot(shot);
+            self.consume(slot, hand, 0);
+            let pitch = 0.4 / (0.8 + self.random.below(400) as f32 / 1000.0);
+            self.play(sound, group, at, 0.5, pitch);
+        }
+        true
+    }
+
+    /// Something that leaves a player's hands to where they look.
+    fn thrown(&mut self, slot: usize, kind: Kind, speed: f32) -> Option<Shot> {
+        const SPREAD: f32 = 0.0172275;
+        const HEIGHT: f64 = 0.1;
+        let player = self.players[slot].as_ref()?;
+        let [x, y, z] = player.eyes();
+        let from = Spot::new([x, y - HEIGHT, z]);
+        let [px, py, pz] = player.pace(self.ticks);
+        let pace = [px, if player.body.on_ground { 0.0 } else { py }, pz];
+        let by = player.id as u16;
+        let mut way = view::direction(player.yaw, player.pitch);
+        for (c, pace) in way.iter_mut().zip(pace) {
+            let mut part = || self.random.below(1000) as f32 / 1000.0;
+            *c = (*c + (part() - part()) * SPREAD) * speed + pace;
+        }
+        Some(Shot::new(kind, by, from, way))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drawing_a_bow_takes_a_second() {
+        let cases = [(0, 0.0), (2, 0.07), (3, 0.1075), (10, 0.416_667), (20, 1.0)];
+        for (ticks, expected) in cases {
+            assert!((strain(ticks) - expected).abs() < 1e-5, "{ticks}");
+        }
+        assert_eq!(strain(1000), 1.0);
+    }
+}

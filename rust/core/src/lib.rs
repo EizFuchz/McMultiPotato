@@ -11,11 +11,11 @@
 #[cfg(test)]
 extern crate std;
 
-pub mod arrows;
 pub mod beds;
 pub mod blasts;
 pub mod blocks;
 pub mod body;
+pub mod bows;
 pub mod bytes;
 pub mod cache;
 pub mod campfires;
@@ -47,6 +47,7 @@ mod others;
 pub mod places;
 mod scaffolds;
 pub mod session;
+pub mod shots;
 mod sight;
 pub mod signs;
 pub mod terrain;

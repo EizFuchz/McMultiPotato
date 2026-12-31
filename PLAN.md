@@ -25,7 +25,6 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 | Step | What it can use |
 |---|---|
-| Bows for players, snowballs, eggs, ender pearls | Arrows of skeletons |
 | TNT | Explosions, falling blocks |
 | Experience and levels | Items that lie around. Enchanting needs it later |
 | Leaves decay without a tree | Growing plants. Needs the distance to the next log |
@@ -48,6 +47,17 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 - **Beds and shelf mushrooms halve the height of a fall.**
 - The original marks a bed as taken in the world itself. Here, the server only looks at who sleeps where, so nothing has to be stored every night.
 
+**Bows and thrown things:**
+
+- **Bows** take a second to draw fully. Then the arrow is fastest, hurts more and leaves a trail of stars. Each shot takes an arrow and wears the bow out. Whoever runs shoots further, and an arrow that goes straight up can hit whoever shot it.
+- **Arrows that are stuck can be picked up**, but not those of skeletons, and those of players in creative mode only in creative mode.
+- **Snowballs** hurt nobody, but push animals and monsters and make them angry.
+- **Eggs** break, and a chick comes out of about one in eight. Brown and blue eggs have chicks for warm and cold places.
+- **Ender pearls** take their thrower along, which costs 5 health. The next one has to wait for a second.
+- At most 16 arrows and thrown things are in the world at once (`MAX_SHOTS`). Then the oldest ones disappear, first those that are stuck.
+
+Crossbows, tipped and spectral arrows are still missing, and arrows don't ring bells or press buttons yet.
+
 **Two mistakes of all earlier versions are fixed:**
 
 - **The time of day could be wrong after a restart**, once a world was played for more than 36 minutes. The storage can't hold numbers that large, and the time was stored as if it could.
@@ -57,8 +67,9 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 |---|---|
 | Two simulated players who sleep for three nights on the board, die and come back | in bed 19 ms after the click at most, no problems |
 | Everything they received, read by the original game's code | no errors |
-| Size of the firmware | 11 KB more |
-| Deepest calls on the first core | need 14.7 of the 17.8 KB of stack |
+| Two simulated players who shoot at each other and throw everything for 40 seconds on the board | 99% of ticks at most 11 ms late, the latest 21 ms, and the original game's code reads all packets |
+| Size of the firmware | 11 KB more for beds, 7 more for bows |
+| Deepest calls on the first core | need 14.7 of the 17.4 KB of stack |
 
 **The compiler copies fewer functions into their callers** (`-inline-threshold=25` instead of 225, in `rust/firmware/.cargo/config.toml`), and crash messages contain no file names and lines anymore. The firmware shrank by 175 KB and is about as fast as before. Every setting was measured twice on the board, in the same empty world: two players who build at random, four players at night with 16 more monsters, and two players who fly.
 

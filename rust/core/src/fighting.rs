@@ -35,6 +35,8 @@ pub(crate) const PLAYERS: i32 = 7;
 pub enum Who {
     Player(Name),
     Monster(Species),
+    /// An arrow from someone who isn't there any more.
+    Arrow,
 }
 
 impl Who {
@@ -42,6 +44,7 @@ impl Who {
         match self {
             Self::Player(name) => Word::Name(name.as_str()),
             Self::Monster(species) => Word::Entity(species.name()),
+            Self::Arrow => Word::Entity("arrow"),
         }
     }
 }
@@ -118,6 +121,14 @@ pub struct Stance {
     pub is_disarmed: bool,
     /// Whether the client has to be told that the player doesn't run any more.
     pub has_stopped: bool,
+    /// When the player threw the last ender pearl.
+    pub(crate) threw_pearl: Option<u32>,
+    /// Whether the client doesn't know that yet.
+    pub has_thrown_pearl: bool,
+    /// Whether the player's arrow has hit another player, which only they hear.
+    pub has_hit: bool,
+    /// The last movement, and when it was.
+    pub(crate) moved: Option<([f32; 3], u32)>,
     /// When the player jumped, if they are still in the air.
     pub(crate) jumped: Option<u32>,
     /// What the player wore in the last tick, if that is known.

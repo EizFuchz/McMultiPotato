@@ -320,14 +320,14 @@ fn skeletons_shoot() {
         with(&site, |p| p.body.health = 20.0);
         site.client.wait(10);
         let game = site.game.borrow();
-        let mut arrows = game.arrows.list().iter().flatten();
+        let mut arrows = game.shots.list().iter().flatten();
         arrows.any(|arrow| arrow.stuck && arrow.spot.cell.x == site.floor.0 - 3)
     });
     assert!(limit.is_some(), "every arrow hits");
     kill(&mut site, &skeleton);
     let in_wall = |site: &Site| -> Vec<_> {
         let game = site.game.borrow();
-        let arrows = game.arrows.list().iter().flatten();
+        let arrows = game.shots.list().iter().flatten();
         let stuck = arrows.filter(|a| a.stuck && a.spot.cell.x == site.floor.0 - 3);
         stuck.map(|arrow| (arrow.id, arrow.spot.cell.y)).collect()
     };

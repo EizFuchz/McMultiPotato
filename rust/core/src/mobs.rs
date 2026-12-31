@@ -924,7 +924,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Tells everyone about something that happens to an animal.
-    fn tell(&mut self, id: u16, event: u8) {
+    pub(crate) fn tell(&mut self, id: u16, event: u8) {
         self.news.publish(None, |p| {
             p.varint(clientbound::ENTITY_EVENT);
             p.i32(id.into());
@@ -1572,7 +1572,8 @@ impl<F: Flash> Game<'_, F> {
         } else {
             amount
         };
-        if more <= 0.0 {
+        // Snowballs don't hurt, but are felt.
+        if is_guarded && more <= 0.0 {
             return Ok(false);
         }
         mob.last_harm = amount;
@@ -1820,6 +1821,22 @@ impl<F: Flash> Game<'_, F> {
         let mut animal = new_animal(species, Climate::of(kind), Spot::on(at), &mut self.random);
         animal.age = 0;
         self.settle_for(slot, &animal)
+    }
+
+    /// Lets a chick come out of an egg, at the first of two places where there is space for it.
+    pub(crate) fn hatch_chick(
+        &mut self,
+        climate: Climate,
+        places: [Spot; 2],
+    ) -> Result<(), Failed> {
+        const CHICK: Size = size(0.2, 0.35);
+        let is_free = |spot: &Spot| Motion::new(*spot).has_space(&mut self.world, CHICK);
+        let Some(spot) = places.into_iter().find(is_free) else {
+            return Ok(());
+        };
+        let mut chick = new_animal(Species::Chicken, climate, spot, &mut self.random);
+        chick.age = NEW_BORN;
+        self.settle(&chick).map(|_| ())
     }
 
     /// Lets animals come and go where players do.

@@ -1,0 +1,423 @@
+//! Arrows, snowballs, eggs and ender pearls: how they fly, what they hit, and what happens then.
+
+use crate::{
+    blocks::Pos,
+    body::Cause,
+    bytes::Put,
+    edits::{Failed, Flash},
+    fighting::{Foe, PLAYERS, Target, Who},
+    game::{Game, Mode, Player},
+    generated::ids::{
+        item::ARROW,
+        packet::play::clientbound,
+        registry::{DAMAGE_ARROW, DAMAGE_THROWN, SOUND_ARROW_HIT, SOUND_PLAYER_TELEPORT},
+    },
+    herds::{Climate, Species},
+    inventory::Stack,
+    math::{Turn, floor, root},
+    mobs::{Mob, NEUTRAL},
+    sight,
+    terrain::MIN_Y,
+    walking::Spot,
+};
+
+/// When there are more, the oldest ones disappear.
+pub const MAX_SHOTS: usize = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Arrow,
+    Snowball,
+    /// The chickens in it look like those of this climate.
+    Egg(Climate),
+    Pearl,
+}
+
+/// Who can pick up an arrow that is stuck.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    Nobody,
+    Creative,
+    Everyone,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Shot {
+    pub kind: Kind,
+    /// The number of the entity.
+    pub id: u16,
+    /// The number of whoever shot it.
+    pub by: u16,
+    pub spot: Spot,
+    /// Blocks per tick.
+    pub speed: [f32; 3],
+    pub yaw: Turn,
+    pub pitch: Turn,
+    /// How much it hurts for each block per tick.
+    pub(crate) harm: f32,
+    /// Whether it hurts more, and leaves a trail of stars.
+    pub critical: bool,
+    pub(crate) keep: Keep,
+    /// Whether it is far enough away from whoever shot it to hit them too.
+    has_left: bool,
+    /// Ticks since it was shot or got stuck.
+    age: u16,
+    pub stuck: bool,
+    /// Counts up when something happens to it that clients can't foresee.
+    pub revision: u8,
+}
+
+impl Shot {
+    pub(crate) fn new(kind: Kind, by: u16, spot: Spot, speed: [f32; 3]) -> Self {
+        let (yaw, pitch) = directions(speed);
+        Self {
+            kind,
+            id: 0,
+            by,
+            spot,
+            speed,
+            yaw,
+            pitch,
+            harm: 2.0,
+            critical: false,
+            keep: Keep::Nobody,
+            has_left: false,
+            age: 0,
+            stuck: false,
+            revision: 0,
+        }
+    }
+
+    /// Whether a player who stands somewhere can pick it up.
+    fn is_in_reach(&self, player: &Spot) -> bool {
+        /// It shakes for a moment when it hits something.
+        const SHAKES: u16 = 7;
+        const HALF: f32 = 0.25;
+        let [x, y, z] = player.to(&self.spot);
+        self.stuck
+            && self.age >= SHAKES
+            && x.abs().max(z.abs()) < 1.3 + HALF
+            && (-0.5 - 2.0 * HALF..1.8 + 0.5).contains(&y)
+    }
+}
+
+pub struct Shots([Option<Shot>; MAX_SHOTS]);
+
+impl Shots {
+    pub const fn new() -> Self {
+        Self([None; _])
+    }
+
+    pub fn list(&self) -> &[Option<Shot>; MAX_SHOTS] {
+        &self.0
+    }
+
+    fn add(&mut self, shot: Shot) {
+        let value = |shot: &Option<Shot>| match shot {
+            None => 0,
+            Some(shot) if shot.stuck => 1 + u32::from(u16::MAX - shot.age),
+            Some(shot) => 1 << 16 | u32::from(u16::MAX - shot.age),
+        };
+        if let Some(place) = self.0.iter_mut().min_by_key(|shot| value(shot)) {
+            *place = Some(shot);
+        }
+    }
+}
+
+impl Default for Shots {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Which way a shot points that goes this fast.
+fn directions([x, y, z]: [f32; 3]) -> (Turn, Turn) {
+    // Unlike everything else, they turn to the left.
+    let pitch = Turn::along(-y, root(x * x + z * z));
+    (Turn::along(-x, z), pitch)
+}
+
+impl<F: Flash> Game<'_, F> {
+    /// Lets something fly.
+    pub(crate) fn shoot(&mut self, shot: Shot) {
+        let id = self.new_id() as u16;
+        self.shots.add(Shot { id, ..shot });
+    }
+
+    /// Lets a player pick up the arrows around them.
+    pub(crate) fn collect_arrows(&mut self, slot: usize) {
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let spot = Spot::new(player.at);
+        for place in &mut self.shots.0 {
+            let Some(shot) = place.filter(|shot| shot.is_in_reach(&spot)) else {
+                continue;
+            };
+            let is_taken = match shot.keep {
+                Keep::Nobody => false,
+                Keep::Creative => player.mode == Mode::Creative,
+                Keep::Everyone => player.inventory.add(&mut Stack::new(ARROW.into(), 1)),
+            };
+            if is_taken {
+                *place = None;
+                self.news.publish(None, |p| {
+                    p.varint(clientbound::TAKE_ITEM_ENTITY);
+                    p.varint(shot.id.into());
+                    p.varint(player.id);
+                    p.varint(1);
+                });
+            }
+        }
+    }
+
+    /// Lets one tick pass for all shots.
+    #[inline(never)]
+    pub(crate) fn fly_shots(&mut self) -> Result<(), Failed> {
+        let mut result = Ok(());
+        for place in 0..MAX_SHOTS {
+            let Some(mut shot) = self.shots.0[place] else {
+                continue;
+            };
+            let stays = self.fly(&mut shot);
+            self.shots.0[place] = stays.unwrap_or(true).then_some(shot);
+            result = result.and(stays.map(|_| ()));
+        }
+        result
+    }
+
+    /// Returns whether it is still there afterwards.
+    fn fly(&mut self, shot: &mut Shot) -> Result<bool, Failed> {
+        const LIFETIME: u16 = 1200;
+        const DRAG: f32 = 0.99;
+        const WATER_DRAG: f32 = 0.6;
+        const GRAVITY: f32 = 0.05;
+        const THROWN_WATER_DRAG: f32 = 0.8;
+        const THROWN_GRAVITY: f32 = 0.03;
+        const CHECKED: u16 = 10;
+        /// How far it stays outside of a block.
+        const OUT: f32 = 0.05;
+        shot.age += 1;
+        if shot.stuck {
+            if shot.age.is_multiple_of(CHECKED) && !self.is_held(&shot.spot) {
+                shot.stuck = false;
+                shot.revision = shot.revision.wrapping_add(1);
+            }
+            return Ok(shot.age < LIFETIME);
+        }
+        shot.has_left = shot.has_left || self.has_left(shot);
+        let is_thrown = shot.kind != Kind::Arrow;
+        if is_thrown {
+            shot.speed[1] -= THROWN_GRAVITY;
+            let is_wet = self.world.footing(shot.spot.cell).is_wet();
+            let drag = if is_wet { THROWN_WATER_DRAG } else { DRAG };
+            shot.speed = shot.speed.map(|speed| speed * drag);
+        }
+        let way = shot.speed;
+        let block = sight::first_block(&mut self.world, &shot.spot, way);
+        let free = block.map_or(1.0, |(free, _)| free);
+        if let Some(target) = self.first_in_way(shot, free) {
+            return match is_thrown {
+                true => self.splash(shot, free, Some(target)).map(|_| false),
+                false => self.pierce(shot, target),
+            };
+        }
+        if is_thrown && block.is_some() {
+            return self.splash(shot, free, None).map(|_| false);
+        }
+        if block.is_some() {
+            for (i, way) in way.into_iter().enumerate() {
+                let out = if way == 0.0 { 0.0 } else { OUT.copysign(way) };
+                shot.spot.part[i] += way * free - out;
+            }
+            shot.spot.settle();
+            shot.speed = [0.0; 3];
+            (shot.stuck, shot.age, shot.critical) = (true, 0, false);
+            shot.revision = shot.revision.wrapping_add(1);
+            self.hear_shot(shot);
+            return Ok(true);
+        }
+        for (part, way) in shot.spot.part.iter_mut().zip(way) {
+            *part += way;
+        }
+        shot.spot.settle();
+        if !is_thrown {
+            let is_wet = self.world.footing(shot.spot.cell).is_wet();
+            let drag = if is_wet { WATER_DRAG } else { DRAG };
+            shot.speed = way.map(|speed| speed * drag);
+            shot.speed[1] -= GRAVITY;
+        }
+        Ok(shot.spot.cell.y > MIN_Y - 64)
+    }
+
+    /// Whether something is still around a shot that is stuck.
+    fn is_held(&mut self, spot: &Spot) -> bool {
+        const CLOSE: f32 = 0.06;
+        let part = spot.part;
+        let mut corners = (0..8).map(|i| {
+            let side = |axis: usize| if i >> axis & 1 == 0 { -CLOSE } else { CLOSE };
+            [0, 1, 2].map(|axis| part[axis] + side(axis))
+        });
+        corners.any(|corner| {
+            let [x, y, z] = corner.map(floor);
+            let at = Pos {
+                x: spot.cell.x + x,
+                y: spot.cell.y + y,
+                z: spot.cell.z + z,
+            };
+            let height = f32::from(self.world.footing(at).height()) / 16.0;
+            height > corner[1] - y as f32
+        })
+    }
+
+    fn hear_shot(&mut self, shot: &Shot) {
+        let pitch = 1.2 / (0.9 + self.random.below(200) as f32 / 1000.0);
+        let at = shot.spot.exact();
+        self.play(SOUND_ARROW_HIT, NEUTRAL, at, 1.0, pitch);
+    }
+
+    /// Whether something is so far away from whoever shot it that it can hit them too.
+    fn has_left(&self, shot: &Shot) -> bool {
+        const CLOSE: f32 = 1.25;
+        let is_owner = |target: &Target| self.id_of(*target) == Some(shot.by.into());
+        let owner = Target::all().find(is_owner);
+        let place = owner.and_then(|owner| self.place_of(owner));
+        place.is_none_or(|(spot, size)| {
+            sight::enters(shot.speed, shot.spot.to(&spot), size, CLOSE).is_none()
+        })
+    }
+
+    /// The first one that something hits on some part of its way.
+    fn first_in_way(&self, shot: &Shot, free: f32) -> Option<Target> {
+        const NEAR: u32 = 5;
+        // At first, it needs a good aim.
+        let margin = (f32::from(shot.age) - 2.0).max(0.0) / 20.0;
+        let margin = margin.min(0.3);
+        let way = shot.speed.map(|speed| speed * free);
+        let from = &shot.spot;
+        let hits = Target::all().filter_map(|target| {
+            let (spot, size) = self.place_of(target)?;
+            // Most are far away, and whole numbers are faster.
+            if spot.cell.x.abs_diff(from.cell.x) > NEAR || spot.cell.z.abs_diff(from.cell.z) > NEAR
+            {
+                return None;
+            }
+            let share = sight::enters(way, from.to(&spot), size, margin)?;
+            let is_own = !shot.has_left && self.id_of(target) == Some(shot.by.into());
+            (!is_own).then_some((share, target))
+        });
+        let first = hits.min_by(|a, b| a.0.total_cmp(&b.0));
+        first.map(|(_, target)| target)
+    }
+
+    /// Lets an arrow hit someone. Returns whether it is still there.
+    fn pierce(&mut self, shot: &mut Shot, target: Target) -> Result<bool, Failed> {
+        /// How fast it is after it could not hurt anyone.
+        const BOUNCE: f32 = -0.1;
+        let speed = root(shot.speed.iter().map(|c| c * c).sum());
+        let amount = speed * shot.harm;
+        let whole = amount as i32 as f32;
+        let mut amount = if whole < amount { whole + 1.0 } else { whole };
+        if shot.critical {
+            amount += self.random.below(amount as u32 / 2 + 2) as f32;
+        }
+        let foe = self.foe_behind(shot);
+        let felt = match target {
+            Target::Player(slot) => self.hurt(slot, Cause::Arrow, amount, Some(&foe)),
+            Target::Mob(i) => {
+                let act = |game: &mut Self, mob: &mut Mob| {
+                    game.wound(mob, amount, DAMAGE_ARROW, Some(&foe))
+                };
+                self.with_mob(i, act).unwrap_or(Ok(false))?
+            }
+        };
+        if felt {
+            self.hear_shot(shot);
+            let own = self.players.iter_mut().flatten();
+            let mut own = own.filter(|player| player.id == i32::from(shot.by));
+            if let (Target::Player(_), Some(player)) = (target, own.next()) {
+                player.stance.has_hit = true;
+            }
+            return Ok(false);
+        }
+        shot.speed = shot.speed.map(|speed| speed * BOUNCE);
+        shot.revision = shot.revision.wrapping_add(1);
+        Ok(true)
+    }
+
+    /// Who is to blame for what a shot does.
+    fn foe_behind(&self, shot: &Shot) -> Foe {
+        let by = i32::from(shot.by);
+        let mut players = self.players.iter().flatten();
+        let who = match players.find(|player| player.id == by) {
+            Some(player) => Who::Player(player.name),
+            None if shot.keep == Keep::Nobody => Who::Monster(Species::Skeleton),
+            None => Who::Arrow,
+        };
+        Foe {
+            id: by,
+            who,
+            at: shot.spot,
+            disarms: false,
+        }
+    }
+
+    /// Lets something hit the ground or someone that breaks then.
+    #[inline(never)]
+    fn splash(&mut self, shot: &Shot, free: f32, target: Option<Target>) -> Result<(), Failed> {
+        /// Clients show its pieces.
+        const BREAKS: u8 = 3;
+        let mut result = Ok(());
+        if let Some(target) = target {
+            // It doesn't hurt anyone, but animals and monsters are thrown back.
+            let foe = self.foe_behind(shot);
+            if let Target::Mob(i) = target {
+                let act = |game: &mut Self, mob: &mut Mob| {
+                    game.wound(mob, 0.0, DAMAGE_THROWN, Some(&foe))
+                };
+                result = self.with_mob(i, act).unwrap_or(Ok(false)).map(|_| ());
+            }
+        }
+        match shot.kind {
+            Kind::Arrow => {}
+            Kind::Pearl => self.follow(shot),
+            Kind::Snowball => self.tell(shot.id, BREAKS),
+            Kind::Egg(climate) => {
+                let mut spot = shot.spot;
+                for (part, way) in spot.part.iter_mut().zip(shot.speed) {
+                    *part += way * free;
+                }
+                spot.settle();
+                let count = match self.random.below(8) {
+                    0 if self.random.below(32) == 0 => 4,
+                    0 => 1,
+                    _ => 0,
+                };
+                for _ in 0..count {
+                    result = result.and(self.hatch_chick(climate, [spot, shot.spot]));
+                }
+                self.tell(shot.id, BREAKS);
+            }
+        }
+        result
+    }
+
+    /// Takes whoever threw an ender pearl to where it was just before it hit something.
+    fn follow(&mut self, shot: &Shot) {
+        const HARM: f32 = 5.0;
+        let by = i32::from(shot.by);
+        let is_it = |player: &Option<Player>| {
+            let player = player.as_ref();
+            player.is_some_and(|p| p.id == by && p.death.is_none() && p.sleeping.is_none())
+        };
+        let Some(slot) = self.players.iter().position(is_it) else {
+            return;
+        };
+        let at = shot.spot.exact();
+        if let Some(player) = &mut self.players[slot] {
+            player.put_at(at);
+        }
+        self.hurt(slot, Cause::Fall, HARM, None);
+        self.play(SOUND_PLAYER_TELEPORT, PLAYERS, at, 1.0, 1.0);
+    }
+}

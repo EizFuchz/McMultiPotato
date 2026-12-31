@@ -11,6 +11,7 @@ use core::{
 use crate::{
     blocks::{Direction, Pos, is_sign, item_for},
     body::MAX_AIR,
+    bows::PEARL_PAUSE,
     bytes::{Put, Reader, Text, Writer},
     campfires::Campfires,
     clock,
@@ -30,7 +31,7 @@ use crate::{
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
     others::{
-        Items, KnownArrows, KnownFalling, KnownMobs, Others, USES, list_player, write_pose,
+        Items, KnownFalling, KnownMobs, KnownShots, Others, USES, list_player, write_pose,
         write_speed,
     },
     signs::Sign,
@@ -289,7 +290,7 @@ struct Play {
     items: Items,
     falling: KnownFalling,
     mobs: KnownMobs,
-    arrows: KnownArrows,
+    shots: KnownShots,
     shown: Shown,
     /// The player came back to life, and the client doesn't know yet.
     respawned: bool,
@@ -548,7 +549,7 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
     out.packet(true, |p| game.clock.tell(p));
     out.packet(true, |p| game.clock.tell_difficulty(p));
     write_commands(out);
-    write_position(player, 1, out);
+    write_position(player, 1, true, out);
     wait_for_chunks(out);
 }
 
@@ -603,7 +604,7 @@ fn write_commands(out: &mut Writer) {
 }
 
 /// Moves the client's player. The client confirms this with the number.
-fn write_position(player: &Player, number: i32, out: &mut Writer) {
+fn write_position(player: &Player, number: i32, has_turned: bool, out: &mut Writer) {
     use packet::play::clientbound::*;
     out.packet(true, |p| {
         p.varint(PLAYER_POSITION);
@@ -612,9 +613,15 @@ fn write_position(player: &Player, number: i32, out: &mut Writer) {
         for _ in 0..3 {
             p.f64(0.0); // velocity
         }
-        p.f32(player.yaw);
-        p.f32(player.pitch);
-        p.i32(0); // all values are absolute
+        // These bits say that the client adds the direction to its own.
+        const RELATIVE: i32 = 1 << 3 | 1 << 4;
+        let [yaw, pitch] = match has_turned {
+            true => [player.yaw, player.pitch],
+            false => [0.0; 2],
+        };
+        p.f32(yaw);
+        p.f32(pitch);
+        p.i32(if has_turned { 0 } else { RELATIVE });
     });
 }
 
@@ -667,7 +674,7 @@ impl Play {
             items: Items::new(),
             falling: KnownFalling::new(),
             mobs: KnownMobs::new(),
-            arrows: KnownArrows::new(),
+            shots: KnownShots::new(),
             shown: Shown::new(player.map_or(Mode::Creative, |player| player.mode)),
             respawned: false,
             teleports: 1,
@@ -1034,7 +1041,8 @@ impl Play {
                 self.chunks.target = (chunk_of(player.at[0]), chunk_of(player.at[2]));
                 self.placed = false;
                 self.teleports += 1;
-                write_position(player, self.teleports, out);
+                let has_turned = core::mem::take(&mut player.has_turned);
+                write_position(player, self.teleports, has_turned, out);
             }
             self.show_body(player, out);
             self.show_window(player, out);
@@ -1044,7 +1052,7 @@ impl Play {
                 self.window.show_progress(progress, out);
             }
             self.falling.send(&player.at, &game.falling, out);
-            self.arrows.send(&player.at, game.arrows, out);
+            self.shots.send(&player.at, game.shots, out);
         }
         if now >= self.next_look && out.space() >= 1024 {
             self.next_look = now + LOOK_MS;
@@ -1074,7 +1082,7 @@ impl Play {
         });
         player.has_moved = false;
         self.teleports += 1;
-        write_position(player, self.teleports, out);
+        write_position(player, self.teleports, true, out);
         wait_for_chunks(out);
         self.shown = Shown::new(player.mode);
         player.inventory.tell_new();
@@ -1123,6 +1131,21 @@ impl Play {
                 p.varint(COOLDOWN);
                 p.string("minecraft:shield");
                 p.varint(DISARMED.into());
+            });
+        }
+        if core::mem::take(&mut player.stance.has_thrown_pearl) {
+            out.packet(true, |p| {
+                p.varint(COOLDOWN);
+                p.string("minecraft:ender_pearl");
+                p.varint(PEARL_PAUSE.into());
+            });
+        }
+        if core::mem::take(&mut player.stance.has_hit) {
+            out.packet(true, |p| {
+                const HIT: u8 = 6;
+                p.varint(GAME_EVENT);
+                p.u8(HIT);
+                p.f32(0.0);
             });
         }
         let armour = player.inventory.armour().points;

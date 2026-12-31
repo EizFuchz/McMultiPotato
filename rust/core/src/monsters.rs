@@ -15,6 +15,7 @@ use crate::{
     herds::{Climate, Coat, NEW_BORN, Record, Species},
     math::{Turn, root},
     mobs::{DEATH, EYES, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
+    shots::{Kind, Shot},
     sight,
     walking::{Footing, Matter, Motion, Spot},
     world::pos_of,
@@ -494,8 +495,9 @@ impl<F: Flash> Game<'_, F> {
             (part() - part()) * spread
         };
         let speed = way.map(|c| (c / long + luck(SPREAD)) * SPEED);
-        let harm = 2.0 + 0.22 + luck(0.574);
-        self.shoot(mob.id, from, speed, harm);
+        let mut shot = Shot::new(Kind::Arrow, mob.id, from, speed);
+        shot.harm = 2.0 + 0.22 + luck(0.574);
+        self.shoot(shot);
         let pitch = 1.0 / (0.8 + self.random.below(400) as f32 / 1000.0);
         let at = mob.motion.spot.exact();
         self.play(SOUND_SKELETON_SHOOT, HOSTILE, at, 1.0, pitch);

@@ -1,22 +1,25 @@
 //! Shows a client the other players, items on the ground, and blocks that fall.
 
 use crate::{
-    arrows::{Arrow, Arrows, MAX_ARROWS},
     blocks::Pos,
     body::MAX_HEALTH,
     bytes::{Put, Writer},
     falling::{Falling, FallingBlocks, MAX_FALLING},
     game::{MAX_PLAYERS, Player, pack},
     generated::ids::{
-        item::BOW,
+        item::{BLUE_EGG, BOW, BROWN_EGG},
         packet::play::clientbound::*,
-        registry::{ENTITY_ARROW, ENTITY_FALLING_BLOCK, ENTITY_ITEM, ENTITY_PLAYER},
+        registry::{
+            ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL, ENTITY_FALLING_BLOCK, ENTITY_ITEM,
+            ENTITY_PLAYER, ENTITY_SNOWBALL,
+        },
     },
-    herds::Species,
+    herds::{Climate, Species},
     inventory::{HELMET, OTHER_HAND, Stack},
     loose::{Loose, MAX_LOOSE, Pile},
     mobs::{MAX_MOBS, Mob, Mobs},
     monsters::mood,
+    shots::{Kind, MAX_SHOTS, Shot, Shots},
 };
 
 /// The number of the detail of an entity that says whether it uses an item.
@@ -317,14 +320,7 @@ impl Items {
             } else {
                 continue;
             }
-            out.packet(true, |p| {
-                const STACK: [u8; 2] = [8, 7];
-                p.varint(SET_ENTITY_DATA);
-                p.varint(item.id);
-                p.put(&STACK);
-                item.stack.write(p);
-                p.u8(0xFF); // the end
-            });
+            show_item(item.id, item.stack, out);
             *known = (number, item.revision);
         }
     }
@@ -373,27 +369,27 @@ impl KnownFalling {
     }
 }
 
-/// Which arrows a client knows: the number of each entity, or 0, and its last revision.
-pub struct KnownArrows([(u16, u8); MAX_ARROWS]);
+/// Which arrows and thrown things a client knows: the number of each entity, or 0, and its last revision.
+pub struct KnownShots([(u16, u8); MAX_SHOTS]);
 
-impl KnownArrows {
+impl KnownShots {
     pub const fn new() -> Self {
         Self([(0, 0); _])
     }
 
     /// Tells the client what changed since the last time. It lets them fly on its own.
-    pub fn send(&mut self, player: &[f64; 3], arrows: &Arrows, out: &mut Writer) {
+    pub fn send(&mut self, player: &[f64; 3], shots: &Shots, out: &mut Writer) {
         const SPACE: usize = 160;
         const DISTANCE: f64 = 64.0;
-        for (known, arrow) in self.0.iter_mut().zip(arrows.list()) {
+        for (known, shot) in self.0.iter_mut().zip(shots.list()) {
             if out.space() < SPACE {
                 return;
             }
             let near = |place: i32, player: f64| (f64::from(place) - player).abs() < DISTANCE;
             let is_near =
-                |a: &&Arrow| near(a.spot.cell.x, player[0]) && near(a.spot.cell.z, player[2]);
-            let arrow = arrow.as_ref().filter(is_near);
-            let now = arrow.map_or((0, 0), |arrow| (arrow.id, arrow.revision));
+                |a: &&Shot| near(a.spot.cell.x, player[0]) && near(a.spot.cell.z, player[2]);
+            let shot = shot.as_ref().filter(is_near);
+            let now = shot.map_or((0, 0), |shot| (shot.id, shot.revision));
             if *known == now {
                 continue;
             }
@@ -402,37 +398,52 @@ impl KnownArrows {
             }
             let is_new = known.0 != now.0;
             *known = now;
-            let Some(arrow) = arrow else { continue };
-            let (id, at) = (arrow.id.into(), arrow.spot.exact());
+            let Some(shot) = shot else { continue };
+            let (id, at) = (shot.id.into(), shot.spot.exact());
             if is_new {
-                let directions = [arrow.pitch.byte(), arrow.yaw.byte(), 0];
-                let by = arrow.by.into();
-                add_entity(id, ENTITY_ARROW, &at, arrow.speed, directions, by, out);
+                let directions = [shot.pitch.byte(), shot.yaw.byte(), 0];
+                let by = shot.by.into();
+                let kind = match shot.kind {
+                    Kind::Arrow => ENTITY_ARROW,
+                    Kind::Snowball => ENTITY_SNOWBALL,
+                    Kind::Egg(_) => ENTITY_EGG,
+                    Kind::Pearl => ENTITY_ENDER_PEARL,
+                };
+                add_entity(id, kind, &at, shot.speed, directions, by, out);
             } else {
                 out.packet(true, |p| {
                     p.varint(ENTITY_POSITION_SYNC);
                     p.varint(id);
                     p.varint(0); // directly
                     at.iter().for_each(|&c| p.f64(c));
-                    p.f32(arrow.yaw.in_degrees());
-                    p.f32(arrow.pitch.in_degrees());
-                    p.bool(arrow.stuck);
+                    p.f32(shot.yaw.in_degrees());
+                    p.f32(shot.pitch.in_degrees());
+                    p.bool(shot.stuck);
                 });
                 out.packet(true, |p| {
                     p.varint(SET_ENTITY_MOTION);
                     p.varint(id);
-                    write_speed(arrow.speed, p);
+                    write_speed(shot.speed, p);
                 });
             }
-            if arrow.stuck || !is_new {
+            let is_arrow = shot.kind == Kind::Arrow;
+            if is_arrow && (shot.critical || shot.stuck || !is_new) {
                 out.packet(true, |p| {
+                    const CRITICAL: [u8; 2] = [8, 0];
                     const STUCK: [u8; 2] = [10, 8];
                     p.varint(SET_ENTITY_DATA);
                     p.varint(id);
+                    p.put(&CRITICAL);
+                    p.bool(shot.critical);
                     p.put(&STUCK);
-                    p.bool(arrow.stuck);
+                    p.bool(shot.stuck);
                     p.u8(0xFF); // the end
                 });
+            }
+            if let Kind::Egg(climate @ (Climate::Cold | Climate::Warm)) = shot.kind {
+                let is_cold = climate == Climate::Cold;
+                let egg = if is_cold { BLUE_EGG } else { BROWN_EGG };
+                show_item(id, Stack::new(egg.into(), 1), out);
             }
         }
     }
@@ -581,6 +592,18 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
 
 fn appear(item: &Loose, out: &mut Writer) {
     add_entity(item.id, ENTITY_ITEM, &item.at, item.speed, [0; 3], 0, out);
+}
+
+/// Tells the client which item an entity is.
+fn show_item(id: i32, stack: Stack, out: &mut Writer) {
+    out.packet(true, |p| {
+        const STACK: [u8; 2] = [8, 7];
+        p.varint(SET_ENTITY_DATA);
+        p.varint(id);
+        p.put(&STACK);
+        stack.write(p);
+        p.u8(0xFF); // the end
+    });
 }
 
 fn disappear(number: u16, out: &mut Writer) {

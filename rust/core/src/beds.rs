@@ -212,6 +212,7 @@ impl<F: Flash> Game<'_, F> {
             player.put_at(place.0);
             if let Some(yaw) = place.1 {
                 (player.yaw, player.pitch) = (yaw, 0.0);
+                player.has_turned = true;
             }
         }
         result

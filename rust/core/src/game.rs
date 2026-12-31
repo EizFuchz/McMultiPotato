@@ -1,7 +1,6 @@
 //! What all players share: the world, who is there, and the news everyone gets.
 
 use crate::{
-    arrows::Arrows,
     beds::{self, Home, Sleep, Sleepers},
     blasts::Blast,
     blocks::{
@@ -9,6 +8,7 @@ use crate::{
         is_replaceable, is_sign, is_wet,
     },
     body::{Body, Cause, MAX_AIR, Posture, pos},
+    bows::next_arrow,
     bytes::{Put, Writer},
     campfires::Campfires,
     clock::Clock,
@@ -19,7 +19,7 @@ use crate::{
     flowing::{Area, Flow},
     generated::ids::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, SLIME_BLOCK, STONE, WATER},
-        item::{BUCKET, FROGSPAWN, LILY_PAD},
+        item::{BOW, BUCKET, FROGSPAWN, LILY_PAD},
         packet::play::clientbound,
     },
     growing::{Growth, is_near},
@@ -30,6 +30,7 @@ use crate::{
     mining::{self, Random},
     mobs::Mobs,
     places::{self, Condition, Place},
+    shots::Shots,
     terrain::Terrain,
     view,
     walking::Ground,
@@ -107,6 +108,8 @@ pub struct Player {
     pub has_lost_home: bool,
     /// Whether the client doesn't know yet that the server has moved its player.
     pub has_moved: bool,
+    /// Whether the player also looks to another side now.
+    pub has_turned: bool,
     /// Whether the client has to be told that it finished eating.
     pub has_eaten: bool,
     /// Whether the player died a moment ago, so that others don't see them any more.
@@ -200,7 +203,9 @@ impl Player {
     }
 
     pub(crate) fn eyes(&self) -> [f64; 3] {
-        [self.at[0], self.at[1] + 1.62, self.at[2]]
+        let is_bent = self.sneaking && !self.flying;
+        let height = if is_bent { 1.27 } else { 1.62 };
+        [self.at[0], self.at[1] + height, self.at[2]]
     }
 
     /// Where items start that the player throws, and how fast they are.
@@ -252,7 +257,7 @@ pub struct Parts {
     area: Area,
     ground: Ground,
     mobs: Mobs,
-    arrows: Arrows,
+    shots: Shots,
     blast: Blast,
     campfires: Campfires,
     later: Later,
@@ -268,7 +273,7 @@ impl Parts {
             area: Area::new(),
             ground: Ground::new(),
             mobs: Mobs::new(),
-            arrows: Arrows::new(),
+            shots: Shots::new(),
             blast: Blast::new(),
             campfires: Campfires::new(),
             later: Later::new(),
@@ -291,7 +296,7 @@ pub struct Game<'a, F> {
     pub pile: &'a mut Pile,
     pub falling: FallingBlocks,
     pub mobs: &'a mut Mobs,
-    pub arrows: &'a mut Arrows,
+    pub shots: &'a mut Shots,
     pub(crate) blast: &'a mut Blast,
     pub clock: Clock,
     pub containers: &'a mut Containers,
@@ -324,7 +329,7 @@ impl<'a, F: Flash> Game<'a, F> {
             area,
             ground,
             mobs,
-            arrows,
+            shots,
             blast,
             campfires,
             later,
@@ -343,7 +348,7 @@ impl<'a, F: Flash> Game<'a, F> {
             pile,
             falling: FallingBlocks::new(),
             mobs,
-            arrows,
+            shots,
             blast,
             clock,
             containers,
@@ -418,6 +423,7 @@ impl<'a, F: Flash> Game<'a, F> {
             has_new_home: false,
             has_lost_home: false,
             has_moved: false,
+            has_turned: false,
             has_eaten: false,
             gone: false,
             life: 0,
@@ -445,8 +451,8 @@ impl<'a, F: Flash> Game<'a, F> {
             let items = self.pile.items().iter().flatten().map(|item| item.id);
             let blocks = self.falling.get().iter().flatten().map(|b| b.id.into());
             let mobs = self.mobs.list().iter().flatten().map(|mob| mob.id.into());
-            let arrows = self.arrows.list().iter().flatten().map(|a| a.id.into());
-            let mut used = players.chain(items).chain(blocks).chain(mobs).chain(arrows);
+            let shots = self.shots.list().iter().flatten().map(|a| a.id.into());
+            let mut used = players.chain(items).chain(blocks).chain(mobs).chain(shots);
             if !used.any(|used| used == id) {
                 return id;
             }
@@ -586,7 +592,7 @@ impl<'a, F: Flash> Game<'a, F> {
         result = result.and(self.let_fall()).and(self.burn());
         result = result.and(self.cook()).and(self.go_on());
         result = result.and(self.flow()).and(self.grow());
-        result = result.and(self.live_on()).and(self.fly_arrows());
+        result = result.and(self.live_on()).and(self.fly_shots());
         result = result.and(self.go_on_exploding());
         for slot in 0..MAX_PLAYERS {
             let Some(player) = &mut self.players[slot] else {
@@ -624,6 +630,7 @@ impl<'a, F: Flash> Game<'a, F> {
                 left
             });
             let survival = player.mode == Mode::Survival;
+            self.collect_arrows(slot);
             self.hear_armour(slot);
             self.go_on_using(slot);
             if survival {
@@ -1043,6 +1050,8 @@ impl<'a, F: Flash> Game<'a, F> {
         }
         let from = player.at;
         player.at = at.unwrap_or(from);
+        let way = [0, 1, 2].map(|i| (player.at[i] - from[i]) as f32);
+        player.stance.moved = Some((way, self.ticks));
         let body = &mut player.body;
         let y = player.at[1];
         if player.flying {
@@ -1335,16 +1344,24 @@ impl<'a, F: Flash> Game<'a, F> {
         match item {
             BUCKET => return self.fill_bucket(slot, hand),
             LILY_PAD | FROGSPAWN => return self.put_on_water(slot, hand),
+            _ if self.throw(slot, hand, item) => return Ok(()),
             _ => {}
         }
         let since = self.ticks;
         let using = Using { hand, item, since };
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
         if let Some(food) = &Item::of(item).food {
             if survival && player.body.wants(food) {
                 player.using = Some(using);
             }
         } else if Item::of(item).has(BLOCKS) {
             if player.can_block(since) {
+                player.using = Some(using);
+            }
+        } else if item == BOW {
+            if !survival || next_arrow(&player.inventory).is_some() {
                 player.using = Some(using);
             }
         } else if hand != OTHER_HAND {
@@ -1355,8 +1372,12 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// The player let go of the item, or stopped eating before it was done.
     pub fn stop_using(&mut self, slot: usize) {
-        if let Some(player) = &mut self.players[slot] {
-            player.using = None;
+        self.go_on_using(slot); // the player may hold something else by now
+        let player = self.players[slot].as_mut();
+        if let Some(using) = player.and_then(|player| player.using.take())
+            && using.item == BOW
+        {
+            self.release(slot, using.hand, using.since);
         }
     }
 
