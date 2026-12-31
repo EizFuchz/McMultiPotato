@@ -9,7 +9,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 2: done** (2026-12-30). A real 26.3 client stayed in the world for over 20 minutes on the PC version and for 10 minutes on the board.
 - **Milestone 3: done** (2026-12-30). A real 26.3 client walked around the generated world on the PC version and on the board.
 - **Milestone 4: done** (2026-12-30). A real 26.3 client built on the board together with a simulated second player, and everything was still there after the board was unplugged. Two people at once have not been tested yet.
-- **Milestone 5: released as v0.4.0** (2026-12-30). All speed targets are met. The 24-hour test with four simulated players started on the same day and was still running at the release.
+- **Milestone 5: released as v0.4.0** (2026-12-30). All speed targets are met. The 24-hour test with four simulated players ended on 2026-12-31 without a failure.
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
 - **Milestone 6: the first parts of survival mode are released as v0.5.0** (2026-12-30): mining, crafting, chests, furnaces, farming, and flowing water and lava. All of it works with a real 26.3 client on the board, see below.
@@ -555,7 +555,22 @@ Measured with two simulated players on the second board.
 | Until a change is confirmed, during the same test | 13 ms (median), 209 ms (99%) | 10 ms (median), 167 ms (99%) | none |
 | Peak use of the 117 KB Wi-Fi heap | 72 KB | 73 KB | fits |
 | Resets in the middle of building, on the board | 8 of 8 without a lost confirmed change | 4 of 4 | none lost |
-| 24 hours with four simulated players | not tested | running | no failure |
+| 24 hours with four simulated players | not tested | passed, see below | no failure |
+
+**The 24-hour test** ran on board 3 with v0.4.0, until 2026-12-31. Four simulated players flew around, built, left and came back.
+
+| What | Result |
+|---|---|
+| Restarts, lost Wi-Fi connections, failed joins, damaged packets | none |
+| Visits, chunks sent, distance flown | 437, 1.9 million, 1,320 km |
+| Built places compared after coming back | 163,230 blocks in 174 checks, no difference |
+| Wi-Fi heap in use | 47 KB from the first hour to the last, 78 of 117 KB at the peak |
+| How late ticks were | 2 ms (99%), 52 ms at worst |
+| Until a change was confirmed | 11 ms (median), 44 ms (99%) in a typical minute |
+| Changes that were not confirmed within 1.5 to 3 seconds | 7 of 272,227, in 3 of the 1,440 minutes |
+
+- **The Wi-Fi paused now and then**, for up to 7 seconds. In 38 minutes, a confirmation took longer than a second. The 7 late ones belong to such pauses. The server went on during all of them, since no tick was more than 52 ms late, and the Wi-Fi connection stayed. What caused the pauses is unknown.
+- **Later versions have not been tested for that long.** They do much more, and leave less memory for the Wi-Fi.
 
 - **Loading code from flash was the real cost.** Flash delivers about 10 MB/s, so large unrolled code takes longer to load than to run. Small loops in instruction RAM won, and most of the speed came from doing less: noise for a whole chunk at once, layers as differences, and the compressor finding repetitions in whole words.
 - **The landscape is the same as before**, checked with 40,000 chunks, so existing worlds still fit what was built in them.
