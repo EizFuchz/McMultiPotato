@@ -5,11 +5,14 @@
 //! as if they were blocks. That way they are as safe from power cuts as everything that was built.
 
 use crate::{
+    beds::Home,
+    blocks::Pos,
     body::MAX_HEALTH,
     edits::{Edits, Failed, Flash, MAX_NUMBERS},
     game::{Mode, Name},
     inventory::{Inventory, SLOTS, Stack},
     items::Item,
+    math::Turn,
     terrain::MIN_Y,
 };
 
@@ -23,6 +26,12 @@ const PART_BITS: usize = 13;
 
 /// Three coordinates, the direction, and a checksum.
 const NUMBERS: usize = 3 * PARTS + 2;
+
+/// The player's bed: X and Z in two parts each, then the height and where the player looked. All are
+/// 0 if there is none.
+const HOME: usize = NUMBERS;
+const HOME_NUMBERS: usize = 5;
+const _: () = assert!(HOME + HOME_NUMBERS <= ITEMS);
 
 /// Further numbers for the inventory: the item in each slot, how many, and the selected place.
 ///
@@ -46,6 +55,7 @@ pub struct Condition {
     pub health: f32,
     pub food: u8,
     pub saturation: f32,
+    pub home: Option<Home>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +119,38 @@ impl Place {
     }
 }
 
+/// More than the world is wide.
+const FAR: i32 = 1 << (2 * PART_BITS - 1);
+/// Directions for the way out of bed: this many bits of a full turn.
+const LOOK_BITS: usize = 6;
+
+fn numbers_of_home(home: &Home) -> [u16; HOME_NUMBERS] {
+    let parts = |c: i32| {
+        let c = (c + FAR) as u32;
+        let low = c & ((1 << PART_BITS) - 1);
+        [low as u16, (c >> PART_BITS) as u16]
+    };
+    let ([a, b], [c, d]) = (parts(home.bed.x), parts(home.bed.z));
+    let look = Turn::degrees(home.yaw).0 >> (u16::BITS as usize - LOOK_BITS);
+    let height = (home.bed.y - MIN_Y + 1) as u16;
+    [a, b, c, d, height << LOOK_BITS | look]
+}
+
+fn home_from_numbers(numbers: &[u16; HOME_NUMBERS]) -> Option<Home> {
+    let join = |low: u16, high: u16| (i32::from(high) << PART_BITS | i32::from(low)) - FAR;
+    let &[a, b, c, d, last] = numbers;
+    let height = i32::from(last >> LOOK_BITS)
+        .checked_sub(1)
+        .filter(|&y| y >= 0)?;
+    let bed = Pos {
+        x: join(a, b),
+        y: height + MIN_Y,
+        z: join(c, d),
+    };
+    let yaw = Turn(last << (u16::BITS as usize - LOOK_BITS)).in_degrees();
+    Some(Home { bed, yaw })
+}
+
 /// Where a player was, what they had and how they were. There is no place if they are new, or fell
 /// out of the world, and no condition if nothing is known about it.
 pub fn load<F: Flash>(
@@ -143,6 +185,7 @@ pub fn load<F: Flash>(
         health: (f32::from(known(HEALTH).unwrap_or(2000)) / 100.0).clamp(0.5, MAX_HEALTH),
         food: known(FOOD).unwrap_or(20).min(20) as u8,
         saturation: (f32::from(known(SATURATION).unwrap_or(0)) / 100.0).min(20.0),
+        home: numbers[HOME..].first_chunk().and_then(home_from_numbers),
     });
     (place.filter(is_fine), inventory, condition)
 }
@@ -165,6 +208,9 @@ pub fn save<F: Flash>(
         numbers[ITEMS + slot] = stack.item;
         numbers[COUNTS + slot] = stack.count.into();
         numbers[DAMAGES + slot] = stack.damage;
+    }
+    if let Some(home) = &condition.home {
+        numbers[HOME..][..HOME_NUMBERS].copy_from_slice(&numbers_of_home(home));
     }
     numbers[SURVIVAL] = 1 + u16::from(condition.mode == Mode::Survival);
     numbers[HEALTH] = 1 + (condition.health * 100.0) as u16;

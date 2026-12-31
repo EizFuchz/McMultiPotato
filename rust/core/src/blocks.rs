@@ -313,7 +313,7 @@ impl Direction {
     }
 
     /// The next horizontal direction to the right.
-    fn clockwise(self) -> Self {
+    pub(crate) fn clockwise(self) -> Self {
         match self {
             North => East,
             East => South,

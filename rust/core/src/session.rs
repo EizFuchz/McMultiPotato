@@ -29,7 +29,10 @@ use crate::{
     },
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
-    others::{Items, KnownArrows, KnownFalling, KnownMobs, Others, USES, list_player, write_speed},
+    others::{
+        Items, KnownArrows, KnownFalling, KnownMobs, Others, USES, list_player, write_pose,
+        write_speed,
+    },
     signs::Sign,
     varint,
     world::World,
@@ -310,6 +313,7 @@ struct Shown {
     burning: bool,
     /// See [`Player::use_flags`].
     uses: u8,
+    asleep: bool,
     armour: u8,
     /// How many hits per 10 seconds are possible.
     pace: u8,
@@ -545,6 +549,7 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
     out.packet(true, |p| game.clock.tell_difficulty(p));
     write_commands(out);
     write_position(player, 1, out);
+    wait_for_chunks(out);
 }
 
 const OVERWORLD: &str = "minecraft:overworld";
@@ -611,6 +616,11 @@ fn write_position(player: &Player, number: i32, out: &mut Writer) {
         p.f32(player.pitch);
         p.i32(0); // all values are absolute
     });
+}
+
+/// Lets the client show the world as soon as it knows the chunks around its player.
+fn wait_for_chunks(out: &mut Writer) {
+    use packet::play::clientbound::*;
     out.packet(true, |p| {
         const START_WAITING_FOR_CHUNKS: u8 = 13;
         p.varint(GAME_EVENT);
@@ -628,6 +638,7 @@ impl Shown {
             air: MAX_AIR,
             burning: false,
             uses: 0,
+            asleep: false,
             armour: 0,
             pace: PACE,
         }
@@ -690,7 +701,7 @@ impl Play {
         match id {
             ACCEPT_TELEPORTATION => self.placed = packet.varint()? == self.teleports,
             MOVE_PLAYER_POS | MOVE_PLAYER_POS_ROT | MOVE_PLAYER_ROT | MOVE_PLAYER_STATUS_ONLY
-                if self.placed =>
+                if self.placed && !player.has_moved && player.sleeping.is_none() =>
             {
                 let mut new_place = None;
                 if matches!(id, MOVE_PLAYER_POS | MOVE_PLAYER_POS_ROT) {
@@ -717,6 +728,10 @@ impl Play {
             PLAYER_COMMAND => {
                 packet.varint()?; // the player
                 match packet.varint()? {
+                    0 => {
+                        let result = game.get_up(self.slot);
+                        self.failed = result.err().or(self.failed.take());
+                    }
                     1 => player.sprinting = true,
                     2 => player.sprinting = false,
                     _ => {}
@@ -980,6 +995,28 @@ impl Play {
             if let Some(hint) = player.hint.take() {
                 out.packet(true, |p| chat_message(p, &[hint]));
             }
+            if let Some(notice) = player.notice.take() {
+                out.packet(true, |p| {
+                    p.varint(SYSTEM_CHAT);
+                    p.translated(&["block.minecraft.bed.", notice], &[]);
+                    p.bool(true); // above the hotbar
+                });
+            }
+            if core::mem::take(&mut player.has_new_home) {
+                out.packet(true, |p| {
+                    p.varint(SYSTEM_CHAT);
+                    p.translated(&["block.minecraft.set_spawn"], &[]);
+                    p.bool(false); // not above the hotbar
+                });
+            }
+            if core::mem::take(&mut player.has_lost_home) {
+                out.packet(true, |p| {
+                    const HAS_NO_HOME: u8 = 0;
+                    p.varint(GAME_EVENT);
+                    p.u8(HAS_NO_HOME);
+                    p.f32(0.0);
+                });
+            }
             // The client has to know the sign first.
             if let (true, None, Some((at, front))) =
                 (player.has_new_sign, self.done, player.writing)
@@ -993,6 +1030,11 @@ impl Play {
             }
             if core::mem::take(&mut self.respawned) {
                 self.respawn(player, out);
+            } else if core::mem::take(&mut player.has_moved) {
+                self.chunks.target = (chunk_of(player.at[0]), chunk_of(player.at[2]));
+                self.placed = false;
+                self.teleports += 1;
+                write_position(player, self.teleports, out);
             }
             self.show_body(player, out);
             self.show_window(player, out);
@@ -1030,8 +1072,10 @@ impl Play {
             write_spawn(p, player.mode);
             p.u8(0); // keeps nothing of the old player
         });
+        player.has_moved = false;
         self.teleports += 1;
         write_position(player, self.teleports, out);
+        wait_for_chunks(out);
         self.shown = Shown::new(player.mode);
         player.inventory.tell_new();
         self.new_selection = player.inventory.selected() != 0;
@@ -1094,6 +1138,16 @@ impl Play {
                 p.varint(SET_ENTITY_DATA);
                 p.varint(player.id);
                 p.put(&[USES, 0, uses, 0xFF]);
+            });
+        }
+        let asleep = player.sleeping.is_some();
+        if shown.asleep != asleep {
+            shown.asleep = asleep;
+            out.packet(true, |p| {
+                p.varint(SET_ENTITY_DATA);
+                p.varint(player.id);
+                write_pose(player, p);
+                p.u8(0xFF); // the end
             });
         }
         let has_stopped = core::mem::take(&mut player.stance.has_stopped);

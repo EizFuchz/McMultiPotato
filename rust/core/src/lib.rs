@@ -12,6 +12,7 @@
 extern crate std;
 
 pub mod arrows;
+pub mod beds;
 pub mod blasts;
 pub mod blocks;
 pub mod body;

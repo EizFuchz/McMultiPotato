@@ -16,6 +16,8 @@ pub const DAY: u32 = 24_000;
 
 /// The time is stored as if it were blocks of this chunk, which is far outside the world.
 const STORED: Chunk = (i32::MAX - 3, 0);
+/// Stored numbers can't be much larger than this many bits allow, so the time needs three of them.
+const PART_BITS: u32 = 15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clock {
@@ -36,21 +38,24 @@ impl Clock {
 
     /// The time when the world was used last.
     pub fn load<F: Flash>(edits: &mut Edits<F>) -> Self {
-        let mut numbers = [0; 3];
-        let is_known = edits.load_numbers(STORED, &mut numbers).is_ok() && numbers != [0; 3];
+        let mut numbers = [0; 4];
+        let is_known = edits.load_numbers(STORED, &mut numbers).is_ok() && numbers != [0; 4];
         if !is_known {
             return Self::new();
         }
-        let [low, high, peaceful] = numbers;
+        let [low, middle, peaceful, high] = numbers;
+        let parts = [high, middle, low].map(u32::from);
         Self {
-            time: u32::from(high) << 16 | u32::from(low),
+            time: (parts.iter()).fold(0, |time: u32, part| (time << PART_BITS).wrapping_add(*part)),
             peaceful: peaceful != 0,
         }
     }
 
     pub fn store<F: Flash>(&self, edits: &mut Edits<F>) -> Result<(), Failed> {
-        let time = [self.time as u16, (self.time >> 16) as u16];
-        edits.store_numbers(STORED, 0, &[time[0], time[1], self.peaceful.into()])
+        let part =
+            |number: u32| (self.time >> (number * PART_BITS)) as u16 & ((1 << PART_BITS) - 1);
+        let numbers = [part(0), part(1), self.peaceful.into(), part(2)];
+        edits.store_numbers(STORED, 0, &numbers)
     }
 
     pub fn tick(&mut self) {
@@ -84,6 +89,11 @@ impl Clock {
             DAWN.. => DARKEST * (LONG - (time - DAWN)) / LONG,
         };
         15 - darkness as u8
+    }
+
+    /// Whether it is dark enough for sleeping.
+    pub fn is_dark(&self) -> bool {
+        self.sky() < 12
     }
 
     /// Whether the sun is strong enough to burn monsters.

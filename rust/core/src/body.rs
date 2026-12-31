@@ -3,7 +3,11 @@
 use crate::{
     blocks::{Block, Blocks, Pos, flags, is_wet},
     generated::ids::{
-        block::{CACTUS, CAMPFIRE, FIRE, LAVA, MAGMA_BLOCK, SOUL_CAMPFIRE, SOUL_FIRE},
+        block::{
+            BLACK_STAINED_GLASS, CACTUS, CAMPFIRE, CARVED_PUMPKIN, DIRT_PATH, FARMLAND, FIRE,
+            GLASS, JACK_O_LANTERN, LAVA, MAGMA_BLOCK, MELON, PUMPKIN, SOUL_CAMPFIRE, SOUL_FIRE,
+            TINTED_GLASS, WHITE_STAINED_GLASS,
+        },
         registry::*,
     },
     items::Food,
@@ -126,6 +130,7 @@ impl Cause {
 pub struct Posture {
     pub sneaking: bool,
     pub sprinting: bool,
+    pub sleeping: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,17 +257,21 @@ impl Body {
         const UPRIGHT: (f64, f64) = (1.62, 1.8);
         const BENT: (f64, f64) = (1.27, 1.5);
         const FLAT: (f64, f64) = (0.4, 0.6);
+        const LYING: (f64, f64) = (0.2, 0.2);
         let mut block = |height: f64| world.block(pos([at[0], at[1] + height, at[2]]));
         // Players bend down, or even crawl, where there is no space to stand.
         let sizes: &[(f64, f64)] = match posture {
             Posture {
                 sprinting: true, ..
             } if is_wet(block(0.0)) => &[],
+            Posture { sleeping: true, .. } => &[LYING],
             Posture { sneaking: true, .. } => &[BENT],
             _ => &[UPRIGHT, BENT],
         };
         let mut upright = sizes.iter().map(|&(eyes, height)| (block(eyes), height));
-        let found = upright.find(|&(state, _)| !is_wall(state));
+        let is_free =
+            |state| !Block::of(state).has(flags::SOLID) || !Block::of(state).has(flags::FULL);
+        let found = upright.find(|&(state, _)| is_free(state));
         let (eyes, height) = found.unwrap_or_else(|| (block(FLAT.0), FLAT.1));
         self.under_water = is_wet(eyes);
         (eyes, height)
@@ -357,9 +366,14 @@ fn for_each_touched(at: &[f64; 3], height: f64, mut touch: impl FnMut(Pos)) {
 }
 
 /// Whether nobody can breathe in a block.
-fn is_wall(state: u16) -> bool {
+pub(crate) fn is_wall(state: u16) -> bool {
     let block = Block::of(state);
-    block.has(flags::SOLID) && block.has(flags::FULL)
+    match block.default {
+        GLASS | TINTED_GLASS | WHITE_STAINED_GLASS..=BLACK_STAINED_GLASS => false,
+        // Fences don't connect to these, so they don't count as full.
+        DIRT_PATH | FARMLAND | MELON | PUMPKIN | CARVED_PUMPKIN | JACK_O_LANTERN => true,
+        _ => block.has(flags::SOLID) && block.has(flags::FULL),
+    }
 }
 
 /// The block that contains a position.

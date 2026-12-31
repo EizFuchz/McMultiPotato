@@ -2,6 +2,7 @@
 
 use crate::{
     arrows::Arrows,
+    beds::{self, Home, Sleep, Sleepers},
     blasts::Blast,
     blocks::{
         self, Block, Blocks, Changes, Click, Direction, Draft, Pos, Property, flags, is_climbable,
@@ -95,6 +96,17 @@ pub struct Player {
     pub death: Option<Death>,
     /// Something to say to this player only.
     pub hint: Option<&'static str>,
+    /// Why the player can't sleep now, if they don't know yet: the end of the name of a text that
+    /// the client has.
+    pub notice: Option<&'static str>,
+    /// The player's bed, if they are in it.
+    pub sleeping: Option<Sleep>,
+    pub home: Option<Home>,
+    /// Whether the player has to be told that this is their home now, or that it is gone.
+    pub has_new_home: bool,
+    pub has_lost_home: bool,
+    /// Whether the client doesn't know yet that the server has moved its player.
+    pub has_moved: bool,
     /// Whether the client has to be told that it finished eating.
     pub has_eaten: bool,
     /// Whether the player died a moment ago, so that others don't see them any more.
@@ -133,8 +145,16 @@ impl Player {
             health: self.body.health,
             food: self.body.food,
             saturation: self.body.saturation,
+            home: self.home,
         };
         places::save(edits, &self.name, &place, &self.inventory, &condition)
+    }
+
+    /// Puts the player somewhere, without a fall.
+    pub(crate) fn put_at(&mut self, at: [f64; 3]) {
+        self.at = at;
+        self.body.peak = at[1];
+        self.has_moved = true;
     }
 
     pub fn look(&mut self, yaw: f32, pitch: f32) {
@@ -174,7 +194,8 @@ impl Player {
     fn posture(&self) -> Posture {
         Posture {
             sneaking: self.sneaking,
-            sprinting: self.sprinting,
+            sprinting: self.sprinting && self.sleeping.is_none(),
+            sleeping: self.sleeping.is_some(),
         }
     }
 
@@ -208,7 +229,7 @@ impl Player {
     /// Whether a solid block at this place would touch the player.
     pub(crate) fn is_in(&self, at: Pos) -> bool {
         const HALF_WIDTH: f64 = 0.3;
-        const HEIGHT: f64 = 1.8;
+        let height = if self.sleeping.is_some() { 0.2 } else { 1.8 };
         /// The last known position lags behind when someone jumps to put a block below.
         const JUMP: f64 = 0.3;
         let beside = |player: f64, block: i32| {
@@ -216,7 +237,7 @@ impl Player {
             player + HALF_WIDTH <= block || player - HALF_WIDTH >= block + 1.0
         };
         let (feet, bottom) = (self.at[1], f64::from(at.y));
-        let clear = feet + JUMP >= bottom + 1.0 || feet + HEIGHT <= bottom;
+        let clear = feet + JUMP >= bottom + 1.0 || feet + height <= bottom;
         !(beside(self.at[0], at.x) || beside(self.at[2], at.z) || clear)
     }
 }
@@ -283,6 +304,7 @@ pub struct Game<'a, F> {
     pub flow: &'a mut Flow,
     pub campfires: &'a mut Campfires,
     pub(crate) later: &'a mut Later,
+    pub(crate) sleepers: Sleepers,
     last_id: i32,
     /// How often [`Game::tidy_up`] was called.
     rounds: usize,
@@ -332,6 +354,7 @@ impl<'a, F: Flash> Game<'a, F> {
             flow,
             campfires,
             later,
+            sleepers: Sleepers::default(),
             last_id: 0,
             rounds: 0,
         }
@@ -366,11 +389,13 @@ impl<'a, F: Flash> Game<'a, F> {
         });
         let mut body = Body::new(place.at[1]);
         let mut mode = Mode::Creative;
+        let mut home = None;
         if let Some(condition) = condition {
             mode = condition.mode;
             body.health = condition.health;
             body.food = condition.food;
             body.saturation = condition.saturation;
+            home = condition.home;
         }
         self.players[slot] = Some(Player {
             id: self.new_id(),
@@ -387,6 +412,12 @@ impl<'a, F: Flash> Game<'a, F> {
             inventory,
             death: None,
             hint: None,
+            notice: None,
+            sleeping: None,
+            home,
+            has_new_home: false,
+            has_lost_home: false,
+            has_moved: false,
             has_eaten: false,
             gone: false,
             life: 0,
@@ -470,7 +501,7 @@ impl<'a, F: Flash> Game<'a, F> {
     /// Stores how a player is doing, and what they have open. Both at the same time, because items
     /// may have moved from one to the other.
     #[inline(never)]
-    fn save(&mut self, slot: usize) -> Result<(), Failed> {
+    pub(crate) fn save(&mut self, slot: usize) -> Result<(), Failed> {
         let Some(player) = &self.players[slot] else {
             return Ok(());
         };
@@ -484,7 +515,7 @@ impl<'a, F: Flash> Game<'a, F> {
         self.respawn(slot); // only if the player is dead
         self.stop_digging(slot);
         // The next one who opens it reports it if something can't be stored.
-        let _ = self.close(slot);
+        let _ = self.get_up(slot).and(self.close(slot));
         if let Some(player) = self.players[slot].take() {
             // If that fails, the player starts at the spawn point again.
             let _ = player.save(&mut self.world.edits);
@@ -551,7 +582,8 @@ impl<'a, F: Flash> Game<'a, F> {
             self.tell_time();
         }
         self.pile.tick(&mut self.world);
-        let mut result = self.let_fall().and(self.burn());
+        let mut result = self.sleep();
+        result = result.and(self.let_fall()).and(self.burn());
         result = result.and(self.cook()).and(self.go_on());
         result = result.and(self.flow()).and(self.grow());
         result = result.and(self.live_on()).and(self.fly_arrows());
@@ -1044,10 +1076,12 @@ impl<'a, F: Flash> Game<'a, F> {
         let height = body.move_to(y, on_ground);
         let below = pos([player.at[0], y - 0.2, player.at[2]]);
         if height > SAFE {
-            let softness = match self.world.block(below) {
-                SLIME_BLOCK => 0.0,
-                HAY_BLOCK | HONEY_BLOCK => 0.2,
-                _ => 1.0,
+            let state = self.world.block(below);
+            let (height, softness) = match state {
+                SLIME_BLOCK => (height, 0.0),
+                HAY_BLOCK | HONEY_BLOCK => (height, 0.2),
+                _ if beds::is_springy(state) => (height * 0.5, 1.0),
+                _ => (height, 1.0),
             };
             let damage = ((height - SAFE + 1e-6) * softness) as i32;
             if damage > 0 {

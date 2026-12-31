@@ -394,6 +394,7 @@ const FRESH: Condition = Condition {
     health: 20.0,
     food: 20,
     saturation: 5.0,
+    home: None,
 };
 
 /// A power cut while the place of a player is stored must not mix up two places.

@@ -132,6 +132,7 @@ const SOUNDS: &[&str] = &[
     "block.sign.waxed_interact_fail",
     "block.stone_button.click_off",
     "block.stone_button.click_on",
+    "block.straw_bed.break_leave",
     "block.sweet_berry_bush.pick_berries",
     "block.wooden_button.click_off",
     "block.wooden_button.click_on",

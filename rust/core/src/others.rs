@@ -6,7 +6,7 @@ use crate::{
     body::MAX_HEALTH,
     bytes::{Put, Writer},
     falling::{Falling, FallingBlocks, MAX_FALLING},
-    game::{MAX_PLAYERS, Player},
+    game::{MAX_PLAYERS, Player, pack},
     generated::ids::{
         item::BOW,
         packet::play::clientbound::*,
@@ -21,6 +21,32 @@ use crate::{
 
 /// The number of the detail of an entity that says whether it uses an item.
 pub const USES: u8 = 8;
+
+/// How a player holds their body.
+const POSE: u8 = 6;
+/// The bed that a player sleeps in.
+const BED: u8 = 14;
+
+/// Writes the details of a player's entity that say whether they lie in bed.
+pub fn write_pose(player: &Player, p: &mut Writer) {
+    const POSES: u8 = 20;
+    const PLACES: u8 = 11;
+    const STANDING: i32 = 0;
+    const SLEEPING: i32 = 2;
+    const SNEAKING: i32 = 5;
+    p.put(&[POSE, POSES]);
+    let bed = player.sleeping.map(|sleep| sleep.at);
+    p.varint(match bed {
+        Some(_) => SLEEPING,
+        None if player.sneaking => SNEAKING,
+        None => STANDING,
+    });
+    p.put(&[BED, PLACES]);
+    p.bool(bed.is_some());
+    if let Some(at) = bed {
+        p.i64(pack(at));
+    }
+}
 
 /// Positions in the protocol's steps for small moves: 1/4096 of a block.
 const STEPS: f64 = 4096.0;
@@ -45,6 +71,7 @@ struct Seen {
     pitch: u8,
     flags: u8,
     sneaking: bool,
+    asleep: bool,
     dead: bool,
     life: u8,
     /// See [`Player::use_flags`].
@@ -62,6 +89,7 @@ impl Seen {
             pitch: angle(player.pitch),
             flags: player.flags(),
             sneaking: player.sneaking,
+            asleep: player.sleeping.is_some(),
             dead: player.death.is_some(),
             life: player.life,
             uses: player.use_flags(),
@@ -160,19 +188,15 @@ impl Known {
             }
             _ => {}
         }
-        let looks = |seen: &Seen| (seen.flags, seen.sneaking, seen.dead, seen.uses);
+        let looks = |seen: &Seen| (seen.flags, seen.sneaking, seen.asleep, seen.dead, seen.uses);
         if old.is_none_or(|old| looks(&old) != looks(&now)) {
-            const POSE: u8 = 20;
-            const STANDING: i32 = 0;
-            const SNEAKING: i32 = 5;
             const HEALTH: u8 = 9;
             const ALL_SKIN_LAYERS: u8 = 0x7F;
             out.packet(true, |p| {
                 p.varint(SET_ENTITY_DATA);
                 p.varint(id);
                 p.put(&[0, 0, now.flags]);
-                p.put(&[6, POSE]);
-                p.varint(if now.sneaking { SNEAKING } else { STANDING });
+                write_pose(player, p);
                 p.put(&[USES, 0, now.uses]);
                 p.put(&[HEALTH, 3]);
                 p.f32(if now.dead { 0.0 } else { MAX_HEALTH });

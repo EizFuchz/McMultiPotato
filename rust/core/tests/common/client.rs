@@ -183,10 +183,19 @@ impl TestClient {
         let mut p = Reader(contents);
         match *id {
             ANIMATE => {
-                // Real clients leave if anyone but a player wakes up, which is number 0.
+                // Real clients leave if anyone but a player wakes up.
+                const WAKES_UP: u8 = 0;
                 const CRITICAL_HITS: [u8; 2] = [1, 2];
-                p.varint().unwrap();
-                assert!(CRITICAL_HITS.contains(&p.u8().unwrap()));
+                let id = p.varint().unwrap();
+                let action = p.u8().unwrap();
+                let game = self.game.borrow();
+                let is_mob = game
+                    .mobs
+                    .list()
+                    .iter()
+                    .flatten()
+                    .any(|mob| i32::from(mob.id) == id);
+                assert!(CRITICAL_HITS.contains(&action) || action == WAKES_UP && !is_mob);
             }
             LEVEL_CHUNK_WITH_LIGHT => {
                 let position = p.i64().unwrap();

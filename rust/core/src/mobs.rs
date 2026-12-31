@@ -6,7 +6,7 @@
 
 use crate::{
     blocks::{Blocks, Direction, Pos},
-    body::Cause,
+    body::{Cause, is_wall},
     bytes::Put,
     edits::{Failed, Flash},
     fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, Who, away_from, soften},
@@ -1529,7 +1529,9 @@ impl<F: Flash> Game<'_, F> {
         }
         let mut eyes = spot;
         eyes.rise(mob.eyes());
-        let is_stuck = self.world.footing(eyes.cell).height() >= Footing::FULL;
+        // Looking up the block itself takes longer, and is rarely necessary.
+        let is_stuck = self.world.footing(eyes.cell).height() >= Footing::FULL
+            && is_wall(self.world.block(eyes.cell));
         if is_stuck {
             self.harm(mob, 1.0, DAMAGE_IN_WALL)?;
         }

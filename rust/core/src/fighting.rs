@@ -222,6 +222,12 @@ impl<F: Flash> Game<'_, F> {
         if !player.is_prey(ticks) {
             return false;
         }
+        if player.sleeping.is_some() {
+            let _ = self.get_up(slot); // the next one who changes something there reports errors
+        }
+        let Some(player) = &self.players[slot] else {
+            return false;
+        };
         let has_helmet = !player.inventory.get(HELMET).is_empty();
         let is_blocked = by.is_some_and(|foe| self.block(slot, amount, foe));
         if is_blocked {
@@ -340,7 +346,8 @@ impl<F: Flash> Game<'_, F> {
     fn die(&mut self, slot: usize, cause: Cause) {
         const MEMORY: u32 = 100;
         self.stop_digging(slot);
-        let _ = self.close(slot); // the next one who opens it reports what goes wrong
+        // The next one who changes something there reports what goes wrong.
+        let _ = self.get_up(slot).and(self.close(slot));
         let Some(player) = &mut self.players[slot] else {
             return;
         };
@@ -386,15 +393,26 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// Brings a dead player back at the spawn point. Returns whether the player was dead.
+    /// Brings a dead player back at their bed or the spawn point. Returns whether the player was
+    /// dead.
     pub fn respawn(&mut self, slot: usize) -> bool {
-        if !(self.players[slot].as_ref()).is_some_and(|player| player.death.is_some()) {
+        let player = self.players[slot].as_ref();
+        let Some(player) = player.filter(|player| player.death.is_some()) else {
             return false;
-        }
-        let (x, y, z) = self.free_spawn();
+        };
+        let home = player.home;
+        let place = home.and_then(|home| self.at_home(home));
+        let at = place.map(|place| place.0).unwrap_or_else(|| {
+            let (x, y, z) = self.free_spawn();
+            [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5]
+        });
         if let Some(player) = &mut self.players[slot] {
-            player.at = [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5];
-            player.body = Body::new(y.into());
+            match place {
+                Some((_, yaw)) => (player.yaw, player.pitch) = (yaw, 0.0),
+                None => player.has_lost_home = player.home.take().is_some(),
+            }
+            player.at = at;
+            player.body = Body::new(at[1]);
             player.death = None;
             player.gone = false;
             player.life = player.life.wrapping_add(1);
@@ -409,10 +427,12 @@ impl<F: Flash> Game<'_, F> {
         match target {
             Target::Player(slot) => {
                 let player = self.players[slot].as_ref()?;
-                let size = Size {
-                    half: 0.3,
-                    height: if player.sneaking { 1.5 } else { 1.8 },
+                let (half, height) = match () {
+                    _ if player.sleeping.is_some() => (0.1, 0.2),
+                    _ if player.sneaking => (0.3, 1.5),
+                    _ => (0.3, 1.8),
                 };
+                let size = Size { half, height };
                 (player.death.is_none()).then(|| (Spot::new(player.at), size))
             }
             Target::Mob(i) => {

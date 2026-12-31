@@ -1,6 +1,7 @@
 //! What a click on a block does, apart from doors and windows.
 
 use crate::{
+    beds,
     blocks::{
         Block, Blocks, Changes, Click, Direction, Draft, FALSE, FIRST_HEAD, Need, Pos, Property,
         TRUE, flags, is_replaceable, is_sign, is_source, is_wet,
@@ -230,6 +231,7 @@ impl<F: Flash> Game<'_, F> {
                     return Ok(false);
                 }
             }
+            _ if beds::is_bed(state) => self.use_bed(slot, at)?,
             _ if is_sign(state) => {
                 let hangs = |block: &Block| block.rule == crate::blocks::Rule::HangingSign;
                 let continues = hangs(block)

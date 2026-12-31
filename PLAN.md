@@ -19,13 +19,12 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 
 ### What still fits on the current board
 
-Researched on 2026-12-31. None of this is built yet. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
+Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
 **Larger steps that build on what is there:**
 
 | Step | What it can use |
 |---|---|
-| Sleep, and wake up at the bed after dying | Day and night, stored places |
 | Bows for players, snowballs, eggs, ender pearls | Arrows of skeletons |
 | TNT | Explosions, falling blocks |
 | Experience and levels | Items that lie around. Enchanting needs it later |
@@ -37,7 +36,29 @@ Researched on 2026-12-31. None of this is built yet. One player can test all of 
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
 
-### v0.7: room for more (in progress)
+### v0.7: sleep, bows and TNT (in progress)
+
+**Sleep in beds**, with the rules of the original game:
+
+- **The night is over once everyone sleeps** for 5 seconds. Everybody sees above the hotbar how many are in bed, and sees the others lie there.
+- **Not every bed will do:** not by day, from too far away, below a block, with monsters around, or if somebody else is in it. The client says why.
+- **Players come back to life beside their bed**, also after a restart. If it is gone or walled in, they start where everyone does, and hear about it.
+- **Getting up** looks for a safe place around the bed in the same order as the original. Being hurt, leaving, the morning and a broken bed end the sleep too.
+- **The new bed of straw** works for one night. It is gone in the morning, and nobody comes back to life beside it.
+- **Beds and shelf mushrooms halve the height of a fall.**
+- The original marks a bed as taken in the world itself. Here, the server only looks at who sleeps where, so nothing has to be stored every night.
+
+**Two mistakes of all earlier versions are fixed:**
+
+- **The time of day could be wrong after a restart**, once a world was played for more than 36 minutes. The storage can't hold numbers that large, and the time was stored as if it could.
+- **Nobody suffocates in glass any more**, but in pumpkins, melons, farmland and dirt paths.
+
+| Check | Result |
+|---|---|
+| Two simulated players who sleep for three nights on the board, die and come back | in bed 19 ms after the click at most, no problems |
+| Everything they received, read by the original game's code | no errors |
+| Size of the firmware | 11 KB more |
+| Deepest calls on the first core | need 14.7 of the 17.8 KB of stack |
 
 **The compiler copies fewer functions into their callers** (`-inline-threshold=25` instead of 225, in `rust/firmware/.cargo/config.toml`), and crash messages contain no file names and lines anymore. The firmware shrank by 175 KB and is about as fast as before. Every setting was measured twice on the board, in the same empty world: two players who build at random, four players at night with 16 more monsters, and two players who fly.
 
