@@ -14,6 +14,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
 - **Milestone 6: the first parts of survival mode are released as v0.5.0** (2026-12-30): mining, crafting, chests, furnaces, farming, and flowing water and lava. All of it works with a real 26.3 client on the board, see below.
 - **Animals, fighting and monsters are released as v0.6.0** (2026-12-31). All of it works with a real 26.3 client on the board, except that fights between real players still have to be tried. See below.
+- **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **Next:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -38,7 +39,7 @@ Researched on 2026-12-31. None of this is built yet. One player can test all of 
 
 ### v0.6.1: clicks that do something
 
-Not released yet, and still to be tried with a real client. Tested with simulated players on the PC and on the board.
+Released on 2026-12-31. Tried with a real client on the board, and tested with simulated players on the PC and on the board.
 
 - **Eat cake**, one bite at a time. A candle can go on a cake, and it drops when someone eats that.
 - **Light candles and campfires** with flint and steel or a fire charge. A click with the empty hand puts candles out, a shovel puts out a campfire, and water both.
