@@ -57,6 +57,12 @@ impl Random {
         ((u64::from(self.bits()) * u64::from(limit)) >> 32) as u32
     }
 
+    /// A number from 0 to nearly `limit`.
+    #[inline(never)]
+    pub fn up_to(&mut self, limit: f32) -> f32 {
+        self.below(1000) as f32 * (limit / 1000.0)
+    }
+
     /// Whether something with a chance of `share` in 65535 happens.
     fn happens(&mut self, share: u16) -> bool {
         self.below(65535) < share.into()

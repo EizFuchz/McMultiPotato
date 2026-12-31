@@ -469,7 +469,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// A random number from 0.8 to 1.2, as the pitch of a sound.
     fn any_pitch(&mut self) -> f32 {
-        0.8 + self.random.below(400) as f32 / 1000.0
+        0.8 + self.random.up_to(0.4)
     }
 
     /// Takes the berries of a plant.

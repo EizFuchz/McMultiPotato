@@ -1024,7 +1024,9 @@ impl Play {
                 self.window.show_progress(progress, out);
             }
             self.falling.send(&player.at, &game.falling, out);
-            self.shots.send(&player.at, game.shots, out);
+            let (own, others) = (player.id, &self.others);
+            let knows = |id: u16| own == id.into() || others.sees(id.into());
+            self.shots.send(&player.at, game.shots, knows, out);
         }
         if now >= self.next_look && out.space() >= 1024 {
             self.next_look = now + LOOK_MS;

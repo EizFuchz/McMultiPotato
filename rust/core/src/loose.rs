@@ -10,7 +10,7 @@ use crate::{
     inventory::Stack,
     items::{Item, special::FIREPROOF},
     math::floor,
-    walking::Spot,
+    walking::{Size, Spot},
 };
 
 /// When there are more, the oldest ones disappear.
@@ -49,7 +49,78 @@ pub(crate) enum Fate {
     Burns,
 }
 
+/// What a small thing ran into when it moved.
+pub(crate) struct Slide {
+    /// It lies on the ground, or there is a block above it.
+    pub landed: bool,
+    pub bumped: bool,
+    pub touches_cactus: bool,
+}
+
+/// Moves a small thing for one tick, until something is in the way.
+pub(crate) fn slide(world: &mut impl Blocks, spot: &mut Spot, speed: &mut [f32; 3]) -> Slide {
+    let (mut landed, mut bumped, mut touches_cactus) = (false, false, false);
+    // Whether something is in the way at some distance.
+    let mut is_solid = |spot: &Spot, way: [f32; 3]| {
+        let mut place = *spot;
+        for (part, way) in place.part.iter_mut().zip(way) {
+            *part += way;
+        }
+        place.settle();
+        let block = Block::of(world.block(place.cell));
+        touches_cactus |= block.default == CACTUS;
+        block.has(flags::SOLID)
+    };
+    for i in [0, 2] {
+        let mut way = [0.0, 0.1, 0.0];
+        way[i] = speed[i];
+        if speed[i] == 0.0 {
+            continue;
+        }
+        if is_solid(spot, way) {
+            speed[i] = 0.0;
+            bumped = true;
+        } else {
+            spot.part[i] += speed[i];
+            spot.settle();
+        }
+    }
+    let height = spot.part[1];
+    let next = height + speed[1];
+    if speed[1] <= 0.0 {
+        // All the blocks on the way down, in case it is fast.
+        let ground = (floor(next)..=0).rev().map(|y| y as f32).find(|&y| {
+            let middle = y + 0.5 - height;
+            y + 1.0 <= height + 0.001 && is_solid(spot, [0.0, middle, 0.0])
+        });
+        if let Some(y) = ground
+            && next <= y + 1.0
+        {
+            spot.part[1] = y + 1.0;
+            speed[1] = 0.0;
+            landed = true;
+        }
+    } else if is_solid(spot, [0.0, speed[1] + HEIGHT, 0.0]) {
+        speed[1] = 0.0;
+        landed = true; // there is a block above it in the water
+    }
+    if !landed {
+        spot.part[1] = next;
+    }
+    spot.settle();
+    Slide {
+        landed,
+        bumped,
+        touches_cactus,
+    }
+}
+
 impl Loose {
+    pub(crate) const SIZE: Size = Size {
+        half: HEIGHT / 2.0,
+        height: HEIGHT,
+    };
+
     pub fn new(id: i32, stack: Stack, at: [f64; 3], speed: [f32; 3], delay: u8) -> Self {
         Self {
             id,
@@ -126,58 +197,11 @@ impl Loose {
             _ => self.speed[1] -= GRAVITY,
         }
 
-        let mut touches_cactus = false;
-        // Whether something is in the way at some distance.
-        let mut is_solid = |spot: &Spot, way: [f32; 3]| {
-            let mut place = *spot;
-            for (part, way) in place.part.iter_mut().zip(way) {
-                *part += way;
-            }
-            place.settle();
-            let block = Block::of(world.block(place.cell));
-            touches_cactus |= block.default == CACTUS;
-            block.has(flags::SOLID)
-        };
-        for i in [0, 2] {
-            let mut way = [0.0, 0.1, 0.0];
-            way[i] = self.speed[i];
-            if self.speed[i] == 0.0 {
-                continue;
-            }
-            if is_solid(&self.spot, way) {
-                self.speed[i] = 0.0;
-            } else {
-                self.spot.part[i] += self.speed[i];
-                self.spot.settle();
-            }
-        }
-        let height = self.spot.part[1];
-        let next = height + self.speed[1];
-        let mut landed = false;
-        if self.speed[1] <= 0.0 {
-            // All the blocks on the way down, in case it is fast.
-            let ground = (floor(next)..=0).rev().map(|y| y as f32).find(|&y| {
-                let middle = y + 0.5 - height;
-                y + 1.0 <= height + 0.001 && is_solid(&self.spot, [0.0, middle, 0.0])
-            });
-            if let Some(y) = ground
-                && next <= y + 1.0
-            {
-                self.spot.part[1] = y + 1.0;
-                self.speed[1] = 0.0;
-                landed = true;
-            }
-        } else if is_solid(&self.spot, [0.0, self.speed[1] + HEIGHT, 0.0]) {
-            self.speed[1] = 0.0;
-            landed = true; // there is a block above it in the water
-        }
-        if touches_cactus {
+        let slide = slide(world, &mut self.spot, &mut self.speed);
+        if slide.touches_cactus {
             return Fate::Breaks;
         }
-        if !landed {
-            self.spot.part[1] = next;
-        }
-        self.spot.settle();
+        let landed = slide.landed;
         let slower = if landed { FRICTION } else { DRAG };
         self.speed = self.speed.map(|speed| speed * slower);
         // In the water it goes up and down a little for ever, but nobody has to know that.
@@ -229,6 +253,16 @@ impl Pile {
         let age = |item: &Option<Loose>| item.map_or(u16::MAX, |item| item.age);
         let place = self.items.iter_mut().max_by_key(|item| age(item));
         *place.expect("there are some places") = Some(item);
+    }
+
+    /// Makes an item faster.
+    pub(crate) fn pull(&mut self, place: usize, by: [f32; 3]) {
+        if let Some(item) = &mut self.items[place] {
+            for (speed, by) in item.speed.iter_mut().zip(by) {
+                *speed += by;
+            }
+            item.resting = false;
+        }
     }
 
     pub(crate) fn remove(&mut self, place: usize) {

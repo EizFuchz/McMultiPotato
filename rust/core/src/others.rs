@@ -13,8 +13,8 @@ use crate::{
         packet::play::clientbound::*,
         registry::{
             ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL, ENTITY_EXPERIENCE_BOTTLE,
-            ENTITY_EXPERIENCE_ORB, ENTITY_FALLING_BLOCK, ENTITY_ITEM, ENTITY_PLAYER,
-            ENTITY_SNOWBALL, ENTITY_TNT,
+            ENTITY_EXPERIENCE_ORB, ENTITY_FALLING_BLOCK, ENTITY_FISHING_BOBBER, ENTITY_ITEM,
+            ENTITY_PLAYER, ENTITY_SNOWBALL, ENTITY_TNT,
         },
     },
     herds::{Climate, Species},
@@ -117,6 +117,12 @@ impl Others {
         Self {
             known: [const { None }; MAX_PLAYERS],
         }
+    }
+
+    /// Whether the client sees one of the other players, by the number of the entity.
+    pub fn sees(&self, id: i32) -> bool {
+        let mut known = self.known.iter().flatten();
+        known.any(|known| known.id == id && known.seen.is_some())
     }
 
     /// Tells the client what changed since the last time. `is_visible` gets a player's position.
@@ -447,8 +453,15 @@ impl KnownShots {
         Self([(0, 0); _])
     }
 
-    /// Tells the client what changed since the last time. It lets them fly on its own.
-    pub fn send(&mut self, player: &[f64; 3], shots: &Shots, out: &mut Writer) {
+    /// Tells the client what changed since the last time. It lets them fly on its own. `knows` tells
+    /// whether it sees a player, because it forgets bobbers of others.
+    pub fn send(
+        &mut self,
+        player: &[f64; 3],
+        shots: &Shots,
+        knows: impl Fn(u16) -> bool,
+        out: &mut Writer,
+    ) {
         const SPACE: usize = 160;
         const DISTANCE: f64 = 64.0;
         for (known, shot) in self.0.iter_mut().zip(shots.list()) {
@@ -456,8 +469,10 @@ impl KnownShots {
                 return;
             }
             let near = |place: i32, player: f64| (f64::from(place) - player).abs() < DISTANCE;
-            let is_near =
-                |a: &&Shot| near(a.spot.cell.x, player[0]) && near(a.spot.cell.z, player[2]);
+            let is_near = |a: &&Shot| {
+                let is_near = near(a.spot.cell.x, player[0]) && near(a.spot.cell.z, player[2]);
+                is_near && (!matches!(a.kind, Kind::Bobber { .. }) || knows(a.by))
+            };
             let shot = shot.as_ref().filter(is_near);
             let now = shot.map_or((0, 0), |shot| (shot.id, shot.revision));
             if *known == now {
@@ -480,6 +495,7 @@ impl KnownShots {
                     Kind::Pearl => ENTITY_ENDER_PEARL,
                     Kind::Bottle => ENTITY_EXPERIENCE_BOTTLE,
                     Kind::Tnt(_) => ENTITY_TNT,
+                    Kind::Bobber { .. } => ENTITY_FISHING_BOBBER,
                 };
                 add_entity(id, kind, &at, shot.speed, directions, by, out);
             } else {
@@ -538,6 +554,19 @@ impl KnownShots {
                     p.varint(id);
                     p.put(&FUSE);
                     p.varint(left.into());
+                    p.u8(0xFF); // the end
+                });
+            }
+            if let Kind::Bobber { holds, bites } = shot.kind {
+                out.packet(true, |p| {
+                    const HOLDS: [u8; 2] = [8, 1];
+                    const BITES: [u8; 2] = [9, 8];
+                    p.varint(SET_ENTITY_DATA);
+                    p.varint(id);
+                    p.put(&HOLDS);
+                    p.varint(if holds == 0 { 0 } else { i32::from(holds) + 1 });
+                    p.put(&BITES);
+                    p.bool(bites);
                     p.u8(0xFF); // the end
                 });
             }

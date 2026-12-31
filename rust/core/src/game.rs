@@ -18,11 +18,12 @@ use crate::{
     experience::{Experience, Orbs},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
     fighting::{Death, Stance},
+    fishing::Line,
     flowing::{Area, Flow},
     generated::ids::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, SLIME_BLOCK, STONE, WATER},
         effect::{GLOWING, INVISIBILITY, JUMP_BOOST, LEVITATION, SLOW_FALLING},
-        item::{BOW, BUCKET, FROGSPAWN, LILY_PAD},
+        item::{BOW, BUCKET, FISHING_ROD, FROGSPAWN, LILY_PAD},
         packet::play::clientbound,
         registry::{SOUND_GENERIC_BURN, SOUND_STONECUTTER_TAKE_RESULT},
     },
@@ -141,6 +142,8 @@ pub struct Player {
     pub has_poured: bool,
     digging: Option<Digging>,
     pub(crate) using: Option<Using>,
+    /// What the player has thrown into the water to catch fish, or just somewhere.
+    pub line: Option<Line>,
     /// The item in the main hand, and the tick since when it can be used for a blow.
     weapon: (u16, u32),
     pub stance: Stance,
@@ -455,6 +458,7 @@ impl<'a, F: Flash> Game<'a, F> {
             experience,
             effects,
             orb_pause: 0,
+            line: None,
             fanfare: self.ticks,
             death: None,
             hint: None,
@@ -842,7 +846,7 @@ impl<'a, F: Flash> Game<'a, F> {
             }
             let half = blocks::direction_of_other_half(state).map_or((0, 0, 0), Direction::step);
             let sound = sounds[usize::from(!opens)];
-            let pitch = 0.9 + self.random.below(100) as f32 / 1000.0;
+            let pitch = 0.9 + self.random.up_to(0.1);
             let middle = [(at.x, half.0), (at.y, half.1), (at.z, half.2)]
                 .map(|(c, half)| f64::from(c) + 0.5 + f64::from(half) * 0.5);
             self.news.publish(None, |p| {
@@ -1429,7 +1433,7 @@ impl<'a, F: Flash> Game<'a, F> {
     /// The sound of something that burns in lava.
     pub(crate) fn sizzle(&mut self, at: &Spot) {
         const AROUND: i32 = 8;
-        let pitch = 2.0 + self.random.below(400) as f32 / 1000.0;
+        let pitch = 2.0 + self.random.up_to(0.4);
         self.play(SOUND_GENERIC_BURN, AROUND, at.exact(), 0.4, pitch);
     }
 
@@ -1500,6 +1504,10 @@ impl<'a, F: Flash> Game<'a, F> {
         match item {
             BUCKET => return self.fill_bucket(slot, hand),
             LILY_PAD | FROGSPAWN => return self.put_on_water(slot, hand),
+            FISHING_ROD => {
+                self.fish(slot, hand);
+                return Ok(());
+            }
             _ if self.throw(slot, hand, item) => return Ok(()),
             _ => {}
         }

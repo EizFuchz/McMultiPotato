@@ -81,7 +81,7 @@ impl<F: Flash> Game<'_, F> {
             self.consume(slot, place, 0);
             self.wear(slot, hand, 1);
         }
-        let pitch = 1.0 / (1.2 + self.random.below(400) as f32 / 1000.0) + strain * 0.5;
+        let pitch = 1.0 / (1.2 + self.random.up_to(0.4)) + strain * 0.5;
         self.play(SOUND_ARROW_SHOOT, PLAYERS, at, 1.0, pitch);
     }
 
@@ -113,7 +113,7 @@ impl<F: Flash> Game<'_, F> {
         if let Some(shot) = self.thrown(slot, kind, speed) {
             self.shoot(shot);
             self.consume(slot, hand, 0);
-            let pitch = 0.4 / (0.8 + self.random.below(400) as f32 / 1000.0);
+            let pitch = 0.4 / (0.8 + self.random.up_to(0.4));
             self.play(sound, group, at, 0.5, pitch);
         }
         true
@@ -139,7 +139,7 @@ impl<F: Flash> Game<'_, F> {
             way = way.map(|c| c / long);
         }
         for (c, pace) in way.iter_mut().zip(pace) {
-            let mut part = || self.random.below(1000) as f32 / 1000.0;
+            let mut part = || self.random.up_to(1.0);
             *c = (*c + (part() - part()) * SPREAD) * speed + pace;
         }
         Some(Shot::new(kind, by, from, way))

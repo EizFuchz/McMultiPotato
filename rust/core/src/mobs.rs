@@ -981,7 +981,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// A random number around 1, as the pitch of a sound.
     fn pitch(&mut self) -> f32 {
-        let mut part = || self.random.below(1000) as f32 / 1000.0;
+        let mut part = || self.random.up_to(1.0);
         1.0 + (part() - part()) * 0.2
     }
 
@@ -1047,7 +1047,7 @@ impl<F: Flash> Game<'_, F> {
     /// Lets an item fall out of an animal.
     fn toss(&mut self, spot: &Spot, stack: Stack) {
         const DELAY: u8 = 10;
-        let mut side = || self.random.below(200) as f32 / 1000.0 - 0.1;
+        let mut side = || self.random.up_to(0.2) - 0.1;
         let speed = [side(), 0.2, side()];
         let id = self.new_id();
         (self.pile).add(Loose::new(id, stack, spot.exact(), speed, DELAY));

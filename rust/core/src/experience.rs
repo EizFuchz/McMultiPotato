@@ -316,7 +316,7 @@ impl<F: Flash> Game<'_, F> {
     /// Lets a single orb pop out of something.
     pub fn add_orb(&mut self, mut spot: Spot, away: [f32; 3], value: u16) {
         const OUT: f32 = 0.25;
-        let mut part = || self.random.below(1000) as f32 / 1000.0;
+        let mut part = || self.random.up_to(1.0);
         let mut speed = [part() * 0.4 - 0.2, part() * 0.4, part() * 0.4 - 0.2];
         let same = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let long = root(same(away, away));

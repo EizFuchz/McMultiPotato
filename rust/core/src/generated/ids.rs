@@ -3385,6 +3385,7 @@ pub mod registry {
     pub const ENTITY_EXPERIENCE_BOTTLE: i32 = 49;
     pub const ENTITY_EXPERIENCE_ORB: i32 = 50;
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
+    pub const ENTITY_FISHING_BOBBER: i32 = 160;
     pub const ENTITY_HUSK: i32 = 68;
     pub const ENTITY_ITEM: i32 = 72;
     pub const ENTITY_LIGHTNING_BOLT: i32 = 78;
@@ -3406,10 +3407,13 @@ pub mod registry {
     pub const MENU_SMITHING: i32 = 21;
     pub const MENU_SMOKER: i32 = 22;
     pub const MENU_STONECUTTER: i32 = 24;
+    pub const PARTICLE_BUBBLE: i32 = 3;
     pub const PARTICLE_DAMAGE: i32 = 14;
     pub const PARTICLE_EXPLOSION: i32 = 29;
+    pub const PARTICLE_FISHING: i32 = 38;
     pub const PARTICLE_POOF: i32 = 69;
     pub const PARTICLE_SMOKE: i32 = 72;
+    pub const PARTICLE_SPLASH: i32 = 80;
     pub const PARTICLE_SWEEP: i32 = 77;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_OFF: i32 = 134;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_ON: i32 = 135;
@@ -3480,6 +3484,9 @@ pub mod registry {
     pub const SOUND_EGG_THROW: i32 = 576;
     pub const SOUND_ENDER_PEARL_THROW: i32 = 608;
     pub const SOUND_EXPERIENCE_BOTTLE_THROW: i32 = 621;
+    pub const SOUND_FISHING_BOBBER_RETRIEVE: i32 = 643;
+    pub const SOUND_FISHING_BOBBER_SPLASH: i32 = 644;
+    pub const SOUND_FISHING_BOBBER_THROW: i32 = 645;
     pub const SOUND_GENERIC_BURN: i32 = 699;
     pub const SOUND_GENERIC_EXPLODE: i32 = 703;
     pub const SOUND_GENERIC_EXTINGUISH_FIRE: i32 = 704;

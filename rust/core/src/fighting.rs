@@ -315,7 +315,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     fn shield_pitch(&mut self) -> f32 {
-        0.8 + self.random.below(400) as f32 / 1000.0
+        0.8 + self.random.up_to(0.4)
     }
 
     /// Catches a blow with a shield, if the player holds one against it.
@@ -685,7 +685,14 @@ impl<F: Flash> Game<'_, F> {
         result
     }
 
-    fn show_particles(&mut self, kind: i32, at: &Spot, spread: [f32; 3], speed: f32, count: i32) {
+    pub(crate) fn show_particles(
+        &mut self,
+        kind: i32,
+        at: &Spot,
+        spread: [f32; 3],
+        speed: f32,
+        count: i32,
+    ) {
         self.news.publish(None, |p| {
             p.varint(clientbound::LEVEL_PARTICLES);
             p.varint(kind);

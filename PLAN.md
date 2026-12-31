@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms and more wild plants are new.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants and fishing are new.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -33,7 +33,7 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
 
-### v0.8.0: faster, experience, effects, weather and more (in progress)
+### v0.8.0: faster, experience, effects, weather, fishing and more (in progress)
 
 Not released. Board 1 runs it.
 
@@ -96,7 +96,7 @@ There is nothing to spend levels on yet.
 - **27 effects make a difference:** speed, slowness, haste, fatigue, strength, weakness, jump boost, slow falling, levitation, regeneration, poison, wither, instant health and damage, absorption, resistance, fire resistance, water breathing, hunger, saturation, invisibility, glowing, and those that only change what the client shows.
 - **At most 6 at once** for each player (`MOST`), and at most 54 minutes each. They are stored with the player.
 
-What is missing: potions, brewing, beacons, and the swirls that others see around players with an effect. More health and luck do nothing. Monsters see invisible players. If a stronger effect ends, a weaker one from before doesn't come back.
+What is missing: potions, brewing, beacons, and the swirls that others see around players with an effect. More health does nothing. Monsters see invisible players. If a stronger effect ends, a weaker one from before doesn't come back.
 
 **Husks, strays and parched** appear as often as in the original game: husks and parched in the desert, strays on the snowy plains, all three only under the open sky.
 
@@ -157,6 +157,23 @@ What is missing: snow that piles up and water that freezes, because every column
 A test checks 3,600 chunks for plants that don't have what they need. There are none.
 
 What is missing: everything that is two blocks high, such as lilacs and tall grass, mushrooms, and all that grows under water.
+
+**Fishing** works (`rust/core/src/fishing.rs`), with the waiting times and chances of the original game:
+
+- **A fish comes after 5 to 30 seconds**, and bites 1 to 4 seconds later: a splash, and the bobber dips. Then there are 1 to 2 seconds to pull. Rain makes it faster, and a roof above the water slower.
+- **Out comes** a fish (85%), junk (10%) or treasure (5%), and up to 6 points of experience. Treasure needs open water: 5 by 5 blocks, with nothing above. The luck effect does something now: it brings more treasure and less junk.
+- **The hook also pulls** animals, monsters, items and other players.
+- **Rods wear out** as in the original: by 1 for each catch, by 5 for a creature, by 3 for an item, and by 2 if the hook was on the ground.
+
+What is missing: bows, rods and books from the water are not enchanted, and bottles are empty, because items can't remember that yet.
+
+| Check | Result |
+|---|---|
+| 12,000 catches with and without open water and luck | every kind as often as expected |
+| Four simulated players on board 1 build pools and fish for a minute and a half | every bite, catch and wear as expected |
+| The original's own code reads everything that one of them was sent | no mistakes |
+| Free on the stack at the deepest calls | 1.6 KB |
+| Size of the firmware | 1,154 of 1,280 KB: 10 KB more |
 
 ### v0.7.1: an installer
 
@@ -401,7 +418,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **Spawn eggs** work, on the ground and on a grown animal of the same kind.
 - **Cold and warm places** have their own kinds of cows, pigs and chickens, and sheep in other colours.
 
-What is missing: other animals, leads, name tags, and saddles. Eggs can't be thrown. There are at most 32 animals around all players together (40 when the tests below were made).
+What is missing: other animals, leads, name tags, and saddles. There are at most 32 animals around all players together (40 when the tests below were made).
 
 | Check | Result |
 |---|---|
@@ -903,7 +920,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,144 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,154 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

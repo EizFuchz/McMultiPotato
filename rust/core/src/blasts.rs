@@ -455,7 +455,7 @@ impl<F: Flash> Game<'_, F> {
             },
             Step::Rays(first) => {
                 for number in first..first + RAYS_AT_ONCE {
-                    let luck = self.random.below(1000) as f32 / 1000.0;
+                    let luck = self.random.up_to(1.0);
                     self.blast.ray(number, luck);
                 }
                 match first + RAYS_AT_ONCE {

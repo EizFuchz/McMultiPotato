@@ -508,7 +508,7 @@ impl<F: Flash> Game<'_, F> {
         let way = [x, y + CHEST + far * 0.2, z];
         let long = root(way.iter().map(|c| c * c).sum()).max(0.01);
         let mut luck = |spread: f32| {
-            let mut part = || self.random.below(1000) as f32 / 1000.0;
+            let mut part = || self.random.up_to(1.0);
             (part() - part()) * spread
         };
         let speed = way.map(|c| (c / long + luck(SPREAD)) * SPEED);
@@ -520,7 +520,7 @@ impl<F: Flash> Game<'_, F> {
             _ => NO_TIP,
         };
         self.shoot(shot);
-        let pitch = 1.0 / (0.8 + self.random.below(400) as f32 / 1000.0);
+        let pitch = 1.0 / (0.8 + self.random.up_to(0.4));
         let at = mob.motion.spot.exact();
         self.play(SOUND_SKELETON_SHOOT, HOSTILE, at, 1.0, pitch);
     }

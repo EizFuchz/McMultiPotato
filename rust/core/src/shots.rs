@@ -1,5 +1,6 @@
 //! Arrows, snowballs, eggs and ender pearls: how they fly, what they hit, and what happens then.
-//! TNT that burns is with them. See [`tnt`](crate::tnt).
+//! TNT that burns is with them, see [`tnt`](crate::tnt), and the bobbers of those who
+//! [fish](crate::fishing).
 
 use crate::{
     blocks::Pos,
@@ -7,7 +8,7 @@ use crate::{
     bytes::Put,
     edits::{Failed, Flash},
     fighting::{Foe, PLAYERS, Target, Who},
-    game::{Game, Mode, Player},
+    game::{Game, MAX_PLAYERS, Mode, Player},
     generated::ids::{
         effect::{SLOWNESS, WEAKNESS},
         item::ARROW,
@@ -24,7 +25,7 @@ use crate::{
 };
 
 /// When there are more, the oldest ones disappear.
-pub const MAX_SHOTS: usize = 16;
+pub const MAX_SHOTS: usize = 16 + MAX_PLAYERS;
 /// More TNT doesn't start to burn until some of it has exploded.
 const MAX_TNT: usize = 12;
 
@@ -39,6 +40,19 @@ pub enum Kind {
     Bottle,
     /// TNT that explodes after this many ticks.
     Tnt(u8),
+    Bobber {
+        /// The number of the entity that hangs on it, or 0.
+        holds: u16,
+        /// Whether a fish does.
+        bites: bool,
+    },
+}
+
+impl Kind {
+    pub(crate) const BOBBER: Self = Self::Bobber {
+        holds: 0,
+        bites: false,
+    };
 }
 
 /// Who can pick up an arrow that is stuck.
@@ -69,7 +83,7 @@ pub struct Shot {
     /// The effect that an arrow has on players, or [`NO_TIP`].
     pub(crate) tip: u8,
     /// Whether it is far enough away from whoever shot it to hit them too.
-    has_left: bool,
+    pub(crate) has_left: bool,
     /// Ticks since it was shot or got stuck.
     pub(crate) age: u16,
     pub stuck: bool,
@@ -151,11 +165,17 @@ impl Shots {
         }
     }
 
+    /// Takes one away, by the number of the entity.
+    pub(crate) fn take(&mut self, id: u16) -> Option<Shot> {
+        let is_it = |shot: &&mut Option<Shot>| shot.is_some_and(|shot| shot.id == id);
+        self.0.iter_mut().find(is_it)?.take()
+    }
+
     fn add(&mut self, shot: Shot) {
-        const { assert!(MAX_TNT < MAX_SHOTS) };
+        const { assert!(MAX_TNT + MAX_PLAYERS < MAX_SHOTS) };
         let value = |shot: &Option<Shot>| match shot {
             None => 0,
-            Some(shot) if matches!(shot.kind, Kind::Tnt(_)) => u32::MAX,
+            Some(shot) if matches!(shot.kind, Kind::Tnt(_) | Kind::Bobber { .. }) => u32::MAX,
             Some(shot) if shot.stuck => 1 + u32::from(u16::MAX - shot.age),
             Some(shot) => 1 << 16 | u32::from(u16::MAX - shot.age),
         };
@@ -209,10 +229,11 @@ fn side_hit(end: &Spot, speed: [f32; 3], block: Pos, height: f32) -> [f32; 3] {
 }
 
 impl<F: Flash> Game<'_, F> {
-    /// Lets something fly.
-    pub(crate) fn shoot(&mut self, shot: Shot) {
+    /// Lets something fly. Returns the number of the entity.
+    pub(crate) fn shoot(&mut self, shot: Shot) -> u16 {
         let id = self.new_id() as u16;
         self.shots.add(Shot { id, ..shot });
+        id
     }
 
     /// Lets a player pick up the arrows around them.
@@ -269,9 +290,11 @@ impl<F: Flash> Game<'_, F> {
         const CHECKED: u16 = 10;
         /// How far it stays outside of a block.
         const OUT: f32 = 0.05;
-        shot.age += 1;
-        if let Kind::Tnt(fuse) = shot.kind {
-            return self.burn_tnt(shot, fuse);
+        shot.age = shot.age.wrapping_add(1);
+        match shot.kind {
+            Kind::Tnt(fuse) => return self.burn_tnt(shot, fuse),
+            Kind::Bobber { .. } => return self.float(shot),
+            _ => {}
         }
         if shot.stuck {
             if shot.age.is_multiple_of(CHECKED) && !self.is_held(&shot.spot) {
@@ -329,7 +352,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Whether something is still around a shot that is stuck.
-    fn is_held(&mut self, spot: &Spot) -> bool {
+    pub(crate) fn is_held(&mut self, spot: &Spot) -> bool {
         const CLOSE: f32 = 0.06;
         let part = spot.part;
         let mut corners = (0..8).map(|i| {
@@ -349,13 +372,13 @@ impl<F: Flash> Game<'_, F> {
     }
 
     fn hear_shot(&mut self, shot: &Shot) {
-        let pitch = 1.2 / (0.9 + self.random.below(200) as f32 / 1000.0);
+        let pitch = 1.2 / (0.9 + self.random.up_to(0.2));
         let at = shot.spot.exact();
         self.play(SOUND_ARROW_HIT, NEUTRAL, at, 1.0, pitch);
     }
 
     /// Whether something is so far away from whoever shot it that it can hit them too.
-    fn has_left(&self, shot: &Shot) -> bool {
+    pub(crate) fn has_left(&self, shot: &Shot) -> bool {
         const CLOSE: f32 = 1.25;
         let is_owner = |target: &Target| self.id_of(*target) == Some(shot.by.into());
         let owner = Target::all().find(is_owner);
@@ -366,7 +389,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// The first one that something hits on some part of its way.
-    fn first_in_way(&self, shot: &Shot, free: f32) -> Option<Target> {
+    pub(crate) fn first_in_way(&self, shot: &Shot, free: f32) -> Option<Target> {
         const NEAR: u32 = 5;
         // At first, it needs a good aim.
         let margin = (f32::from(shot.age) - 2.0).max(0.0) / 20.0;
@@ -472,7 +495,7 @@ impl<F: Flash> Game<'_, F> {
             }
         }
         match shot.kind {
-            Kind::Arrow | Kind::Tnt(_) => {}
+            Kind::Arrow | Kind::Tnt(_) | Kind::Bobber { .. } => {}
             Kind::Pearl => self.follow(shot),
             Kind::Snowball => self.tell(shot.id, BREAKS),
             Kind::Egg(climate) => {
