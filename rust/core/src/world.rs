@@ -3,7 +3,7 @@
 use core::ops::RangeInclusive;
 
 use crate::{
-    blocks::{Blocks, Pos, gives_shade, light},
+    blocks::{Blocks, Pos, gives_shade, light, stops_rain},
     edits::{Chunk, Edits, Failed, Flash, place, position},
     flowing::Area,
     generated::ids::block::AIR,
@@ -134,9 +134,27 @@ impl<'a, F: Flash> World<'a, F> {
 
     /// Whether there is nothing above a place that gives shade.
     pub(crate) fn sees_sky(&mut self, at: Pos) -> Result<bool, Failed> {
+        Ok(self.above(at, true, gives_shade)?.is_none())
+    }
+
+    /// Whether there is something above a place that rain doesn't get through.
+    pub(crate) fn is_below_roof(&mut self, at: Pos) -> Result<bool, Failed> {
+        Ok(self.above(at, true, stops_rain)?.is_some())
+    }
+
+    /// Y coordinate of the block that rain falls on.
+    pub(crate) fn roof(&mut self, x: i32, z: i32) -> Result<i32, Failed> {
+        let y = MIN_Y - 1;
+        let highest = self.above(Pos { x, y, z }, false, stops_rain)?;
+        Ok(highest.unwrap_or(y))
+    }
+
+    /// Y coordinate of the highest block above a place that `stops` something, if there is one. If
+    /// `any` of them will do, it may be another one.
+    fn above(&mut self, at: Pos, any: bool, stops: fn(u16) -> bool) -> Result<Option<i32>, Failed> {
         self.columns = self.columns.wrapping_add(PILLAR);
         let mut known = [0u32; 384 / 32];
-        let mut is_covered = false;
+        let mut highest = None;
         let higher = at.y.saturating_add(1)..=i32::MAX;
         self.edits
             .for_each_at((at.x >> 4, at.z >> 4), higher, |position, state| {
@@ -144,18 +162,21 @@ impl<'a, F: Flash> World<'a, F> {
                 let above = position & 0xFF == ((at.z & 15) << 4 | at.x & 15) as u32;
                 if above && known[i / 32] >> (i % 32) & 1 == 0 {
                     known[i / 32] |= 1 << (i % 32);
-                    is_covered |= gives_shade(state);
+                    if stops(state) {
+                        highest = highest.max(Some(MIN_Y + i as i32));
+                    }
                 }
             })?;
-        if is_covered {
-            return Ok(false);
+        if any && highest.is_some() {
+            return Ok(highest);
         }
         let pillar = self.terrain.pillar(at.x, at.z);
-        let mut above = at.y.max(MIN_Y - 1) + 1..=pillar.top();
-        Ok(!above.any(|y| {
+        let mut above = highest.unwrap_or(at.y).max(MIN_Y - 1) + 1..=pillar.top();
+        let highest_own = above.rfind(|&y| {
             let i = (y - MIN_Y) as usize;
-            known[i / 32] >> (i % 32) & 1 == 0 && gives_shade(pillar.block(y))
-        }))
+            known[i / 32] >> (i % 32) & 1 == 0 && stops(pillar.block(y))
+        });
+        Ok(highest_own.or(highest))
     }
 
     /// Whether lights nearby make a place at least this bright.

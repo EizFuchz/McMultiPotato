@@ -13,11 +13,12 @@ use crate::{
         packet,
     },
     items::ALL_EFFECTS,
+    weather::Wish,
 };
 
 const HELP: &str = "There is only /gamemode survival or creative, /kill, /time set day, noon, \
-                    night or midnight, /difficulty peaceful or normal, /effect give @s or clear, \
-                    and /xp add @s";
+                    night or midnight, /weather clear, rain or thunder, /difficulty peaceful or \
+                    normal, /effect give @s or clear, and /xp add @s";
 
 /// The effects that make a difference here.
 const EFFECTS: [u8; 27] = [
@@ -57,7 +58,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
     const REST: u8 = 2;
     const COMPLETE: u8 = 4;
     /// The place of the first name of an effect in the list.
-    const NAMES: usize = 22;
+    const NAMES: usize = 27;
     /// Each with the numbers of the words that can follow.
     const WORDS: [(u8, &[u8], &str); NAMES - 1] = [
         (WORD, &[2, 3], "gamemode"),
@@ -81,6 +82,11 @@ pub(crate) fn write_commands(out: &mut Writer) {
         (WORD, &[20], "add"),
         (WORD, &[21], "@s"),
         (REST | COMPLETE, &[], "amount"),
+        (WORD, &[23, 24, 25], "weather"),
+        (WORD | COMPLETE, &[26], "clear"),
+        (WORD | COMPLETE, &[26], "rain"),
+        (WORD | COMPLETE, &[26], "thunder"),
+        (REST | COMPLETE, &[], "duration"),
     ];
     const BEFORE_NAMES: usize = 16;
     const LAST: u8 = (NAMES + EFFECTS.len()) as u8;
@@ -100,7 +106,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
     out.packet(true, |p| {
         p.varint(packet::play::clientbound::COMMANDS);
         p.varint(i32::from(LAST) + 1);
-        p.put(&[0, 6, 1, 4, 5, 11, 14, 18]); // the start, and what can follow
+        p.put(&[0, 7, 1, 4, 5, 11, 14, 18, 22]); // the start, and what can follow
         for (i, (kind, next, word)) in WORDS.into_iter().enumerate() {
             let names = core::array::from_fn::<u8, { EFFECTS.len() }, _>(|i| (NAMES + i) as u8);
             write(p, kind, if i == BEFORE_NAMES { &names } else { next }, word);
@@ -143,6 +149,20 @@ pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Resu
             }
             None => false,
         },
+        ("weather", wish @ ("clear" | "rain" | "thunder")) => {
+            let wish = match wish {
+                "clear" => Wish::Clear,
+                "rain" => Wish::Rain,
+                _ => Wish::Thunder,
+            };
+            let duration = next();
+            let ticks = ticks_of(duration);
+            let makes_sense = duration.is_empty() || ticks.is_some();
+            if makes_sense {
+                game.set_weather(wish, ticks)?;
+            }
+            makes_sense
+        }
         ("difficulty", "peaceful") => {
             game.set_peaceful(true)?;
             true
@@ -172,6 +192,20 @@ pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Resu
         player.hint = Some(HELP);
     }
     Ok(())
+}
+
+/// The number of ticks that something like `90s` stands for.
+fn ticks_of(duration: &str) -> Option<u32> {
+    const MOST: u32 = 1 << 28;
+    let number = duration.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let unit = match &duration[number.len()..] {
+        "" | "t" => 1,
+        "s" => 20,
+        "d" => clock::DAY,
+        _ => return None,
+    };
+    let ticks = number.parse::<u32>().ok()?.saturating_mul(unit);
+    Some(ticks.min(MOST))
 }
 
 fn is_self(who: &str) -> bool {

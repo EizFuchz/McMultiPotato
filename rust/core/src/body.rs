@@ -18,7 +18,7 @@ const MAX_FOOD: u8 = 20;
 /// Enough air for 15 seconds, in ticks.
 pub const MAX_AIR: i16 = 300;
 /// How often the surroundings are checked, in ticks. Nobody can be hurt more often than this either.
-const CHECK: u32 = 10;
+pub(crate) const CHECK: u32 = 10;
 
 /// What can hurt a player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +35,7 @@ pub enum Cause {
     HotFloor,
     Hunger,
     Lava,
+    Lightning,
     Magic,
     Monster,
     /// The player wanted it.
@@ -62,6 +63,7 @@ impl Cause {
             Self::HotFloor => DAMAGE_HOT_FLOOR,
             Self::Hunger => DAMAGE_STARVE,
             Self::Lava => DAMAGE_LAVA,
+            Self::Lightning => DAMAGE_LIGHTNING_BOLT,
             Self::Magic => DAMAGE_MAGIC,
             Self::Monster => DAMAGE_MOB_ATTACK,
             Self::Own | Self::Void => DAMAGE_OUT_OF_WORLD,
@@ -99,6 +101,7 @@ impl Cause {
             Self::HotFloor => "hotFloor",
             Self::Hunger => "starve",
             Self::Lava => "lava",
+            Self::Lightning => "lightningBolt",
             Self::Magic => "magic",
             Self::Monster => "mob",
             Self::Own => "genericKill",

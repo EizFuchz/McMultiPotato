@@ -42,8 +42,8 @@ fn add_up(layers: &mut [Layer; 16]) {
     }
 }
 
-/// Bytes before the sections: packet ID, coordinates, no height maps, and the sections' size.
-const HEAD_BYTES: usize = 1 + 4 + 4 + 1 + 3;
+/// Bytes of the sections' size, which is only known at the end.
+const SIZE_BYTES: usize = 3;
 
 /// Working memory for one chunk at a time.
 pub struct Scratch {
@@ -147,9 +147,14 @@ pub fn write(out: &mut Writer, scratch: &mut Scratch, terrain: &Terrain, x: i32,
     let start = out.len();
     // The packet's length and its length before compression, both filled in at the end.
     out.put(&[0; 6]);
-    let mut deflate = Deflate::<HEAD_BYTES>::new(out);
-
+    let mut deflate = Deflate::<SIZE_BYTES>::new(out);
+    deflate.varint(clientbound::LEVEL_CHUNK_WITH_LIGHT);
+    deflate.i32(x);
+    deflate.i32(z);
     let world = Extent::load(scratch, terrain, x, z);
+    heights(&mut deflate, scratch, &world);
+    deflate.leave_gap();
+
     let biomes = Biomes::new(&scratch.columns);
     let mut section = 0;
     while section < SECTIONS {
@@ -189,16 +194,7 @@ pub fn write(out: &mut Writer, scratch: &mut Scratch, terrain: &Terrain, x: i32,
     deflate.varint(0); // no block entities
     light(&mut deflate, scratch, &world);
 
-    let mut head = [0; HEAD_BYTES];
-    let mut head_out = Writer::new(&mut head);
-    head_out.varint(clientbound::LEVEL_CHUNK_WITH_LIGHT);
-    head_out.i32(x);
-    head_out.i32(z);
-    head_out.varint(0); // height maps are optional
-    head_out.put(&long_varint(sections_len));
-    let plain_len = HEAD_BYTES + deflate.len();
-    deflate.finish(&head);
-
+    let plain_len = deflate.finish(&long_varint(sections_len));
     let len = out.len() - start - 3;
     if let Some(space) = out.written().get_mut(start..start + 6) {
         space[..3].copy_from_slice(&long_varint(len));
@@ -207,7 +203,7 @@ pub fn write(out: &mut Writer, scratch: &mut Scratch, terrain: &Terrain, x: i32,
 }
 
 /// A VarInt that always takes 3 bytes, so that it can be filled in later.
-fn long_varint(value: usize) -> [u8; 3] {
+fn long_varint(value: usize) -> [u8; SIZE_BYTES] {
     debug_assert!(value < 1 << 21);
     [
         value as u8 | 0x80,
@@ -253,6 +249,61 @@ impl Extent {
             top,
         }
     }
+}
+
+/// Writes how high the world is in each column, not counting plants. The client lets rain fall down
+/// to there.
+#[inline(never)]
+fn heights<const N: usize>(out: &mut Deflate<N>, scratch: &mut Scratch, world: &Extent) {
+    const MOTION_BLOCKING: i32 = 4;
+    const BITS: u32 = 9;
+    const IN_LONG: usize = 7;
+    const LONGS: usize = 256_usize.div_ceil(IN_LONG);
+    let space = scratch.layers.as_flattened_mut();
+    let (heights, longs) = space.split_at_mut(256);
+    let above = |y: i32| (y + 1 - MIN_Y) as u32;
+    for (height, column) in heights.iter_mut().zip(&scratch.columns) {
+        *height = above(i32::from(column.ground).max(WATER_Y));
+    }
+    for tree in scratch.trees.iter().flatten() {
+        const REACH: i32 = 2;
+        // How high it is at each distance from the trunk.
+        let mut highest = [[0; REACH as usize + 1]; REACH as usize + 1];
+        for y in tree.ground + 1..=tree.top() {
+            let (radius, both) = tree.leaves(y).unwrap_or((0, 0));
+            for z in 0..=radius {
+                for x in 0..=radius.min(both - z) {
+                    highest[z as usize][x as usize] = above(y);
+                }
+            }
+        }
+        let (tree_x, tree_z) = (tree.x - world.x, tree.z - world.z);
+        let inside = |center: i32| (center - REACH).max(0)..=(center + REACH).min(15);
+        for z in inside(tree_z) {
+            for x in inside(tree_x) {
+                let highest = highest[z.abs_diff(tree_z) as usize][x.abs_diff(tree_x) as usize];
+                let height = &mut heights[(z * 16 + x) as usize];
+                *height = highest.max(*height);
+            }
+        }
+    }
+
+    let longs = &mut longs[..LONGS * 2];
+    for (long, heights) in longs
+        .as_chunks_mut()
+        .0
+        .iter_mut()
+        .zip(heights.chunks(IN_LONG))
+    {
+        let bits = heights.iter().rev();
+        let bits = bits.fold(0, |bits: u64, &height| bits << BITS | u64::from(height));
+        let bits = bits.swap_bytes(); // the highest one comes first
+        *long = [bits as u32, (bits >> 32) as u32];
+    }
+    out.varint(1);
+    out.varint(MOTION_BLOCKING);
+    out.varint(LONGS as i32);
+    out.put_longs(longs);
 }
 
 /// Where a block's number belongs in a [`Layer`]: the word, and how far it is shifted. Rows are

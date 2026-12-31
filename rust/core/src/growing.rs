@@ -17,6 +17,7 @@ use crate::{
     leaves::{held, is_loose_leaf},
     mining::Random,
     terrain::FILLER,
+    weather::is_cauldron,
     world::{Grid, World},
 };
 
@@ -99,6 +100,7 @@ fn has_turns(state: u16) -> bool {
     ];
     ripe_age(block).is_some()
         || is_loose_leaf(state)
+        || is_cauldron(block)
         || block.get(state, Property::Stage).is_some()
         || changes.contains(&block.default)
 }
@@ -440,6 +442,7 @@ impl<F: Flash> Game<'_, F> {
                 self.loosen_leaf(at);
                 Ok(())
             }
+            _ if is_cauldron(block) => self.fill_cauldron(at, state),
             _ if block.get(state, Property::Stage).is_some() => {
                 let is_time = self.random.below(7) == 0;
                 if is_time && self.world.is_lit(at.next(Direction::Up), LIGHT)? {
@@ -550,7 +553,8 @@ impl<F: Flash> Game<'_, F> {
         const WET: u8 = 7;
         let block = Block::of(state);
         let moisture = block.get(state, Property::Moisture).unwrap_or(0);
-        let new = if self.is_near_water(at)? {
+        let above = at.next(Direction::Up);
+        let new = if self.is_near_water(at)? || self.rains_on(above)? {
             WET
         } else {
             moisture.saturating_sub(1)
@@ -558,7 +562,7 @@ impl<F: Flash> Game<'_, F> {
         if new != moisture {
             self.change(at, block.with(state, Property::Moisture, new))?;
         } else if moisture == 0 {
-            let above = Block::of(self.world.block(at.next(Direction::Up)));
+            let above = Block::of(self.world.block(above));
             let keeps = [WHEAT, TORCHFLOWER_CROP, TORCHFLOWER, PITCHER_CROP];
             let is_used = above.soil == Block::of(WHEAT).soil
                 || above.rule == Rule::Gate

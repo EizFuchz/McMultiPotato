@@ -44,7 +44,7 @@ public class Facts {
         StringJoiner heights = new StringJoiner(",\n"), conductors = new StringJoiner(",\n");
         StringJoiner resistances = new StringJoiner(",\n");
         StringJoiner supports = new StringJoiner(",\n"), shades = new StringJoiner(",\n"), fluids = new StringJoiner(",\n");
-        StringJoiner instruments = new StringJoiner(",\n"), signals = new StringJoiner(",\n");
+        StringJoiner instruments = new StringJoiner(",\n"), signals = new StringJoiner(",\n"), roofs = new StringJoiner(",\n");
         for (var block : BuiltInRegistries.BLOCK) {
             var name = BuiltInRegistries.BLOCK.getKey(block);
             var state = block.defaultBlockState();
@@ -57,6 +57,7 @@ public class Facts {
             if (block.defaultBlockState().isRedstoneConductor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) conductors.add("\"" + name + "\"");
             if (block.defaultBlockState().requiresCorrectToolForDrops()) tools.add("\"" + name + "\"");
             fluids.add("\"" + name + "\": [" + openSides(block) + ", " + (block instanceof LiquidBlockContainer) + ", " + isWashedAway(block) + "]");
+            if (state.is(BlockTags.BLOCKS_MOTION_IN_HEIGHTMAP) || !state.getFluidState().isEmpty()) roofs.add("\"" + name + "\"");
             if (givesShade(block)) shades.add("\"" + name + "\"");
             if (isPicky(block)) supports.add("\"" + name + "\": [" + supportsOf(block) + "]");
         }
@@ -72,7 +73,7 @@ public class Facts {
             waxed.add("\"" + BuiltInRegistries.BLOCK.getKey(from) + "\": \"" + BuiltInRegistries.BLOCK.getKey(to) + "\""));
         out.println("{\"hardness\": {\n" + hardness + "},\n\"resistances\": {\n" + resistances + "},\n\"heights\": {\n" + heights + "},\n\"needs_tool\": [\n" + tools
             + "],\n\"conductors\": [\n" + conductors + "],\n\"crafting_leftovers\": {\n" + leftovers
-            + "},\n\"shades\": [\n" + shades + "],\n\"instruments\": {\n" + instruments + "},\n\"signals\": [\n" + signals + "],\n\"waxed\": {\n" + waxed
+            + "},\n\"roofs\": [\n" + roofs + "],\n\"shades\": [\n" + shades + "],\n\"instruments\": {\n" + instruments + "},\n\"signals\": [\n" + signals + "],\n\"waxed\": {\n" + waxed
             + "},\n\"fluids\": {\n" + fluids + "},\n\"supports\": {\n" + supports + "},\n\"lights\": [\n" + lights()
             + "],\n\"sides\": [" + sides() + "]}");
         out.close();

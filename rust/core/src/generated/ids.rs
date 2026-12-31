@@ -3358,6 +3358,7 @@ pub mod registry {
     pub const DAMAGE_LAVA: i32 = 24;
     pub const DAMAGE_MAGIC: i32 = 27;
     pub const DAMAGE_MOB_ATTACK: i32 = 28;
+    pub const DAMAGE_LIGHTNING_BOLT: i32 = 25;
     pub const DAMAGE_ON_FIRE: i32 = 31;
     pub const DAMAGE_OUT_OF_WORLD: i32 = 32;
     pub const DAMAGE_PLAYER_ATTACK: i32 = 34;
@@ -3386,6 +3387,7 @@ pub mod registry {
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
     pub const ENTITY_HUSK: i32 = 68;
     pub const ENTITY_ITEM: i32 = 72;
+    pub const ENTITY_LIGHTNING_BOLT: i32 = 78;
     pub const ENTITY_PARCHED: i32 = 98;
     pub const ENTITY_PIG: i32 = 101;
     pub const ENTITY_PLAYER: i32 = 159;

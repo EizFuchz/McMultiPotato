@@ -6,10 +6,13 @@ use std::{cell::RefCell, collections::BTreeMap, net::Ipv4Addr, rc::Rc};
 use mc_core::{
     bytes::{Put, Reader, Writer},
     chunk::{self, Scratch},
+    clock::Clock,
     edits::{Edits, Failed, Flash, Index, SECTOR_BYTES},
     game::{Game, Parts},
     generated::ids::{COMPRESSION_THRESHOLD, PROTOCOL, block, packet},
+    mining::Random,
     session::{Host, Output, SEND_BUFFER, Session},
+    weather::Wish,
 };
 
 const LOGIN_COMPRESSION: i32 = packet::login::clientbound::LOGIN_COMPRESSION;
@@ -71,7 +74,14 @@ pub fn start_with_animals(flash: &Ram) -> SharedGame {
     let index = Box::leak(Box::new(Index::new()));
     let edits = Edits::open(flash.clone(), Ram::SECTORS, 1, index).unwrap();
     let parts = Box::leak(Box::new(Parts::new()));
-    Rc::new(RefCell::new(Game::new(1, edits, parts)))
+    let mut game = Game::new(1, edits, parts);
+    if game.clock == Clock::new() {
+        // It stays dry in a new world until a test wants something else.
+        const FOR_EVER: Option<u32> = Some(1 << 28);
+        let random = &mut Random::new(1);
+        game.clock.set_weather(Wish::Clear, FOR_EVER, random);
+    }
+    Rc::new(RefCell::new(game))
 }
 
 pub struct TestClient {

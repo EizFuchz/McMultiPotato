@@ -653,6 +653,7 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
     const HANDS: [u8; 2] = [8, 0];
     const MOOD: [u8; 2] = [15, 0];
     const SWELLING: [u8; 2] = [16, 1];
+    const CHARGED: [u8; 2] = [17, 8];
     out.packet(true, |p| {
         p.varint(SET_ENTITY_DATA);
         p.varint(mob.id.into());
@@ -684,6 +685,8 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
             Species::Creeper => {
                 p.put(&SWELLING);
                 p.varint(if mob.is_in(mood::SWELLS) { 1 } else { -1 });
+                p.put(&CHARGED);
+                p.bool(mob.is_charged);
             }
             Species::Skeleton | Species::Stray | Species::Parched | Species::Spider => {}
         }
@@ -727,16 +730,29 @@ fn add_entity(
     out: &mut Writer,
 ) {
     out.packet(true, |p| {
-        p.varint(ADD_ENTITY);
-        p.varint(id);
-        p.put(&[0; 12]); // the rest of an ID that only has to be unique
-        p.i32(id);
-        p.varint(kind);
-        at.iter().for_each(|&c| p.f64(c));
-        write_speed(speed, p);
-        p.put(&directions);
-        p.varint(details);
+        describe_entity(id, kind, at, speed, directions, details, p);
     });
+}
+
+/// Writes the contents of a packet about a new entity.
+pub(crate) fn describe_entity(
+    id: i32,
+    kind: i32,
+    at: &[f64; 3],
+    speed: [f32; 3],
+    directions: [u8; 3],
+    details: i32,
+    p: &mut Writer,
+) {
+    p.varint(ADD_ENTITY);
+    p.varint(id);
+    p.put(&[0; 12]); // the rest of an ID that only has to be unique
+    p.i32(id);
+    p.varint(kind);
+    at.iter().for_each(|&c| p.f64(c));
+    write_speed(speed, p);
+    p.put(&directions);
+    p.varint(details);
 }
 
 /// Writes a speed of up to 3 blocks per tick, with 15 bits in each direction.

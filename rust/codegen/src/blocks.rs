@@ -373,6 +373,7 @@ pub fn blocks(
         );
         flag("OPAQUE", survival.is_opaque(name));
         flag("SHADE", survival.gives_shade(name));
+        flag("ROOF", survival.is_listed("roofs", name));
         flag("SIGNAL", survival.is_listed("signals", name));
         flag("LIQUID", ["water", "lava"].contains(&name));
         flag("SIGN", name.ends_with("_sign"));

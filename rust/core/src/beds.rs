@@ -262,6 +262,7 @@ impl<F: Flash> Game<'_, F> {
             self.tell_sleepers();
         }
         if now.players > 0 && deep == now.players {
+            self.clock.clear_up();
             result = result.and(self.set_time(0));
             for slot in 0..self.players.len() {
                 result = result.and(self.get_up(slot));

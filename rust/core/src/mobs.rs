@@ -389,6 +389,8 @@ pub struct Mob {
     pub(crate) mood: u8,
     /// How close a creeper is to exploding, in ticks.
     pub(crate) swell: u8,
+    /// Whether lightning has hit a creeper. It explodes twice as strongly then.
+    pub is_charged: bool,
     pub health: f32,
     /// In ticks. See [`Record::age`].
     pub age: i16,
@@ -441,6 +443,7 @@ impl Mob {
             pitch: Turn(0),
             mood: 0,
             swell: 0,
+            is_charged: false,
             health: record.health,
             age: record.age,
             home,
@@ -486,6 +489,11 @@ impl Mob {
 
     pub fn burns(&self) -> bool {
         self.fire > 0
+    }
+
+    pub(crate) fn charge(&mut self) {
+        self.is_charged = true;
+        self.change_looks();
     }
 
     pub(crate) fn size(&self) -> Size {
@@ -1551,9 +1559,12 @@ impl<F: Flash> Game<'_, F> {
             mob.set_fire(fire);
             self.harm(mob, amount, cause.number())?;
         }
-        if mob.motion.depth > 0.0 && !mob.motion.in_lava && mob.fire > 0 {
-            mob.fire = 0;
-            mob.change_looks();
+        if mob.fire > 0 {
+            let is_in_water = mob.motion.depth > 0.0 && !mob.motion.in_lava;
+            if is_in_water || self.rains_on(spot.cell)? {
+                mob.fire = 0;
+                mob.change_looks();
+            }
         }
         if mob.fire > 0 {
             if mob.fire.is_multiple_of(2 * EVERY) {
@@ -1576,7 +1587,7 @@ impl<F: Flash> Game<'_, F> {
         Ok(())
     }
 
-    fn harm(&mut self, mob: &mut Mob, amount: f32, kind: i32) -> Result<(), Failed> {
+    pub(crate) fn harm(&mut self, mob: &mut Mob, amount: f32, kind: i32) -> Result<(), Failed> {
         self.wound(mob, amount, kind, None).map(|_| ())
     }
 

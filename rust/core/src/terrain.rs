@@ -170,7 +170,27 @@ pub struct Look {
     pub filler: u16,
 }
 
+/// What comes down when it rains.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Falls {
+    Nothing,
+    Rain,
+    Snow,
+}
+
 impl Kind {
+    /// What falls at some height. The original also lets the height of the first snow differ a bit
+    /// from place to place.
+    pub fn falls(self, y: i32) -> Falls {
+        const SNOW_LINE: i32 = 120;
+        match self {
+            Kind::Desert => Falls::Nothing,
+            Kind::SnowyPlains | Kind::Taiga | Kind::Peaks => Falls::Snow,
+            Kind::Hills if y > SNOW_LINE => Falls::Snow,
+            _ => Falls::Rain,
+        }
+    }
+
     pub const fn look(self) -> Look {
         use block::*;
         let (biome, top, filler) = match self {

@@ -9,6 +9,8 @@ use mc_core::bytes::Reader;
 
 pub struct Chunk {
     pub position: (i32, i32),
+    /// Y coordinates below which nothing gets wet in the rain, for all 256 columns.
+    pub heights: Vec<i32>,
     /// Block states from the bottom up, 256 per layer.
     pub blocks: Vec<u16>,
     /// 16 biomes per layer of 4 blocks.
@@ -22,7 +24,15 @@ pub fn decode_chunk(contents: &[u8], is_air: u16, is_water: u16) -> Chunk {
     let int = |r: &mut Reader| i32::from_be_bytes(r.take(4).unwrap().try_into().unwrap());
     let mut chunk = Reader(contents);
     let position = (int(&mut chunk), int(&mut chunk));
-    assert_eq!(chunk.varint(), Some(0), "height maps");
+    const MOTION_BLOCKING: i32 = 4;
+    let head = [(); 3].map(|()| chunk.varint().unwrap());
+    assert_eq!(head, [1, MOTION_BLOCKING, 37], "height maps");
+    let longs = chunk.take(37 * 8).unwrap().as_chunks().0.iter();
+    let heights = longs.flat_map(|&long| {
+        let long = u64::from_be_bytes(long);
+        (0..7).map(move |i| (long >> (9 * i) & 0x1FF) as i32 - 64)
+    });
+    let heights = heights.take(256).collect();
     let size = chunk.varint().unwrap() as usize;
     let mut sections = Reader(chunk.take(size).unwrap());
     let (mut blocks, mut biomes) = (Vec::new(), Vec::new());
@@ -66,6 +76,7 @@ pub fn decode_chunk(contents: &[u8], is_air: u16, is_water: u16) -> Chunk {
     assert!(chunk.0.is_empty());
     Chunk {
         position,
+        heights,
         blocks,
         biomes,
         sky_light,

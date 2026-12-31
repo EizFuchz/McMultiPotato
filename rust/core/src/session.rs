@@ -52,7 +52,7 @@ const MAX_PACKET: i32 = (1 << 21) - 1;
 /// How far players see, in chunks.
 pub const VIEW_DISTANCE: i32 = 8;
 /// Chunks along each side of the square around the player.
-const WINDOW: i32 = 2 * VIEW_DISTANCE + 1;
+pub(crate) const WINDOW: i32 = 2 * VIEW_DISTANCE + 1;
 /// Chunks are sent in batches, which the client confirms. It uses them to measure its speed.
 const MAX_BATCH: u8 = 16;
 /// How many batches can be on their way, once the client has confirmed the first one.
@@ -567,6 +567,7 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
     }
     list_player(out, player);
     out.packet(true, |p| game.clock.tell(p));
+    game.clock.weather.tell(out);
     out.packet(true, |p| game.clock.tell_difficulty(p));
     write_commands(out);
     write_position(player, 1, true, out);

@@ -31,8 +31,8 @@ use crate::{
 const REACH: i32 = 6;
 const SIDE: i32 = 2 * REACH + 1;
 pub(crate) const CELLS: usize = (SIDE * SIDE * SIDE) as usize;
-/// The strength of a creeper's explosion. That of TNT is 4, and more would reach further than
-/// [`REACH`].
+/// The strength of a creeper's explosion. That of TNT is 4. More can reach further than [`REACH`],
+/// but only through air and very soft blocks.
 pub(crate) const CREEPER: f32 = 3.0;
 
 /// What is known about a block: 0 for air, or 1 more than the place of its resistance in

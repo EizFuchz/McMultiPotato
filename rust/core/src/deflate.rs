@@ -5,7 +5,8 @@
 //!
 //! - [`Put::repeat`] writes a known repetition. However long it is, it costs a few bits and almost
 //!   no time.
-//! - [`Deflate::put_layers`] looks for repetitions only at the distances where block data has them.
+//! - [`Deflate::put_layers`] looks for repetitions only at the distances where block data has them,
+//!   and [`Deflate::put_longs`] at those of other data.
 
 use crate::bytes::{Put, Writer};
 
@@ -18,15 +19,24 @@ const ROW_BYTES: usize = 8;
 
 /// Compresses everything put into it to `out`. Call [`Self::finish`] at the end.
 ///
-/// The first `N` bytes are only given at the end, because they may depend on what follows.
+/// Some `N` bytes are only given at the end, because they may depend on what follows them. Call
+/// [`Self::leave_gap`] once where they belong.
 pub struct Deflate<'a, 'b, const N: usize> {
     out: &'a mut Writer<'b>,
-    /// Where in `out` the first `N` bytes belong.
-    start: usize,
+    gap: Gap,
     /// Bits not yet written, lowest first.
     bits: u32,
     bit_count: u32,
-    /// Bytes put in so far.
+    /// Bytes put in so far, or since the gap.
+    len: usize,
+    /// About these bytes.
+    checksum: Adler32,
+}
+
+/// Where in the output some bytes are missing, and what there is to know about the data before.
+#[derive(Default)]
+struct Gap {
+    at: usize,
     len: usize,
     checksum: Adler32,
 }
@@ -35,25 +45,38 @@ impl<'a, 'b, const N: usize> Deflate<'a, 'b, N> {
     pub fn new(out: &'a mut Writer<'b>) -> Self {
         // zlib header: 32 KB window, no dictionary, fastest level
         out.put(&[0x78, 0x01]);
-        // an uncompressed block, which can be filled in later
-        let len = (N as u16).to_le_bytes();
-        out.put(&[0, len[0], len[1], !len[0], !len[1]]);
-        let start = out.len();
-        out.put(&[0; N]);
         let mut deflate = Self {
             out,
-            start,
+            gap: Gap::default(),
             bits: 0,
             bit_count: 0,
             len: 0,
             checksum: Adler32::default(),
         };
-        // the last block, with the predefined Huffman codes
-        deflate.write_bits(0b011, 3);
+        // a block with the predefined Huffman codes
+        deflate.write_bits(0b010, 3);
         deflate
     }
 
-    /// Number of bytes put in so far, without the first `N`.
+    /// Leaves space for `N` bytes that are given at the end.
+    pub fn leave_gap(&mut self) {
+        self.write_bits(0, 7); // end of block
+        // an uncompressed block, which can be filled in later
+        self.write_bits(0b000, 3);
+        self.fill_byte();
+        let len = (N as u16).to_le_bytes();
+        self.out.put(&[len[0], len[1], !len[0], !len[1]]);
+        self.gap = Gap {
+            at: self.out.len(),
+            len: core::mem::take(&mut self.len),
+            checksum: core::mem::take(&mut self.checksum),
+        };
+        self.out.put(&[0; N]);
+        // the last block, again with the predefined codes
+        self.write_bits(0b011, 3);
+    }
+
+    /// Number of bytes put in since the gap.
     pub fn len(&self) -> usize {
         self.len
     }
@@ -62,20 +85,29 @@ impl<'a, 'b, const N: usize> Deflate<'a, 'b, N> {
         self.len == 0
     }
 
-    /// Fills in the first `N` bytes and ends the data.
-    pub fn finish(mut self, first: &[u8; N]) {
+    /// Fills in the gap and ends the data. Returns how many bytes there were in total.
+    pub fn finish(mut self, missing: &[u8; N]) -> usize {
+        debug_assert!(self.gap.at > 0, "no gap");
         self.write_bits(0, 7); // end of block
+        self.fill_byte();
+        let Gap { at, len, checksum } = &self.gap;
+        if let Some(space) = self.out.written().get_mut(*at..*at + N) {
+            space.copy_from_slice(missing);
+        }
+        let mut all = Adler32 { a: 1, b: 0 };
+        all.append(checksum, *len);
+        all.add(missing);
+        all.append(&self.checksum, self.len);
+        let checksum = all.b << 16 | all.a;
+        self.out.put(&checksum.to_be_bytes());
+        self.gap.len + N + self.len
+    }
+
+    /// Starts a new byte, unless one has just begun.
+    fn fill_byte(&mut self) {
         if self.bit_count > 0 {
             self.write_bits(0, 8 - self.bit_count);
         }
-        if let Some(space) = self.out.written().get_mut(self.start..self.start + N) {
-            space.copy_from_slice(first);
-        }
-        let mut checksum = Adler32 { a: 1, b: 0 };
-        checksum.add(first);
-        checksum.append(&self.checksum, self.len);
-        let checksum = checksum.b << 16 | checksum.a;
-        self.out.put(&checksum.to_be_bytes());
     }
 
     /// Writes layers of block data, as 32-bit words of which the lowest byte comes first.
@@ -83,7 +115,7 @@ impl<'a, 'b, const N: usize> Deflate<'a, 'b, N> {
     /// Blocks repeat within a row of 8 bytes, one row back, or one layer back, so repetitions are
     /// looked for only at these distances.
     pub fn put_layers<const W: usize>(&mut self, layers: &[[u32; W]]) {
-        self.put_words(layers.as_flattened(), W);
+        self.put_words(layers.as_flattened(), [1, ROW_BYTES, W * 4]);
 
         let mut before: Option<&[u32; W]> = None;
         let mut checksum = Adler32::default();
@@ -99,9 +131,18 @@ impl<'a, 'b, const N: usize> Deflate<'a, 'b, N> {
         self.len += W * 4 * layers.len();
     }
 
+    /// Writes numbers of two words each, which are often the same as one of the last two.
+    pub fn put_longs(&mut self, words: &[u32]) {
+        self.put_words(words, [8, 16]);
+        for words in words.chunks(MOST_WORDS) {
+            self.checksum.add_words(words);
+        }
+        self.len += words.len() * 4;
+    }
+
     #[inline(never)]
-    fn put_words(&mut self, words: &[u32], layer_words: usize) {
-        let distances = [1, ROW_BYTES, layer_words * 4].map(Distance::new);
+    fn put_words<const D: usize>(&mut self, words: &[u32], distances: [usize; D]) {
+        let distances = distances.map(Distance::new);
         let mut at = 0;
         while at < words.len() * 4 {
             let mut best = (&distances[0], 0);
@@ -279,6 +320,9 @@ fn reduce(count: usize) -> u32 {
     (count % ADLER_MODULUS as usize) as u32
 }
 
+/// More of them at once might not fit into the sums.
+const MOST_WORDS: usize = 32;
+
 impl Adler32 {
     fn add(&mut self, bytes: &[u8]) {
         // The sums cannot overflow within this many bytes.
@@ -292,8 +336,9 @@ impl Adler32 {
         }
     }
 
-    /// Adds up to 32 words, lowest bytes first.
+    /// Adds up to [`MOST_WORDS`], lowest bytes first.
     fn add_words(&mut self, words: &[u32]) {
+        debug_assert!(words.len() <= MOST_WORDS);
         for word in words {
             for shift in [0, 8, 16, 24] {
                 self.a += word >> shift & 0xFF;
@@ -344,17 +389,19 @@ mod tests {
         Layers(&'a [u32]),
         /// Layers of 24 bytes.
         SmallLayers(&'a [u32]),
+        Longs(&'a [u32]),
     }
     use Call::*;
 
     /// Makes `calls`, checks that the result decompresses to the same data, and returns its size.
     fn check(calls: &[Call]) -> usize {
-        const FIRST: [u8; 4] = [0, 255, 3, 200];
-        let mut plain = FIRST.to_vec();
+        const HEAD: [u8; 3] = [9, 200, 9];
+        const MISSING: [u8; 4] = [0, 255, 3, 200];
+        let mut plain = [&HEAD[..], &MISSING].concat();
         for call in calls {
             match *call {
                 Put(bytes) => plain.extend(bytes),
-                Layers(words) | SmallLayers(words) => {
+                Layers(words) | SmallLayers(words) | Longs(words) => {
                     plain.extend(words.iter().flat_map(|word| word.to_le_bytes()));
                 }
                 Repeat(pattern, times) => plain.extend(pattern.repeat(times)),
@@ -363,16 +410,19 @@ mod tests {
         let mut buffer = vec![0; plain.len() * 2 + 64];
         let mut writer = Writer::new(&mut buffer);
         let mut deflate = Deflate::new(&mut writer);
+        deflate.put(&HEAD);
+        deflate.leave_gap();
         for call in calls {
             match *call {
                 Put(bytes) => deflate.put(bytes),
                 Repeat(pattern, times) => deflate.repeat(pattern, times),
                 Layers(words) => deflate.put_layers(words.as_chunks::<32>().0),
                 SmallLayers(words) => deflate.put_layers(words.as_chunks::<6>().0),
+                Longs(words) => deflate.put_longs(words),
             }
         }
-        assert_eq!(deflate.len() + 4, plain.len());
-        deflate.finish(&FIRST);
+        assert_eq!(deflate.len() + 7, plain.len());
+        assert_eq!(deflate.finish(&MISSING), plain.len());
         assert!(!writer.overflowed());
         // This also verifies the checksum.
         let restored = miniz_oxide::inflate::decompress_to_vec_zlib(writer.written());
@@ -439,6 +489,7 @@ mod tests {
             }
             check(&[Layers(&large), Repeat(b"abc", 3), SmallLayers(&small)]);
             check(&[SmallLayers(&small), Layers(&large)]);
+            check(&[Longs(&small), Put(b"tail"), Longs(&large)]);
         }
     }
 

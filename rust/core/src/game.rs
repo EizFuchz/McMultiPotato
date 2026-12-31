@@ -7,7 +7,7 @@ use crate::{
         self, Block, Blocks, Changes, Click, Direction, Draft, Pos, Property, flags, is_climbable,
         is_replaceable, is_sign, is_wet,
     },
-    body::{Body, Cause, MAX_AIR, Posture, pos},
+    body::{Body, CHECK, Cause, MAX_AIR, Posture, pos},
     bows::next_arrow,
     bytes::{Put, Writer},
     campfires::Campfires,
@@ -39,6 +39,7 @@ use crate::{
     terrain::Terrain,
     tnt, view,
     walking::{Ground, Spot},
+    weather::Bolt,
     world::World,
 };
 
@@ -336,6 +337,7 @@ pub struct Game<'a, F> {
     pub campfires: &'a mut Campfires,
     pub(crate) later: &'a mut Later,
     pub(crate) sleepers: Sleepers,
+    pub(crate) bolt: Option<Bolt>,
     last_id: i32,
     /// How often [`Game::tidy_up`] was called.
     rounds: usize,
@@ -389,6 +391,7 @@ impl<'a, F: Flash> Game<'a, F> {
             campfires,
             later,
             sleepers: Sleepers::default(),
+            bolt: None,
             last_id: 0,
             rounds: 0,
         }
@@ -637,7 +640,7 @@ impl<'a, F: Flash> Game<'a, F> {
             self.sizzle(&at);
         }
         self.move_orbs();
-        let mut result = Ok(());
+        let mut result = self.go_on_raining();
         for slot in 0..MAX_PLAYERS {
             result = result.and(self.store_closed(slot));
         }
@@ -1124,6 +1127,21 @@ impl<'a, F: Flash> Game<'a, F> {
         // Not everyone at the same time.
         let ticks = self.ticks.wrapping_add(3 * slot as u32);
         let posture = player.posture();
+        if player.body.fire > 0 && ticks.is_multiple_of(CHECK) {
+            const HEAD: f64 = 1.8;
+            let [x, y, z] = player.at;
+            let head = Spot::new([x, y + HEAD, z]).cell;
+            // If that fails, the next one who changes something there reports it.
+            let goes_out = self.rains_on(head).unwrap_or(false);
+            if let Some(player) = &mut self.players[slot]
+                && goes_out
+            {
+                player.body.fire = 0;
+            }
+        }
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
         let around = (player.body).check(ticks, &player.at, posture, &mut self.world);
         for (cause, amount) in [effects, hunger, around].into_iter().flatten() {
             self.hurt(slot, cause, amount, None);

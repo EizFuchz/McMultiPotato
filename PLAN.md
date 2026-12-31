@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters and smithing tables are new.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain and thunderstorms are new.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -34,7 +34,7 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
 
-### v0.8.0: faster, experience, effects and more (in progress)
+### v0.8.0: faster, experience, effects, weather and more (in progress)
 
 Not released. Board 1 runs it.
 
@@ -128,6 +128,26 @@ What is missing: armour trims, because items can't remember a pattern yet.
 | Check | Result |
 |---|---|
 | Random clicks in both windows, compared with the original game's code | over 1.4 million. Only netherite armour differs: the original takes it back into the smithing table, for trims |
+
+**It rains now and then** (`rust/core/src/weather.rs`), as often and as long as in the original game: 10 to 20 minutes after 10 minutes to 2.5 hours of dry weather, sometimes with a thunderstorm. `/weather clear`, `rain` or `thunder` changes it, with a time such as `90s` or `2d` if wanted.
+
+- **Clients show all of it by themselves.** They only hear how strong the rain and the thunder are. There is snow where it is cold, and nothing in the desert.
+- **Chunks tell the client now how high the world is**, because rain only falls down to there. Before, it would have rained in every cellar.
+- **Clouds take some of the daylight.** That is enough for monsters and for sleeping during a thunderstorm. Everyone in bed ends the storm.
+- **Rain puts out** players, animals and monsters that burn, and the sun burns nobody in it. It waters farmland and slowly fills cauldrons. A roof keeps it off. As in the original, leaves and glass are a roof, and carpets are not.
+- **Lightning** strikes about every 17 seconds somewhere around each group of players, and hurts whoever is there. It prefers those who stand outside. Creepers that it hits explode twice as strongly.
+- **It costs no writes to the flash**, except when it changes: what is stored is the time when the next change comes.
+
+What is missing: snow that piles up and water that freezes, because every column would be a stored change. Lightning rods do nothing, and lightning lights no fires, because they would never go out here.
+
+| Check | Result |
+|---|---|
+| Heights that chunks tell, compared with their blocks | the same in all columns of 144 chunks |
+| Four simulated players on board 1 in changing weather, for a minute and a half | all levels of rain and thunder and all lightning as expected. 99% of ticks at most 19 ms late |
+| The original's own code reads everything that one of them was sent | no mistakes |
+| A chunk on a way through forests | 1,267 instead of 1,036 bytes, and 4.75 instead of 4.45 ms |
+| Free on the stack at the deepest calls | 2.0 KB |
+| Size of the firmware | 1,143 of 1,280 KB: 7 KB more |
 
 ### v0.7.1: an installer
 
@@ -851,7 +871,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,130 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,143 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

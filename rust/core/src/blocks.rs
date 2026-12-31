@@ -57,6 +57,8 @@ pub mod flags {
     pub const APART: u32 = 131072;
     /// Players can write on it.
     pub const SIGN: u32 = 524288;
+    /// Rain doesn't get through. See [`stops_rain`](super::stops_rain).
+    pub const ROOF: u32 = 1048576;
 }
 
 /// How the direction of a new block is found.
@@ -1683,6 +1685,11 @@ fn stem_without_fruit(stem: u16) -> Option<(u16, u16)> {
         ATTACHED_PUMPKIN_STEM => Some((PUMPKIN, PUMPKIN_STEM + RIPE)),
         _ => None,
     }
+}
+
+/// Whether rain falls onto a block, and not through it.
+pub fn stops_rain(state: u16) -> bool {
+    Block::of(state).has(flags::ROOF) || is_wet(state)
 }
 
 /// Whether no light from above gets through a block.

@@ -6,6 +6,7 @@ use std::thread;
 
 use common::{decode_chunk, unpack};
 use mc_core::{
+    blocks::stops_rain,
     bytes::{Reader, Writer},
     chunk::{self, Scratch},
     generated::ids::{COMPRESSION_THRESHOLD, block, packet::play::clientbound},
@@ -71,6 +72,11 @@ fn check(terrain: &Terrain, chunk_x: i32, chunk_z: i32) {
                 assert_eq!(i32::from(light), expected, "light at {x} {y} {z}");
             }
         }
+    }
+    for (i, &height) in chunk.heights.iter().enumerate() {
+        let mut column = chunk.blocks.iter().skip(i).step_by(256);
+        let highest = column.rposition(|&state| stops_rain(state)).unwrap();
+        assert_eq!(height, MIN_Y + highest as i32 + 1, "height of column {i}");
     }
     let column = terrain.column(chunk_x * 16 + 6, chunk_z * 16 + 10);
     for layer in chunk.biomes.chunks(16) {

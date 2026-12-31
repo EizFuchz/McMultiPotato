@@ -687,6 +687,23 @@ fn monsters_come_at_night() {
     observe(&game, &mut client, 200, |mob| panic!("{mob:?}"));
 }
 
+#[test]
+fn storms_bring_monsters_at_day() {
+    let game = start_with_animals(&Ram::new());
+    game.borrow_mut().mobs.limit = 0;
+    let mut client = TestClient::enter(&game, "Tester_1");
+    let (x, y, z) = game.borrow().spawn;
+    let at = [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5];
+    client.stand(at, 0.0, 0.0);
+    client.command("time set day");
+    client.command("weather rain 1d");
+    observe(&game, &mut client, 1000, |mob| panic!("{mob:?}"));
+    client.command("weather thunder 1d");
+    let mut found = 0;
+    observe(&game, &mut client, 1500, |_| found += 1);
+    assert!(found >= 6, "{found}");
+}
+
 /// Finds a place far inside of some landscape.
 fn middle_of(terrain: &Terrain, land: Kind) -> Option<(i32, i32)> {
     let far = (-40..40).flat_map(|x| (-40..40).map(move |z| (x * 48, z * 48)));

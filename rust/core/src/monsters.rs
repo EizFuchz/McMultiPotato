@@ -173,7 +173,8 @@ impl<F: Flash> Game<'_, F> {
             }
             return Ok(true);
         }
-        if in_sun && mob.motion.depth <= 0.0 && self.random.below(3) == 0 {
+        let is_hot = in_sun && mob.motion.depth <= 0.0 && self.random.below(3) == 0;
+        if is_hot && !self.rains_on(eyes.cell)? {
             mob.set_fire(160);
         }
         if hunts {
@@ -415,7 +416,8 @@ impl<F: Flash> Game<'_, F> {
         mob.swell = (mob.swell + 1).min(FUSE);
         if mob.swell == FUSE && self.blast.is_over() {
             mob.dying = DEATH + 1; // nothing is left of it
-            return self.explode(CREEPER, &Self::foe(mob));
+            let strength = if mob.is_charged { 2.0 } else { 1.0 } * CREEPER;
+            return self.explode(strength, &Self::foe(mob));
         }
         Ok(())
     }
@@ -650,7 +652,7 @@ impl<F: Flash> Game<'_, F> {
         if self.ticks & 4 == 0 {
             return self.built_place((x >> 4, z >> 4));
         }
-        if self.clock.sky() >= TOO_BRIGHT {
+        if self.clock.sky_for_monsters() >= TOO_BRIGHT {
             return Ok(None);
         }
         let y = i32::from(self.world.terrain.column(x, z).ground) + 1;
@@ -711,7 +713,7 @@ impl<F: Flash> Game<'_, F> {
     /// so does daylight for a few blocks, because it would take too long to follow it.
     fn is_dark(&mut self, at: Pos) -> Result<bool, Failed> {
         const ANY: u8 = 1;
-        let sky = self.clock.sky();
+        let sky = self.clock.sky_for_monsters();
         let most = self.random.below(8) as u8;
         if self.world.sees_sky(at)? {
             if sky > most || self.random.below(32) < 15 {

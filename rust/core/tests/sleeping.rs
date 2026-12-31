@@ -641,3 +641,28 @@ fn beds_of_all_colours() {
         site.client.command("time set midnight");
     }
 }
+
+#[test]
+fn storms_are_dark_enough_and_end_in_the_morning() {
+    let mut site = Site::new();
+    let bed = red_bed(&site);
+    let weather = |site: &Site| site.game.borrow().clock.weather;
+    site.client.command("time set noon");
+    site.client.command("weather rain");
+    site.client.wait(101);
+    assert!(weather(&site).is_raining());
+    site.client.click(bed, UP, MIDDLE);
+    site.client.wait(2);
+    assert!(!sleeps(&site.game, 0));
+    site.client.command("weather thunder");
+    site.client.wait(101);
+    site.client.click(bed, UP, MIDDLE);
+    site.client.wait(2);
+    assert!(sleeps(&site.game, 0));
+    site.client.wait(300);
+    assert!(!sleeps(&site.game, 0));
+    assert!(of_day(&site.game) < 300);
+    assert!(!weather(&site).is_raining());
+    site.client.wait(5000);
+    assert!(!weather(&site).is_raining());
+}

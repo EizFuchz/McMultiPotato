@@ -1,4 +1,4 @@
-//! The time of day, which decides how bright it is outside, and when monsters come.
+//! The time of day and the weather, which decide how bright it is outside, and when monsters come.
 //!
 //! The clock only runs while someone plays.
 
@@ -9,6 +9,8 @@ use crate::{
         packet::play::clientbound::{CHANGE_DIFFICULTY, SET_TIME},
         registry::CLOCK_OVERWORLD,
     },
+    mining::Random,
+    weather::{Weather, Wish},
 };
 
 /// Ticks in a day.
@@ -25,7 +27,12 @@ pub struct Clock {
     time: u32,
     /// Whether there are no monsters, and nobody goes hungry.
     pub peaceful: bool,
+    pub weather: Weather,
 }
+
+/// Numbers that are stored about the time, and in total.
+const OF_TIME: usize = 4;
+const NUMBERS: usize = OF_TIME + Weather::NUMBERS;
 
 impl Clock {
     /// In the morning of the first day.
@@ -33,21 +40,26 @@ impl Clock {
         Self {
             time: 1000,
             peaceful: false,
+            weather: Weather::new(),
         }
     }
 
     /// The time when the world was used last.
     pub fn load<F: Flash>(edits: &mut Edits<F>) -> Self {
-        let mut numbers = [0; 4];
-        let is_known = edits.load_numbers(STORED, &mut numbers).is_ok() && numbers != [0; 4];
+        let mut numbers = [0; NUMBERS];
+        let is_known = edits.load_numbers(STORED, &mut numbers).is_ok() && numbers != [0; NUMBERS];
         if !is_known {
             return Self::new();
         }
-        let [low, middle, peaceful, high] = numbers;
+        let [low, middle, peaceful, high, weather @ ..] = numbers;
         let parts = [high, middle, low].map(u32::from);
+        let time = parts
+            .iter()
+            .fold(0, |time: u32, part| (time << PART_BITS).wrapping_add(*part));
         Self {
-            time: (parts.iter()).fold(0, |time: u32, part| (time << PART_BITS).wrapping_add(*part)),
+            time,
             peaceful: peaceful != 0,
+            weather: Weather::from_numbers(weather, time),
         }
     }
 
@@ -55,7 +67,8 @@ impl Clock {
         let part =
             |number: u32| (self.time >> (number * PART_BITS)) as u16 & ((1 << PART_BITS) - 1);
         let numbers = [part(0), part(1), self.peaceful.into(), part(2)];
-        edits.store_numbers(STORED, 0, &numbers)
+        edits.store_numbers(STORED, 0, &numbers)?;
+        edits.store_numbers(STORED, OF_TIME, &self.weather.numbers())
     }
 
     pub fn tick(&mut self) {
@@ -71,6 +84,25 @@ impl Clock {
     pub fn set(&mut self, of_day: u32) {
         let wait = (of_day % DAY + DAY - self.of_day()) % DAY;
         self.time = self.time.wrapping_add(wait);
+        self.weather.postpone(wait);
+    }
+
+    /// Lets the weather change. Returns whether there is more or less rain now, and the same for
+    /// thunder.
+    pub(crate) fn change_weather(&mut self, random: &mut Random) -> [bool; 2] {
+        self.weather.tick(self.time, random)
+    }
+
+    /// Changes the weather for some ticks, or for as long as usual.
+    pub fn set_weather(&mut self, wish: Wish, ticks: Option<u32>, random: &mut Random) {
+        self.weather.set(wish, ticks, self.time, random);
+    }
+
+    /// Ends rain, which also decides when it comes back.
+    pub(crate) fn clear_up(&mut self) {
+        if self.weather.is_raining() {
+            self.weather.clear_up(self.time);
+        }
     }
 
     /// How bright it is under the open sky, from 4 to 15.
@@ -80,15 +112,27 @@ impl Clock {
         const DAWN: u32 = 22_330;
         const LONG: u32 = NIGHT - DUSK;
         const DARKEST: u32 = 11;
+        const ALL: u32 = 4096;
         // The morning reaches a little into the next day.
         let time = (self.of_day() + DAY - 133) % DAY + 133;
-        let darkness = match time {
-            ..DUSK => 0,
-            DUSK..NIGHT => DARKEST * (time - DUSK) / LONG,
-            NIGHT..DAWN => DARKEST,
-            DAWN.. => DARKEST * (LONG - (time - DAWN)) / LONG,
+        let light = match time {
+            ..DUSK => LONG,
+            DUSK..NIGHT => NIGHT - time,
+            NIGHT..DAWN => 0,
+            DAWN.. => time - DAWN,
         };
+        let light = light * self.weather.daylight();
+        let darkness = DARKEST * (LONG * ALL - light) / (LONG * ALL);
         15 - darkness as u8
+    }
+
+    /// How bright it is outside for monsters that want to appear. They like thunderstorms.
+    pub(crate) fn sky_for_monsters(&self) -> u8 {
+        const STORMY: u8 = 5;
+        match self.weather.is_thundering() {
+            true => STORMY,
+            false => self.sky(),
+        }
     }
 
     /// Whether it is dark enough for sleeping.
@@ -98,7 +142,7 @@ impl Clock {
 
     /// Whether the sun is strong enough to burn monsters.
     pub fn is_sunny(&self) -> bool {
-        !(12_542..23_460).contains(&self.of_day())
+        !(12_542..23_460).contains(&self.of_day()) && self.sky() >= 12
     }
 
     /// Writes a packet that sets a client's clock. It goes on by itself from there.
@@ -169,7 +213,7 @@ mod tests {
             let step = at(time).sky().abs_diff(at((time + 1) % DAY).sky());
             assert!(step <= 1, "it changes too fast at {time}");
         }
-        assert!(at(12_541).is_sunny() && !at(12_542).is_sunny());
-        assert!(!at(23_459).is_sunny() && at(23_460).is_sunny());
+        assert!(at(12_520).is_sunny() && !at(12_540).is_sunny());
+        assert!(!at(23_460).is_sunny() && at(23_480).is_sunny());
     }
 }
