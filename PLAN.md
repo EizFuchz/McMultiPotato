@@ -16,7 +16,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Animals, fighting and monsters are released as v0.6.0** (2026-12-31). All of it works with a real 26.3 client on the board, except that fights between real players still have to be tried. See below.
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
-- **Unreleased:** an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from Linux, but still has to be tried on Windows with a board, see below.
+- **Unreleased:** an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **Next:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -44,19 +44,21 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 - **Firmware built with an `sdkconfig` still contains its own settings** and uses those. It also stores them, so that a published version can follow.
 - **`slot` in the status tells which program slot is running.** An update that worked always changes it, so the installer and `wifi-bench` notice when the bootloader went back to the version before.
 - **Files are named after the Minecraft version**, such as `multipotato-v0.8.0-mc26.3.bin`. The installer asks for the Minecraft version if there are several.
-- **The boards from before have no stored settings yet.** Their next update has to be built with `sdkconfig` and their own update key. A published version would not find the network, and without the new bootloader it would take USB to get the board back.
+- **Boards with v0.7.0 or older have no stored settings.** Their next update has to be built with `sdkconfig` and their own update key. A published version would not find the network, and without the new bootloader it would take USB to get the board back. Of our boards, only board 2 still has to take this step.
 - **Most ports serve one connection at a time.** Asking for the status twice in a row was refused in 21 of 40 tries, which stopped updates over Wi-Fi. The installer and `wifi-bench` now try again for up to 2 seconds.
 - **GitHub builds everything** (`.github/workflows/build.yml`). A tag `v*` adds the files to its release. Pushing to `milestone-*` or `mc-*` replaces the files of the pre-release `dev`, one for each Minecraft version. The licences of all libraries come along. Code for 26.4.1 on a branch `mc-26.4.1` would be offered next to 26.3.
 
-| Tried on the board, from the Linux PC | Result |
+| Tried on a board | Result |
 |---|---|
 | A board without our partition table | set up, world storage erased, server answers |
 | Wrong Wi-Fi password, then the right one | explained after about 20 seconds, then connected within 10 |
 | Update over Wi-Fi: good, crashing, with another key | kept; went back and reported; refused |
-| The published installer, with the version it downloads from `dev`, over USB and Wi-Fi | installed, world and settings kept, server answers |
+| The published installer on Linux, with the version it downloads from `dev`, over USB and Wi-Fi | installed, world and settings kept, server answers |
+| The published installer on Windows, on board 3 with v0.4.0 and the old bootloader | installed, and a real client joined |
+| Board 1 from v0.7.0 to a build with settings, then to one without, like a published version | started both times, world kept |
 | Size of the firmware | 1,084 of 1,280 KB: 5 KB more than v0.7.0 |
 
-**Not tried:** the installer on Windows with a board. It builds there, and its tests pass.
+The first three were tried from the Linux PC.
 
 ### v0.7.0: sleep, bows and TNT
 
@@ -118,6 +120,8 @@ Crossbows, tipped and spectral arrows are still missing, and arrows don't ring b
 | Everything they received, read by the original game's code | no errors |
 | Two simulated players who shoot at each other and throw everything for 40 seconds on the board | 99% of ticks at most 11 ms late, the latest 21 ms, and the original game's code reads all packets |
 | A cube of 27 TNT with two simulated players on the board, three times | all explode, 99% of ticks at most 40 ms late, and the original game's code reads all packets |
+| The same with the installer's version, in a nearly empty world | no tick more than 34 ms late |
+| The same where a lot was blown up and rebuilt before, three times | 99% of ticks at most 51 ms late, the latest 155 ms. **Still to be improved:** looking up blocks takes longer there |
 | A cube of 64 TNT | all explode, in 21 seconds |
 | Size of the firmware | 1,079 of 1,280 KB: 11 KB more for beds, 7 for bows, 9 for TNT |
 | Deepest calls on the first core | need 14.8 of the 17.6 KB of stack |
@@ -325,7 +329,7 @@ What is missing: basalt, bubble columns, and lava that sets things on fire. When
 
 ### Updates that can't start
 
-An update that crashed right at the start left the board in a loop until someone held BOOT. Now a new version has to reach the network before it counts. If it restarts earlier, the bootloader goes back to the version before. This needs a bootloader that was built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`; the one that `espflash` brings along doesn't do it. So far three of the four boards have it. It is in the repository as `rust/firmware/bootloader.bin`, so flashing over USB installs it as well.
+An update that crashed right at the start left the board in a loop until someone held BOOT. Now a new version has to reach the network before it counts. If it restarts earlier, the bootloader goes back to the version before. This needs a bootloader that was built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`; the one that `espflash` brings along doesn't do it. All four boards have it now. It is in the repository as `rust/firmware/bootloader.bin`, so flashing over USB installs it as well.
 
 Crashes used to stop the board until someone unplugged it. Now it restarts at once, and a watchdog restarts it after 20 seconds if the server hangs. What was built is safe either way.
 
