@@ -72,6 +72,8 @@ pub mod kept {
     pub const CAMPFIRES: Chunk = (i32::MAX - 4, 0);
     pub const WEATHER: Chunk = (i32::MAX - 5, 0);
     pub const BOATS: Chunk = (i32::MAX - 6, 0);
+    /// Items on the ground, some at each number.
+    pub const PILE_X: i32 = i32::MAX - 7;
 }
 type Page = [u32; PAGE_WORDS];
 

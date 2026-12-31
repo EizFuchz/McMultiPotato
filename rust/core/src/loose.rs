@@ -2,9 +2,14 @@
 //!
 //! The client moves them on its own. The server does the same in a simpler way, and tells the
 //! client the place where they come to rest.
+//!
+//! Those that lie there for some time are stored, so that they survive a restart.
 
 use crate::{
     blocks::{Block, Blocks, Pos, flags},
+    boats::MAX_BOATS,
+    containers::{entry_for, position, read_stack},
+    edits::{Edits, Failed, Flash, kept},
     flowing::{current, is_fluid},
     generated::ids::block::{CACTUS, FIRE, SOUL_FIRE},
     inventory::Stack,
@@ -20,6 +25,13 @@ const LIFETIME: u16 = 6000;
 /// As long as an item moves, the clients get its place after this many ticks.
 const CORRECTED: u16 = 20;
 const HEIGHT: f32 = 0.25;
+/// Items are stored after this many ticks. Most are picked up before.
+const SETTLED: u16 = 100;
+/// Numbers that are stored about each one.
+const PARTS: usize = 9;
+/// This many are stored together.
+const BATCH: usize = 16;
+pub(crate) const BATCHES: usize = MAX_LOOSE / BATCH;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Loose {
@@ -36,6 +48,8 @@ pub struct Loose {
     /// Ticks until someone can take it.
     delay: u8,
     resting: bool,
+    /// Whether it is stored as it is now.
+    is_stored: bool,
 }
 
 /// What becomes of something on the ground in a tick.
@@ -131,7 +145,40 @@ impl Loose {
             age: 0,
             delay,
             resting: false,
+            is_stored: false,
         }
+    }
+
+    /// Whether it is worth storing.
+    fn is_settled(&self) -> bool {
+        self.age >= SETTLED && self.spot.cell.is_in_world()
+    }
+
+    fn numbers(&self) -> [u16; PARTS] {
+        let [_, x, x_high, z, z_high, y] = entry_for(self.spot.cell);
+        let part = |i: usize| (self.spot.part[i] * 32.0) as u16 & 31;
+        let parts = part(1) << 10 | part(2) << 5 | part(0);
+        let Stack {
+            item,
+            count,
+            damage,
+        } = self.stack;
+        [item, count.into(), damage, x, x_high, z, z_high, y, parts]
+    }
+
+    /// The item that some stored numbers stand for.
+    fn from_numbers(id: i32, numbers: &[u16; PARTS]) -> Option<Self> {
+        let &[item, count, damage, x, x_high, z, z_high, y, parts] = numbers;
+        let cell = position(&[item, x, x_high, z, z_high, y])?;
+        let stack = read_stack(&[item, count, damage]);
+        let part = |shift: u32| f32::from(parts >> shift & 31) / 32.0;
+        let part = [part(0), part(10), part(5)];
+        (!stack.is_empty()).then(|| Self {
+            spot: Spot { cell, part },
+            age: SETTLED,
+            is_stored: true,
+            ..Self::new(id, stack, [0.0; 3], [0.0; 3], 0)
+        })
     }
 
     pub fn can_be_taken(&self) -> bool {
@@ -227,6 +274,8 @@ pub(crate) fn is_beside(at: Pos, corner: Pos, size: [i32; 3], height: i32) -> bo
 /// All the items on the ground.
 pub struct Pile {
     items: [Option<Loose>; MAX_LOOSE],
+    /// One bit for each place that has something in the storage.
+    stored: u64,
 }
 
 impl Default for Pile {
@@ -239,7 +288,62 @@ impl Pile {
     pub const fn new() -> Self {
         Self {
             items: [None; MAX_LOOSE],
+            stored: 0,
         }
+    }
+
+    pub(crate) fn restore<F: Flash>(&mut self, edits: &mut Edits<F>) -> Result<(), Failed> {
+        const FIRST: usize = 1 + MAX_BOATS;
+        for (batch, items) in self.items.chunks_mut(BATCH).enumerate() {
+            let mut numbers = [0; BATCH * PARTS];
+            edits.load_numbers((kept::PILE_X, batch as i32), &mut numbers)?;
+            let entries = numbers.as_chunks::<PARTS>().0;
+            for (i, (item, numbers)) in items.iter_mut().zip(entries).enumerate() {
+                let place = batch * BATCH + i;
+                *item = Loose::from_numbers((FIRST + place) as i32, numbers);
+                self.stored |= u64::from(item.is_some()) << place;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores a part of the items, if some of them have come to rest or are gone.
+    #[inline(never)]
+    pub(crate) fn store<F: Flash>(
+        &mut self,
+        edits: &mut Edits<F>,
+        batch: usize,
+    ) -> Result<(), Failed> {
+        const { assert!(MAX_LOOSE <= 64) };
+        let start = batch * BATCH;
+        let items = &mut self.items[start..start + BATCH];
+        let known = self.stored >> start;
+        let has_changed = items.iter().enumerate().any(|(i, item)| {
+            let settled = item.as_ref().filter(|item| item.is_settled());
+            match settled {
+                Some(item) => item.resting && !item.is_stored,
+                None => known >> i & 1 != 0,
+            }
+        });
+        if !has_changed {
+            return Ok(());
+        }
+        let mut numbers = [0; BATCH * PARTS];
+        for (item, numbers) in items.iter().zip(numbers.as_chunks_mut::<PARTS>().0) {
+            if let Some(item) = item.as_ref().filter(|item| item.is_settled()) {
+                *numbers = item.numbers();
+            }
+        }
+        edits.store_numbers((kept::PILE_X, batch as i32), 0, &numbers)?;
+        for (i, item) in items.iter_mut().enumerate() {
+            let settled = item.as_mut().filter(|item| item.is_settled());
+            self.stored &= !(1 << (start + i));
+            if let Some(item) = settled {
+                item.is_stored = true;
+                self.stored |= 1 << (start + i);
+            }
+        }
+        Ok(())
     }
 
     pub fn items(&self) -> &[Option<Loose>; MAX_LOOSE] {
@@ -288,6 +392,7 @@ impl Pile {
             match item.go(world) {
                 Fate::Rests => {
                     item.resting = true;
+                    item.is_stored = false;
                     item.speed = [0.0; 3];
                     item.revision = item.revision.wrapping_add(1);
                     self.join(i);
@@ -323,6 +428,7 @@ impl Pile {
         });
         if let Some((other, both)) = other {
             other.stack = both;
+            other.is_stored = false;
             other.age = other.age.min(item.age);
             other.revision = other.revision.wrapping_add(1);
             self.items[new] = None;
@@ -355,6 +461,7 @@ impl Pile {
                     *place = None;
                 } else if left != item.stack {
                     item.stack = left;
+                    item.is_stored = false;
                     item.revision = item.revision.wrapping_add(1);
                 }
             }

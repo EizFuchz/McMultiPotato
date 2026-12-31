@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones are new.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones are new. Items on the ground survive a restart.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -29,7 +29,6 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 | Step | What it can use |
 |---|---|
 | Enchanting | Experience, and a new window. Items have to remember what they can do, and the effects touch much of what exists |
-| Dropped items that survive a restart | The storage |
 
 **Better on the ESP32-S31:** redstone, hoppers, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -271,6 +270,14 @@ What is missing: names, and that each repair costs more than the last one, becau
 | The original's own code reads everything that one of them was sent | no mistakes |
 | Free on the stack at the deepest calls | 1.6 KB |
 | Size of the firmware | 1,199 of 1,280 KB: 2 KB more |
+
+**Items on the ground survive a restart**, for example during an update over Wi-Fi (`rust/core/src/loose.rs`).
+
+- **They are stored 5 to 13 seconds after they fell.** Most are picked up earlier, and those cost no storage and no wear of the flash chip.
+- **Their 5 minutes start again** after a restart.
+- **A power cut right after picking something up** can leave it in both places or in none, because players are stored separately, about every 32 seconds.
+
+It leaves 1.6 KB of the stack free, and the firmware is 1 KB larger, 1,200 of 1,280 KB.
 
 **Fixed: the PC version sometimes closed a connection for no reason.** Windows can report that reading "is still in progress" when nothing has come yet. Boards don't have this problem.
 
@@ -641,7 +648,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 Every player has a game mode of their own. New players and existing worlds start in creative mode as before, and `/gamemode survival` and `/gamemode creative` switch.
 
 - **Mining** takes the original times, for all blocks and tools, also under water and in the air. Tools wear out and break. Blocks drop what they should, and only for the right tool where that matters.
-- **Items lie on the ground**, fall, float, join up and get picked up. There can be 64 at once, then the oldest disappear. They last 5 minutes, and are gone after a restart.
+- **Items lie on the ground**, fall, float, join up and get picked up. There can be 64 at once, then the oldest disappear. They last 5 minutes. Up to v0.7.1, they are gone after a restart.
 - **All clicks in the inventory work**, and crafting with 1,218 recipes, in the inventory and at a crafting table.
 - **Health and hunger**: falling, drowning, lava, fire, cactuses, magma and suffocating hurt. Food fills up, and with enough of it players heal. Whoever dies loses everything there and starts again at the spawn point.
 - **Sand, gravel, concrete powder and anvils fall** when nothing is below them. Whoever gets buried suffocates. Anvils hurt, and get damaged themselves the further they fall. What lands on a slab or torch becomes an item, and concrete powder gets hard in water.
@@ -1023,7 +1030,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,199 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,200 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

@@ -776,7 +776,7 @@ fn write_stacks(stacks: &[Stack], numbers: &mut [u16]) {
     }
 }
 
-fn read_stack(&[item, count, damage]: &[u16; PARTS]) -> Stack {
+pub(crate) fn read_stack(&[item, count, damage]: &[u16; PARTS]) -> Stack {
     let mut stack = Stack::new(item.into(), count.into());
     stack.damage = damage.min(most_damage(stack.item));
     stack

@@ -34,7 +34,7 @@ use crate::{
     items::{Item, special::BLOCKS},
     later::Later,
     leaves::holds_leaves,
-    loose::{Loose, Pile},
+    loose::{BATCHES, Loose, Pile},
     mining::{self, Random},
     mobs::Mobs,
     places::{self, Condition, Place},
@@ -394,6 +394,7 @@ impl<'a, F: Flash> Game<'a, F> {
         let _ = containers.restore(&mut world);
         let _ = campfires.restore(&mut world);
         let _ = boats.restore(&mut world.edits);
+        let _ = pile.restore(&mut world.edits);
         Self {
             spawn: world.terrain.spawn(),
             world,
@@ -576,6 +577,10 @@ impl<'a, F: Flash> Game<'a, F> {
         if self.rounds % EVERY == 1 && !self.is_furnace_open(furnace) {
             self.containers
                 .save_furnace(&mut self.world.edits, furnace)?;
+        }
+        if self.rounds % EVERY == 2 {
+            let batch = self.rounds / EVERY % BATCHES;
+            self.pile.store(&mut self.world.edits, batch)?;
         }
         if self.rounds % EVERY == 3 {
             self.store_next_mob()?;
