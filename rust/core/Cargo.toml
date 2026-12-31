@@ -1,6 +1,6 @@
 [package]
 name = "mc-core"
-version = "0.6.1"
+version = "0.7.0-dev"
 license = "MIT"
 edition = "2024"
 publish = false

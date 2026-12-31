@@ -37,6 +37,22 @@ Researched on 2026-12-31. None of this is built yet. One player can test all of 
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
 
+### v0.7: room for more (in progress)
+
+**The compiler copies fewer functions into their callers** (`-inline-threshold=25` instead of 225, in `rust/firmware/.cargo/config.toml`), and crash messages contain no file names and lines anymore. The firmware shrank by 175 KB and is about as fast as before. Every setting was measured twice on the board, in the same empty world: two players who build at random, four players at night with 16 more monsters, and two players who fly.
+
+| Compiler setting | Size of 1,280 KB | Working out a chunk | Handling what a player does while building | Stack that is never used |
+|---|---|---|---|---|
+| `opt-level = 2`, as in v0.6.1 | 1,227 KB | 4.0 ms | 2.5 ms | 2.0 KB |
+| World generation with 2, the rest with `"s"` | 1,085 KB | 4.1 ms | 2.5 ms | 1.6 KB |
+| `opt-level = "s"` | 1,036 KB | 4.5 ms | 2.6 ms | 1.5 KB |
+| **`opt-level = 2` with less copying** | 1,052 KB | 4.1 ms | 2.6 ms | 3.7 KB |
+
+- **Ticks were not later with any of them.** The differences between two runs with the same setting were as large, because the monsters never do the same.
+- **A crash can still be traced.** The message lists addresses, and `xtensa-esp32-elf-addr2line -f -C -i -e target/xtensa-esp32-none-elf/release/server <addresses>` finds the lines, with the program from the same build. Tried with a crash on purpose, which led to the right line.
+- **The deepest calls of v0.6.1 need 14.6 KB of stack**, not 13.7 as written below. The script that adds them up missed some, because of functions that call each other in a circle. 16.6 KB are there, so it was never close.
+- **Another 256 KB for each program slot are possible**, if the world gets 0.9 instead of 1.4 MB. A copy of a real world was moved to the smaller space on the PC, and nothing was lost. This is not needed now. It takes a new partition table, so BOOT would have to be held once.
+
 ### v0.6.1: clicks that do something
 
 Released on 2026-12-31. Tried with a real client on the board, and tested with simulated players on the PC and on the board.
@@ -75,7 +91,7 @@ Fire itself is still missing: flint and steel only light what is made for it.
 | A simulated player who uses everything new on the board | half of the 127 actions confirmed within 16 ms, all within 77 ms |
 | Signs and campfires, read by the original game's code | 22 packets, no errors |
 | A world from v0.6.0 | unchanged, apart from grass that grew |
-| Deepest calls on the first core | need 13.7 of the 16.6 KB of stack |
+| Deepest calls on the first core | need 14.6 of the 16.6 KB of stack (corrected later) |
 | Size of the firmware | 1,227 of the 1,280 KB it can have: 95 less through the setting, 78 more for what is new |
 
 - **Scaffolding is worked out in one go.** In the original game, every piece counts up its distance step by step when the support is gone, until it is too far away. Here, that read the same pages of the flash up to 10,900 times in one tick, and everyone had to wait for almost a second. But a change never matters more than 6 steps to the side. So the server looks up a box around it once, works out all distances from below to above, and stores the result together. That takes about 300 reads instead of 94,000 for 518 pieces.
@@ -637,7 +653,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,227 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,052 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

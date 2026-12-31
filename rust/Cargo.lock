@@ -16,7 +16,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "codegen"
-version = "0.6.1"
+version = "0.7.0-dev"
 dependencies = [
  "miniz_oxide",
  "serde_json",
@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "0.6.1"
+version = "0.7.0-dev"
 dependencies = [
  "mc-core",
 ]
@@ -74,7 +74,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "mc-core"
-version = "0.6.1"
+version = "0.7.0-dev"
 dependencies = [
  "miniz_oxide",
 ]
@@ -177,7 +177,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "wifi-bench"
-version = "0.6.1"
+version = "0.7.0-dev"
 dependencies = [
  "crc32fast",
 ]

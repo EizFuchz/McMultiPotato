@@ -1,6 +1,13 @@
 [build]
 target = "xtensa-esp32-none-elf"
-rustflags = ["-C", "link-arg=-nostartfiles"]
+rustflags = [
+    "-Clink-arg=-nostartfiles",
+    # Copies fewer functions into their callers, which saves about 150 KB. The default is 225.
+    "-Cllvm-args=-inline-threshold=25",
+    # Leaves file names and lines out of crash messages, which saves 25 KB. The addresses in the
+    # backtrace lead to the same place.
+    "-Zlocation-detail=none",
+]
 
 [target.xtensa-esp32-none-elf]
 runner = "espflash flash --monitor --chip esp32 --flash-size 4mb --partition-table partitions.csv --erase-parts otadata"
