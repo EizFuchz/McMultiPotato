@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels are new.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays and parched are new.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -29,15 +29,13 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 | Step | What it can use |
 |---|---|
 | Enchanting and anvils | Experience, and new windows. The effects touch much of what exists |
-| Leaves decay without a tree | Growing plants. Needs the distance to the next log |
 | Stonecutter and smithing table: 351 and 12 recipes | Windows and recipes |
 | Sugar cane, pumpkins, berries and more in the generated world | The landscape itself stays the same |
-| Husks and strays in deserts and snow | Zombies and skeletons |
 | Dropped items that survive a restart | The storage |
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
 
-### v0.8.0: faster, and experience (in progress)
+### v0.8.0: faster, experience, effects and more (in progress)
 
 Not released. Board 1 runs it.
 
@@ -73,7 +71,7 @@ Not released. Board 1 runs it.
 - At most 16 orbs lie around at once (`MAX_ORBS`), and each player hears about them. If there are more, the nearest one is worth more, so that no points get lost.
 - **Lava, fire and cactuses destroy orbs and items** now. What is made of netherite survives lava and fire.
 
-There is nothing to spend levels on yet, and no `/xp` command.
+There is nothing to spend levels on yet.
 
 | Check | Result |
 |---|---|
@@ -81,6 +79,39 @@ There is nothing to spend levels on yet, and no `/xp` command.
 | The original's own code reads everything that one of them was sent | no mistakes |
 | Free on the stack at the deepest calls | 2.7 KB, as in v0.7.1 |
 | Size of the firmware | 1,112 of 1,280 KB: 20 KB more |
+
+**Leaves wither** when their tree is gone (`rust/core/src/leaves.rs`):
+
+- **The rule is the original's:** leaves stay if a log is at most 6 steps away through other leaves. Those that players placed always stay. Withering leaves drop saplings, sticks and apples.
+- **Trees of the generated world do it too.** Their leaves don't know how far they are from their log, so the server works it out for everything around a log that disappears: one place per tick, at most 14 blocks to each side.
+- **They vanish in bursts.** Leaves get their turn when the server comes past the page they are stored on, on average once in 68 seconds. Two of three leaves of the page go then, one per tick.
+- **Each leaf costs two stored changes** in the flash: one because it has no log any more, and one when it is gone.
+- **At most 16 places wait** to be looked at (`later.rs`). If there are more, some leaves stay until something changes next to them.
+
+**Effects** work for players (`rust/core/src/effects.rs`):
+
+- **They come from food** (golden apples, rotten flesh, pufferfish, raw chicken, spider eyes, poisonous potatoes, and chorus fruit, which moves players away), and end with milk. Husks, strays and parched cause some too.
+- **`/effect give @s <name> <seconds> <level>`** gives any other, and `/effect clear` ends all of them. The client completes the names. `/xp add @s 5 levels` gives experience.
+- **27 effects make a difference:** speed, slowness, haste, fatigue, strength, weakness, jump boost, slow falling, levitation, regeneration, poison, wither, instant health and damage, absorption, resistance, fire resistance, water breathing, hunger, saturation, invisibility, glowing, and those that only change what the client shows.
+- **At most 6 at once** for each player (`MOST`), and at most 54 minutes each. They are stored with the player.
+
+What is missing: potions, brewing, beacons, and the swirls that others see around players with an effect. More health and luck do nothing. Monsters see invisible players. If a stronger effect ends, a weaker one from before doesn't come back.
+
+**Husks, strays and parched** appear as often as in the original game: husks and parched in the desert, strays on the snowy plains, all three only under the open sky.
+
+- **Husks** are zombies that don't burn in the sun. Their blows make hungry for 7 seconds.
+- **Strays** are skeletons whose arrows make slow for 30 seconds. They burn in the sun.
+- **Parched** are skeletons that don't burn. They shoot less often, and their arrows make weak for 30 seconds.
+
+What is missing: they don't drop arrows with an effect, and husks don't turn into zombies under water.
+
+| Check | Result |
+|---|---|
+| Felled forests from 8 seeds, compared with a simple calculation that looks at every leaf | the same leaves stay |
+| Three simulated players on the PC with effects from commands, food, and all three monsters, for a minute | every effect as expected, also after rejoining |
+| The original's own code reads everything that one of them was sent | no mistakes |
+| Free on the stack at the deepest calls | 2.1 KB |
+| Size of the firmware | 1,130 of 1,280 KB: 18 KB more |
 
 ### v0.7.1: an installer
 
@@ -267,7 +298,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **`/difficulty peaceful`** removes all monsters, heals players and keeps them fed. `/difficulty normal` brings them back.
 - **Spawn eggs** work for all four, but not in a peaceful world.
 
-What is missing: all other monsters, weapons and armour for zombies, and fights among monsters. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit.
+What is missing: most other monsters, weapons and armour for zombies, and fights among monsters. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit.
 
 Two constants limit how many there are, and a bigger board can raise them: 16 monsters (`MAX_MONSTERS`, at most 12 for one player), and 32 animals (`MAX_ANIMALS`, 40 before). Where herds already fill all 32 places, spawn eggs for animals do nothing.
 
@@ -397,7 +428,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **Bone meal** works on all of these, and on grass, where it makes grass and flowers grow.
 - **Hunger takes players down to half a heart**, like on normal difficulty, now that there is something to eat.
 
-What is missing: only blocks that somebody placed or changed grow, not the plants of the generated world. Carrots, potatoes and bone meal only come from creative mode so far. The other saplings, large trees from four saplings, bamboo, kelp, vines and mushrooms don't grow. Leaves don't decay without a tree. Light from the sky only falls straight down here, and light from torches goes through walls.
+What is missing: only blocks that somebody placed or changed grow, not the plants of the generated world. Carrots, potatoes and bone meal only come from creative mode so far. The other saplings, large trees from four saplings, bamboo, kelp, vines and mushrooms don't grow. Light from the sky only falls straight down here, and light from torches goes through walls.
 
 | Check | Result |
 |---|---|
@@ -804,7 +835,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,084 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,130 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

@@ -168,6 +168,25 @@ static SKELETON_TRAITS: Traits = Traits {
     ..MONSTER
 };
 
+static HUSK_TRAITS: Traits = Traits {
+    kind: ENTITY_HUSK,
+    voice: SOUND_HUSK_AMBIENT,
+    ..ZOMBIE_TRAITS
+};
+
+static STRAY_TRAITS: Traits = Traits {
+    kind: ENTITY_STRAY,
+    voice: SOUND_STRAY_AMBIENT,
+    ..SKELETON_TRAITS
+};
+
+static PARCHED_TRAITS: Traits = Traits {
+    kind: ENTITY_PARCHED,
+    health: 16.0,
+    voice: SOUND_PARCHED_AMBIENT,
+    ..SKELETON_TRAITS
+};
+
 static CREEPER_TRAITS: Traits = Traits {
     kind: ENTITY_CREEPER,
     size: size(0.6, 1.7),
@@ -197,6 +216,9 @@ impl Species {
             Self::Skeleton => &SKELETON_TRAITS,
             Self::Creeper => &CREEPER_TRAITS,
             Self::Spider => &SPIDER_TRAITS,
+            Self::Husk => &HUSK_TRAITS,
+            Self::Stray => &STRAY_TRAITS,
+            Self::Parched => &PARCHED_TRAITS,
         }
     }
 
@@ -211,6 +233,9 @@ impl Species {
             Self::Skeleton => "skeleton",
             Self::Creeper => "creeper",
             Self::Spider => "spider",
+            Self::Husk => "husk",
+            Self::Stray => "stray",
+            Self::Parched => "parched",
         }
     }
 
@@ -225,6 +250,9 @@ impl Species {
             Self::Skeleton => SKELETON_SPAWN_EGG,
             Self::Creeper => CREEPER_SPAWN_EGG,
             Self::Spider => SPIDER_SPAWN_EGG,
+            Self::Husk => HUSK_SPAWN_EGG,
+            Self::Stray => STRAY_SPAWN_EGG,
+            Self::Parched => PARCHED_SPAWN_EGG,
         }
     }
 
@@ -463,7 +491,7 @@ impl Mob {
     pub(crate) fn size(&self) -> Size {
         let size = self.species.traits().size;
         match self.is_young() {
-            true if self.species == Species::Zombie => self::size(0.49, 0.98),
+            true if self.species.is_zombie() => self::size(0.49, 0.98),
             true => Size {
                 half: size.half / 2.0,
                 height: size.height / 2.0,
@@ -1568,7 +1596,7 @@ impl<F: Flash> Game<'_, F> {
         }
         let amount = match kind {
             DAMAGE_PLAYER_ATTACK | DAMAGE_ARROW | DAMAGE_PLAYER_EXPLOSION
-                if mob.species == Species::Zombie =>
+                if mob.species.is_zombie() =>
             {
                 soften(amount, 2.0, 0.0)
             }
@@ -1653,9 +1681,9 @@ impl<F: Flash> Game<'_, F> {
         /// 2.5 times as much, but rounded down.
         const YOUNG_ZOMBIE: u32 = 12;
         match mob.species {
-            Species::Zombie if mob.is_young() => YOUNG_ZOMBIE,
+            species if species.is_zombie() && mob.is_young() => YOUNG_ZOMBIE,
             // There is some more for the bow.
-            Species::Skeleton => MONSTER + 1 + self.random.below(3),
+            species if species.is_archer() => MONSTER + 1 + self.random.below(3),
             species if species.is_monster() => MONSTER,
             _ if mob.is_young() => 0,
             _ => 1 + self.random.below(3),
@@ -1678,7 +1706,7 @@ impl<F: Flash> Game<'_, F> {
                 (cooked(MUTTON, COOKED_MUTTON), 1, 2),
                 (wool, 1, i32::from(!mob.coat.sheared)),
             ],
-            Species::Zombie => {
+            Species::Zombie | Species::Husk => {
                 let rare = match self.random.below(120) {
                     _ if mob.credit == 0 => 0,
                     0 => IRON_INGOT,
@@ -1688,14 +1716,13 @@ impl<F: Flash> Game<'_, F> {
                 };
                 [(ROTTEN_FLESH, 0, 2), (rare, 1, 1)]
             }
-            Species::Skeleton => [(ARROW, 0, 2), (BONE, 0, 2)],
+            Species::Skeleton | Species::Stray | Species::Parched => [(ARROW, 0, 2), (BONE, 0, 2)],
             Species::Creeper => [(GUNPOWDER, 0, 2), (0, 0, 0)],
             Species::Spider if mob.credit == 0 => [(STRING, 0, 2), (0, 0, 0)],
             Species::Spider => [(STRING, 0, 2), (SPIDER_EYE, -1, 1)],
         };
         const WORN_BOW: u32 = 85;
-        if mob.species == Species::Skeleton && mob.credit > 0 && self.random.below(1000) < WORN_BOW
-        {
+        if mob.species.is_archer() && mob.credit > 0 && self.random.below(1000) < WORN_BOW {
             let mut bow = Stack::new(BOW.into(), 1);
             bow.damage = self.random.below(380) as u16;
             self.toss(&mob.motion.spot, bow);

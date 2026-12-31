@@ -295,6 +295,7 @@ fn saplings_become_trees() {
         let height = (1..20).take_while(|&y| site.look(0, y, 0) == log).count();
         assert!(heights.contains(&height), "{height}");
         assert_eq!(site.look(0, 0, 0), DIRT);
+        let leaves = with(leaves, Property::Steps, 0); // something holds them
         assert_eq!(site.look(0, height as i32 + 1, 0), leaves);
         let count = (-3..=3)
             .flat_map(|x| (1..16).flat_map(move |y| (-3..=3).map(move |z| (x, y, z))))

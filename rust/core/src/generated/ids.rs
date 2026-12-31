@@ -3256,6 +3256,92 @@ pub mod item {
     pub const OMINOUS_BOTTLE: u16 = 1657;
 }
 
+/// The number of each effect.
+pub mod effect {
+    pub const SPEED: u8 = 0;
+    pub const SLOWNESS: u8 = 1;
+    pub const HASTE: u8 = 2;
+    pub const MINING_FATIGUE: u8 = 3;
+    pub const STRENGTH: u8 = 4;
+    pub const INSTANT_HEALTH: u8 = 5;
+    pub const INSTANT_DAMAGE: u8 = 6;
+    pub const JUMP_BOOST: u8 = 7;
+    pub const NAUSEA: u8 = 8;
+    pub const REGENERATION: u8 = 9;
+    pub const RESISTANCE: u8 = 10;
+    pub const FIRE_RESISTANCE: u8 = 11;
+    pub const WATER_BREATHING: u8 = 12;
+    pub const INVISIBILITY: u8 = 13;
+    pub const BLINDNESS: u8 = 14;
+    pub const NIGHT_VISION: u8 = 15;
+    pub const HUNGER: u8 = 16;
+    pub const WEAKNESS: u8 = 17;
+    pub const POISON: u8 = 18;
+    pub const WITHER: u8 = 19;
+    pub const HEALTH_BOOST: u8 = 20;
+    pub const ABSORPTION: u8 = 21;
+    pub const SATURATION: u8 = 22;
+    pub const GLOWING: u8 = 23;
+    pub const LEVITATION: u8 = 24;
+    pub const LUCK: u8 = 25;
+    pub const UNLUCK: u8 = 26;
+    pub const SLOW_FALLING: u8 = 27;
+    pub const CONDUIT_POWER: u8 = 28;
+    pub const DOLPHINS_GRACE: u8 = 29;
+    pub const BAD_OMEN: u8 = 30;
+    pub const HERO_OF_THE_VILLAGE: u8 = 31;
+    pub const DARKNESS: u8 = 32;
+    pub const TRIAL_OMEN: u8 = 33;
+    pub const RAID_OMEN: u8 = 34;
+    pub const WIND_CHARGED: u8 = 35;
+    pub const WEAVING: u8 = 36;
+    pub const OOZING: u8 = 37;
+    pub const INFESTED: u8 = 38;
+    pub const BREATH_OF_THE_NAUTILUS: u8 = 39;
+    pub static NAMES: [&str; 40] = [
+        "speed",
+        "slowness",
+        "haste",
+        "mining_fatigue",
+        "strength",
+        "instant_health",
+        "instant_damage",
+        "jump_boost",
+        "nausea",
+        "regeneration",
+        "resistance",
+        "fire_resistance",
+        "water_breathing",
+        "invisibility",
+        "blindness",
+        "night_vision",
+        "hunger",
+        "weakness",
+        "poison",
+        "wither",
+        "health_boost",
+        "absorption",
+        "saturation",
+        "glowing",
+        "levitation",
+        "luck",
+        "unluck",
+        "slow_falling",
+        "conduit_power",
+        "dolphins_grace",
+        "bad_omen",
+        "hero_of_the_village",
+        "darkness",
+        "trial_omen",
+        "raid_omen",
+        "wind_charged",
+        "weaving",
+        "oozing",
+        "infested",
+        "breath_of_the_nautilus",
+    ];
+}
+
 /// Numbers of entries in registries.
 pub mod registry {
     pub const DIMENSION_OVERWORLD: i32 = 0;
@@ -3270,6 +3356,7 @@ pub mod registry {
     pub const DAMAGE_IN_FIRE: i32 = 21;
     pub const DAMAGE_IN_WALL: i32 = 22;
     pub const DAMAGE_LAVA: i32 = 24;
+    pub const DAMAGE_MAGIC: i32 = 27;
     pub const DAMAGE_MOB_ATTACK: i32 = 28;
     pub const DAMAGE_ON_FIRE: i32 = 31;
     pub const DAMAGE_OUT_OF_WORLD: i32 = 32;
@@ -3277,11 +3364,13 @@ pub mod registry {
     pub const DAMAGE_PLAYER_EXPLOSION: i32 = 35;
     pub const DAMAGE_STARVE: i32 = 40;
     pub const DAMAGE_THROWN: i32 = 45;
+    pub const DAMAGE_WITHER: i32 = 49;
     pub const VARIANT_COLD: i32 = 0;
     pub const VARIANT_TEMPERATE: i32 = 1;
     pub const VARIANT_WARM: i32 = 2;
     pub const ATTRIBUTE_ARMOR: i32 = 1;
     pub const ATTRIBUTE_ATTACK_SPEED: i32 = 5;
+    pub const ATTRIBUTE_MOVEMENT_SPEED: i32 = 26;
     pub const COMPONENT_DAMAGE: i32 = 3;
     pub const DATA_CAMPFIRE: i32 = 32;
     pub const DATA_HANGING_SIGN: i32 = 8;
@@ -3295,13 +3384,16 @@ pub mod registry {
     pub const ENTITY_EXPERIENCE_BOTTLE: i32 = 49;
     pub const ENTITY_EXPERIENCE_ORB: i32 = 50;
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
+    pub const ENTITY_HUSK: i32 = 68;
     pub const ENTITY_ITEM: i32 = 72;
+    pub const ENTITY_PARCHED: i32 = 98;
     pub const ENTITY_PIG: i32 = 101;
     pub const ENTITY_PLAYER: i32 = 159;
     pub const ENTITY_SHEEP: i32 = 114;
     pub const ENTITY_SKELETON: i32 = 118;
     pub const ENTITY_SNOWBALL: i32 = 123;
     pub const ENTITY_SPIDER: i32 = 127;
+    pub const ENTITY_STRAY: i32 = 131;
     pub const ENTITY_TNT: i32 = 136;
     pub const ENTITY_ZOMBIE: i32 = 154;
     pub const MENU_BLAST_FURNACE: i32 = 10;
@@ -3396,10 +3488,14 @@ pub mod registry {
     pub const SOUND_PLAYER_ATTACK_SWEEP: i32 = 1310;
     pub const SOUND_PLAYER_ATTACK_WEAK: i32 = 1311;
     pub const SOUND_PLAYER_LEVELUP: i32 = 1321;
+    pub const SOUND_CHORUS_FRUIT_TELEPORT: i32 = 373;
     pub const SOUND_PLAYER_TELEPORT: i32 = 1326;
     pub const SOUND_SHEEP_AMBIENT: i32 = 1442;
     pub const SOUND_SHEEP_SHEAR: i32 = 1445;
+    pub const SOUND_HUSK_AMBIENT: i32 = 881;
+    pub const SOUND_PARCHED_AMBIENT: i32 = 1209;
     pub const SOUND_SKELETON_AMBIENT: i32 = 1483;
+    pub const SOUND_STRAY_AMBIENT: i32 = 1609;
     pub const SOUND_SKELETON_SHOOT: i32 = 1495;
     pub const SOUND_SNOWBALL_THROW: i32 = 1571;
     pub const SOUND_SPIDER_AMBIENT: i32 = 1582;

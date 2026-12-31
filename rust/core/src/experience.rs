@@ -435,6 +435,17 @@ impl<F: Flash> Game<'_, F> {
         self.play(SOUND_PLAYER_LEVELUP, PLAYERS, at, volume, 1.0);
     }
 
+    /// Gives a player points or whole levels.
+    pub(crate) fn grant(&mut self, slot: usize, amount: u16, are_levels: bool) {
+        if !are_levels {
+            return self.teach(slot, amount.into());
+        }
+        if let Some(player) = &mut self.players[slot] {
+            let level = &mut player.experience.level;
+            *level = level.saturating_add(amount).min(Experience::MOST_LEVELS);
+        }
+    }
+
     /// Takes everything from a player that they have learned, and leaves some of it behind.
     pub(crate) fn unlearn(&mut self, slot: usize) {
         if let Some(player) = &mut self.players[slot] {

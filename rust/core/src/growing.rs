@@ -14,6 +14,7 @@ use crate::{
     game::{Game, show},
     generated::ids::{block::*, item},
     inventory::Stack,
+    leaves::{held, is_loose_leaf},
     mining::Random,
     terrain::FILLER,
     world::{Grid, World},
@@ -97,6 +98,7 @@ fn has_turns(state: u16) -> bool {
         DIRT,
     ];
     ripe_age(block).is_some()
+        || is_loose_leaf(state)
         || block.get(state, Property::Stage).is_some()
         || changes.contains(&block.default)
 }
@@ -309,7 +311,7 @@ pub fn plan_tree<F: Flash>(
             now += 1;
         }
     }
-    Ok(Some((plan, [kind.leaves, kind.log, DIRT])))
+    Ok(Some((plan, [held(kind.leaves), kind.log, DIRT])))
 }
 
 impl<F: Flash> Game<'_, F> {
@@ -383,7 +385,8 @@ impl<F: Flash> Game<'_, F> {
                         self.growth.note(self.world.edits.last);
                         known = None;
                     }
-                    if end.wrapping_sub(self.world.effort()) as i32 <= 0 {
+                    let is_late = end.wrapping_sub(self.world.effort()) as i32 <= 0;
+                    if is_late || self.later.withering.is_some() {
                         return result; // goes on in the next tick
                     }
                 }
@@ -432,6 +435,10 @@ impl<F: Flash> Game<'_, F> {
             DIRT => {
                 let above = self.above(at, above);
                 self.overgrow(at, above)
+            }
+            _ if is_loose_leaf(state) => {
+                self.loosen_leaf(at);
+                Ok(())
             }
             _ if block.get(state, Property::Stage).is_some() => {
                 let is_time = self.random.below(7) == 0;

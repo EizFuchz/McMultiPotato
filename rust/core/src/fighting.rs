@@ -7,8 +7,9 @@ use crate::{
     body::{Body, Cause},
     bytes::{Put, Word, Writer},
     edits::{Failed, Flash},
+    effects::Effects,
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
-    generated::ids::{packet::play::clientbound, registry::*},
+    generated::ids::{effect::FIRE_RESISTANCE, packet::play::clientbound, registry::*},
     herds::Species,
     inventory::{ARMOUR, HELMET},
     items::{
@@ -238,6 +239,9 @@ impl<F: Flash> Game<'_, F> {
         if !player.is_prey(ticks) {
             return false;
         }
+        if cause.is_fire() && player.effects.has(FIRE_RESISTANCE) {
+            return false;
+        }
         if player.sleeping.is_some() {
             let _ = self.get_up(slot); // the next one who changes something there reports errors
         }
@@ -285,7 +289,8 @@ impl<F: Flash> Game<'_, F> {
         if let Some(player) = &mut self.players[slot]
             && more > 0.0
         {
-            if !cause.ignores_armour() {
+            let more = player.shield_off(more, cause);
+            if !cause.ignores_armour() && more > 0.0 {
                 player.body.exhaust(0.1);
             }
             player.body.health = (player.body.health - more).max(0.0);
@@ -383,6 +388,8 @@ impl<F: Flash> Game<'_, F> {
             score: player.experience.total,
         };
         player.death = Some(death);
+        player.effects = Effects::default();
+        player.body.gold = 0.0;
         player.using = None;
         let (id, name, at) = (player.id, player.name, player.at);
         let mut inventory = core::mem::take(&mut player.inventory);
@@ -575,7 +582,8 @@ impl<F: Flash> Game<'_, F> {
         let is_critical = is_strong && !player.sprinting && falls;
         let stands = is_strong && !player.sprinting && player.body.on_ground;
         let sweeps = stands && weapon.has(SWEEPS);
-        let mut amount = 1.0 + f32::from(weapon.damage) / 10.0;
+        let base = 1.0 + f32::from(weapon.damage) / 10.0;
+        let mut amount = (base + player.force()).max(0.0);
         amount *= 0.2 + 0.8 * strength * strength;
         if is_critical {
             amount *= 1.5;

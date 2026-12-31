@@ -15,8 +15,9 @@ use crate::{
     bows::PEARL_PAUSE,
     bytes::{Put, Reader, Text, Writer},
     campfires::Campfires,
-    clock,
+    commands::{self, write_commands},
     edits::{Failed, Flash, place},
+    effects::Effects,
     experience::Experience,
     fighting::DISARMED,
     game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, pack, unpack},
@@ -26,8 +27,8 @@ use crate::{
         ids::{
             COMPRESSION_THRESHOLD, PROTOCOL, VERSION,
             block::{GLOWSTONE, STONE},
-            packet,
-            registry::{self, ATTRIBUTE_ARMOR, ATTRIBUTE_ATTACK_SPEED},
+            effect, packet,
+            registry::{self, ATTRIBUTE_ARMOR, ATTRIBUTE_ATTACK_SPEED, ATTRIBUTE_MOVEMENT_SPEED},
         },
     },
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
@@ -314,14 +315,19 @@ struct Shown {
     /// Health, food, and whether there is saturation.
     health: Option<(f32, u8, bool)>,
     experience: Experience,
+    effects: Effects,
+    gold: f32,
+    /// How strong speed and slowness are.
+    pace_on_foot: [u8; 2],
     air: i16,
-    burning: bool,
+    /// See [`Player::flags`], without what the client knows on its own.
+    looks: u8,
     /// See [`Player::use_flags`].
     uses: u8,
     asleep: bool,
     armour: u8,
     /// How many hits per 10 seconds are possible.
-    pace: u8,
+    pace: f32,
 }
 
 impl Client {
@@ -579,40 +585,6 @@ fn write_spawn(p: &mut Writer, mode: Mode) {
     p.varint(63); // sea level
 }
 
-/// Tells the client which commands there are, so that it can complete them.
-fn write_commands(out: &mut Writer) {
-    const WORD: u8 = 1;
-    const COMPLETE: u8 = 4;
-    /// Each with the numbers of the words that can follow.
-    const WORDS: [(u8, &[u8], &str); 13] = [
-        (WORD, &[2, 3], "gamemode"),
-        (WORD | COMPLETE, &[], "survival"),
-        (WORD | COMPLETE, &[], "creative"),
-        (WORD | COMPLETE, &[], "kill"),
-        (WORD, &[6], "time"),
-        (WORD, &[7, 8, 9, 10], "set"),
-        (WORD | COMPLETE, &[], "day"),
-        (WORD | COMPLETE, &[], "noon"),
-        (WORD | COMPLETE, &[], "night"),
-        (WORD | COMPLETE, &[], "midnight"),
-        (WORD, &[12, 13], "difficulty"),
-        (WORD | COMPLETE, &[], "peaceful"),
-        (WORD | COMPLETE, &[], "normal"),
-    ];
-    out.packet(true, |p| {
-        p.varint(packet::play::clientbound::COMMANDS);
-        p.varint(1 + WORDS.len() as i32);
-        p.put(&[0, 4, 1, 4, 5, 11]); // the start, and what can follow
-        for (kind, next, word) in WORDS {
-            p.u8(kind);
-            p.varint(next.len() as i32);
-            p.put(next);
-            p.string(word);
-        }
-        p.varint(0); // number of the start
-    });
-}
-
 /// Moves the client's player. The client confirms this with the number.
 fn write_position(player: &Player, number: i32, has_turned: bool, out: &mut Writer) {
     use packet::play::clientbound::*;
@@ -653,8 +625,11 @@ impl Shown {
             dead: false,
             health: None,
             experience: Experience::default(),
+            effects: Effects::default(),
+            gold: 0.0,
+            pace_on_foot: [0; 2],
             air: MAX_AIR,
-            burning: false,
+            looks: 0,
             uses: 0,
             asleep: false,
             armour: 0,
@@ -841,36 +816,7 @@ impl Play {
                 }
             }
             CHAT_COMMAND => {
-                let result = match packet.string()?.trim() {
-                    "gamemode survival" => {
-                        game.set_mode(self.slot, Mode::Survival);
-                        Ok(())
-                    }
-                    "gamemode creative" => {
-                        game.set_mode(self.slot, Mode::Creative);
-                        Ok(())
-                    }
-                    "kill" => {
-                        game.give_up(self.slot);
-                        Ok(())
-                    }
-                    "difficulty peaceful" => game.set_peaceful(true),
-                    "difficulty normal" => game.set_peaceful(false),
-                    other => {
-                        let time = other.strip_prefix("time set ").map(str::trim);
-                        match time.and_then(clock::time_of) {
-                            Some(time) => game.set_time(time),
-                            None => {
-                                player.hint = Some(
-                                    "There is only /gamemode survival or creative, /kill, /time \
-                                     set day, noon, night or midnight, and /difficulty peaceful \
-                                     or normal",
-                                );
-                                Ok(())
-                            }
-                        }
-                    }
-                };
+                let result = commands::run(game, self.slot, packet.string()?);
                 self.failed = result.err().or(self.failed.take());
             }
             SET_CARRIED_ITEM => player.inventory.select(packet.i16()?.into()),
@@ -1171,7 +1117,7 @@ impl Play {
             });
         }
         let armour = player.inventory.armour().points;
-        let pace = Item::of(player.inventory.held().item).pace;
+        let pace = f32::from(Item::of(player.inventory.held().item).pace) * player.haste();
         if (shown.armour, shown.pace) != (armour, pace) {
             (shown.armour, shown.pace) = (armour, pace);
             out.packet(true, |p| write_attributes(player.id, armour, pace, p));
@@ -1216,9 +1162,10 @@ impl Play {
                 p.varint(player.experience.total as i32);
             });
         }
-        let burning = body.fire > 0;
-        if has_stopped || (shown.air, shown.burning) != (body.air, burning) {
-            (shown.air, shown.burning) = (body.air, burning);
+        const KNOWN: u8 = 1 << 1 | 1 << 3; // the client decides whether it sneaks or runs
+        let looks = player.flags() & !KNOWN;
+        if has_stopped || (shown.air, shown.looks) != (body.air, looks) {
+            (shown.air, shown.looks) = (body.air, looks);
             out.packet(true, |p| {
                 p.varint(SET_ENTITY_DATA);
                 p.varint(player.id);
@@ -1227,6 +1174,9 @@ impl Play {
                 p.varint(body.air.into());
                 p.u8(0xFF); // the end
             });
+        }
+        if shown.effects != player.effects || shown.gold != body.gold {
+            shown.show_effects(player, out);
         }
         if core::mem::take(&mut player.has_eaten) {
             out.packet(true, |p| {
@@ -1306,11 +1256,11 @@ impl Play {
 }
 
 /// How many hits per 10 seconds are possible with the bare hand.
-const PACE: u8 = 40;
+const PACE: f32 = 40.0;
 
 /// Tells a client what it can't work out from the player's items on its own: how full the bar for
 /// armour is, and how fast the player can hit.
-fn write_attributes(id: i32, armour: u8, pace: u8, p: &mut Writer) {
+fn write_attributes(id: i32, armour: u8, pace: f32, p: &mut Writer) {
     p.varint(packet::play::clientbound::UPDATE_ATTRIBUTES);
     p.varint(id);
     p.varint(2);
@@ -1322,8 +1272,81 @@ fn write_attributes(id: i32, armour: u8, pace: u8, p: &mut Writer) {
     p.f64(f64::from(PACE) / 10.0);
     p.varint(1);
     p.string("minecraft:base_attack_speed");
-    p.f64((f64::from(pace) - f64::from(PACE)) / 10.0);
+    p.f64(f64::from(pace - PACE) / 10.0);
     p.varint(0); // is added
+}
+
+impl Shown {
+    /// Tells the client which effects its player has.
+    #[inline(never)]
+    fn show_effects(&mut self, player: &Player, out: &mut Writer) {
+        use packet::play::clientbound::*;
+        let new = &player.effects;
+        for (old, new) in self.effects.0.iter().zip(&new.0) {
+            let is_over = old.left > 0 && !player.effects.has(old.kind);
+            if is_over {
+                out.packet(true, |p| {
+                    p.varint(REMOVE_MOB_EFFECT);
+                    p.varint(player.id);
+                    p.varint(old.kind.into());
+                });
+            }
+            let is_same = (old.kind, old.level) == (new.kind, new.level) && old.left >= new.left;
+            if new.left > 0 && !is_same {
+                out.packet(true, |p| {
+                    const SHOWN: u8 = 1 << 1 | 1 << 2;
+                    p.varint(UPDATE_MOB_EFFECT);
+                    p.varint(player.id);
+                    p.varint(new.kind.into());
+                    p.varint(i32::from(new.level) - 1);
+                    p.varint(new.left.into());
+                    p.u8(SHOWN);
+                });
+            }
+        }
+        self.effects = *new;
+        if self.gold != player.body.gold {
+            self.gold = player.body.gold;
+            out.packet(true, |p| {
+                p.varint(SET_ENTITY_DATA);
+                p.varint(player.id);
+                p.put(&[17, 3]);
+                p.f32(self.gold);
+                p.u8(0xFF); // the end
+            });
+        }
+        let pace = [effect::SPEED, effect::SLOWNESS].map(|kind| new.level(kind));
+        if self.pace_on_foot != pace {
+            self.pace_on_foot = pace;
+            out.packet(true, |p| {
+                p.varint(UPDATE_ATTRIBUTES);
+                p.varint(player.id);
+                p.varint(1);
+                write_pace(pace, player.sprinting, p);
+            });
+        }
+    }
+}
+
+/// Tells a client how fast its player walks and runs.
+fn write_pace([speed, slowness]: [u8; 2], is_running: bool, p: &mut Writer) {
+    /// The client multiplies the speed with 1 more than this, one after the other.
+    const MULTIPLIED: i32 = 2;
+    // This replaces what the client knows, so running has to be there as well.
+    let changes = [
+        ("minecraft:sprinting", 0.3 * f64::from(u8::from(is_running))),
+        ("minecraft:effect.speed", 0.2 * f64::from(speed)),
+        ("minecraft:effect.slowness", -0.15 * f64::from(slowness)),
+    ];
+    let changes = || changes.iter().filter(|(_, share)| *share != 0.0);
+    p.varint(ATTRIBUTE_MOVEMENT_SPEED);
+    p.f64(0.1);
+    p.varint(changes().count() as i32);
+    for (name, share) in changes() {
+        p.string(name);
+        p.f64(*share);
+        p.varint(MULTIPLIED);
+    }
 }
 
 /// The window that the client shows, besides its inventory.

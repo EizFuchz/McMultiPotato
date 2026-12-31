@@ -157,6 +157,8 @@ pub enum Property {
     South,
     Stage,
     Stairs,
+    /// How far away a log is that holds these leaves. 0 stands for one step.
+    Steps,
     Tall,
     Up,
     Waterlogged,

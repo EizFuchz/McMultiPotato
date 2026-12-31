@@ -1646,8 +1646,6 @@ static P71: &[P] = &[P(Orientation, 12, 1)];
 #[rustfmt::skip]
 static P84: &[P] = &[P(Orientation, 12, 2)];
 #[rustfmt::skip]
-static P6: &[P] = &[P(Persistent, 2, 2), P(Waterlogged, 2, 1)];
-#[rustfmt::skip]
 static P79: &[P] = &[P(Pointing, 2, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
 static P32: &[P] = &[P(Powered, 2, 1)];
@@ -1667,6 +1665,8 @@ static P15: &[P] = &[P(Slab, 3, 2), P(Waterlogged, 2, 1)];
 static P1: &[P] = &[P(Snowy, 2, 1)];
 #[rustfmt::skip]
 static P3: &[P] = &[P(Stage, 2, 1)];
+#[rustfmt::skip]
+static P6: &[P] = &[P(Steps, 7, 4), P(Persistent, 2, 2), P(Waterlogged, 2, 1)];
 #[rustfmt::skip]
 static P12: &[P] = &[P(Tall, 2, 1)];
 #[rustfmt::skip]

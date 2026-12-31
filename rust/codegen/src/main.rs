@@ -158,10 +158,14 @@ const SOUNDS: &[&str] = &[
     "entity.player.attack.sweep",
     "entity.player.attack.weak",
     "entity.player.levelup",
+    "item.chorus_fruit.teleport",
     "entity.player.teleport",
     "entity.sheep.ambient",
     "entity.sheep.shear",
+    "entity.husk.ambient",
+    "entity.parched.ambient",
     "entity.skeleton.ambient",
+    "entity.stray.ambient",
     "entity.skeleton.shoot",
     "entity.snowball.throw",
     "entity.spider.ambient",
@@ -339,6 +343,21 @@ fn ids(
     for (id, name) in built_in["item"].iter().enumerate() {
         writeln!(code, "    pub const {}: u16 = {id};", constant(name))?;
     }
+    code += "}\n\n/// The number of each effect.\npub mod effect {\n";
+    let effects = &built_in["mob_effect"];
+    for (id, name) in effects.iter().enumerate() {
+        writeln!(code, "    pub const {}: u8 = {id};", constant(name))?;
+    }
+    let names: Vec<_> = effects
+        .iter()
+        .map(|name| format!("{:?}", short(name)))
+        .collect();
+    writeln!(
+        code,
+        "    pub static NAMES: [&str; {}] = [{}];",
+        names.len(),
+        names.join(", "),
+    )?;
     code += "}\n\n/// Numbers of entries in registries.\n";
     code += "pub mod registry {\n";
     for (name, registry, entry) in [
@@ -354,6 +373,7 @@ fn ids(
         ("DAMAGE_IN_FIRE", "damage_type", "in_fire"),
         ("DAMAGE_IN_WALL", "damage_type", "in_wall"),
         ("DAMAGE_LAVA", "damage_type", "lava"),
+        ("DAMAGE_MAGIC", "damage_type", "magic"),
         ("DAMAGE_MOB_ATTACK", "damage_type", "mob_attack"),
         ("DAMAGE_ON_FIRE", "damage_type", "on_fire"),
         ("DAMAGE_OUT_OF_WORLD", "damage_type", "out_of_world"),
@@ -361,6 +381,7 @@ fn ids(
         ("DAMAGE_PLAYER_EXPLOSION", "damage_type", "player_explosion"),
         ("DAMAGE_STARVE", "damage_type", "starve"),
         ("DAMAGE_THROWN", "damage_type", "thrown"),
+        ("DAMAGE_WITHER", "damage_type", "wither"),
         ("VARIANT_COLD", "cow_variant", "cold"),
         ("VARIANT_TEMPERATE", "cow_variant", "temperate"),
         ("VARIANT_WARM", "cow_variant", "warm"),
@@ -376,6 +397,7 @@ fn ids(
     for (name, registry, entry) in [
         ("ATTRIBUTE_ARMOR", "attribute", "armor"),
         ("ATTRIBUTE_ATTACK_SPEED", "attribute", "attack_speed"),
+        ("ATTRIBUTE_MOVEMENT_SPEED", "attribute", "movement_speed"),
         ("COMPONENT_DAMAGE", "data_component_type", "damage"),
         ("DATA_CAMPFIRE", "block_entity_type", "campfire"),
         ("DATA_HANGING_SIGN", "block_entity_type", "hanging_sign"),
@@ -393,13 +415,16 @@ fn ids(
         ),
         ("ENTITY_EXPERIENCE_ORB", "entity_type", "experience_orb"),
         ("ENTITY_FALLING_BLOCK", "entity_type", "falling_block"),
+        ("ENTITY_HUSK", "entity_type", "husk"),
         ("ENTITY_ITEM", "entity_type", "item"),
+        ("ENTITY_PARCHED", "entity_type", "parched"),
         ("ENTITY_PIG", "entity_type", "pig"),
         ("ENTITY_PLAYER", "entity_type", "player"),
         ("ENTITY_SHEEP", "entity_type", "sheep"),
         ("ENTITY_SKELETON", "entity_type", "skeleton"),
         ("ENTITY_SNOWBALL", "entity_type", "snowball"),
         ("ENTITY_SPIDER", "entity_type", "spider"),
+        ("ENTITY_STRAY", "entity_type", "stray"),
         ("ENTITY_TNT", "entity_type", "tnt"),
         ("ENTITY_ZOMBIE", "entity_type", "zombie"),
         ("MENU_BLAST_FURNACE", "menu", "blast_furnace"),

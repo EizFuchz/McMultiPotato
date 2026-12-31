@@ -45,6 +45,7 @@ const CAKE_BITE: Food = Food {
     always: false,
     ticks: 0,
     leftover: 0,
+    effects: &[],
 };
 
 /// What the instruments of note blocks sound like, beginning with the ones that play notes.

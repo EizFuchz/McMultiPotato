@@ -8,6 +8,7 @@ use crate::{
     falling::{Falling, FallingBlocks, MAX_FALLING},
     game::{MAX_PLAYERS, Player, pack},
     generated::ids::{
+        effect::{SLOWNESS, WEAKNESS},
         item::{BLUE_EGG, BOW, BROWN_EGG},
         packet::play::clientbound::*,
         registry::{
@@ -498,6 +499,22 @@ impl KnownShots {
                 });
             }
             let is_arrow = shot.kind == Kind::Arrow;
+            let colour = match shot.tip {
+                SLOWNESS => 0x8B_AFE0,
+                WEAKNESS => 0x48_4D48,
+                _ => 0,
+            };
+            if is_new && colour != 0 {
+                out.packet(true, |p| {
+                    const COLOUR: [u8; 2] = [11, 1];
+                    const VISIBLE: i32 = 0xFF << 24;
+                    p.varint(SET_ENTITY_DATA);
+                    p.varint(id);
+                    p.put(&COLOUR);
+                    p.varint(VISIBLE | colour);
+                    p.u8(0xFF); // the end
+                });
+            }
             if is_arrow && (shot.critical || shot.stuck || !is_new) {
                 out.packet(true, |p| {
                     const CRITICAL: [u8; 2] = [8, 0];
@@ -572,7 +589,7 @@ impl KnownMobs {
                 let kind = mob.species.traits().kind;
                 add_entity(mob.id.into(), kind, &at, [0.0; 3], directions, 0, out);
                 show_looks(mob, out);
-                if mob.species == Species::Skeleton {
+                if mob.species.is_archer() {
                     out.packet(true, |p| {
                         const MAIN_HAND: u8 = 0;
                         p.varint(SET_EQUIPMENT);
@@ -660,7 +677,7 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
                 p.put(&WOOL);
                 p.u8(coat.colour | if coat.sheared { SHEARED } else { 0 });
             }
-            Species::Zombie => {
+            Species::Zombie | Species::Husk => {
                 p.put(&YOUNG);
                 p.bool(mob.is_young());
             }
@@ -668,7 +685,7 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
                 p.put(&SWELLING);
                 p.varint(if mob.is_in(mood::SWELLS) { 1 } else { -1 });
             }
-            Species::Skeleton | Species::Spider => {}
+            Species::Skeleton | Species::Stray | Species::Parched | Species::Spider => {}
         }
         p.u8(0xFF); // the end
     });

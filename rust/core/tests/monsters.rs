@@ -11,9 +11,10 @@ use common::{
 use mc_core::{
     blocks::{Block, Blocks, Pos, flags},
     bytes::{Put, Reader},
+    effects::Effects,
     game::Player,
     generated::ids::{
-        block,
+        block, effect,
         item::*,
         packet::play::{clientbound, serverbound},
         registry::*,
@@ -21,6 +22,7 @@ use mc_core::{
     herds::Species,
     mobs::Mob,
     monsters::{MAX_MONSTERS, mood},
+    terrain::{Kind, Terrain},
 };
 
 const UP: i32 = 1;
@@ -346,6 +348,77 @@ fn skeletons_shoot() {
 }
 
 #[test]
+fn husks_make_hungry() {
+    let mut site = night();
+    let at = site.beside(3, 0, 0);
+    let husk = summon(&mut site, Species::Husk, at);
+    let own = with(&site, |p| p.id);
+    let packets = site.client.wait(60);
+    assert_eq!(kinds(&harm(&packets, own)), [DAMAGE_MOB_ATTACK]);
+    let left = with(&site, |p| {
+        (p.effects.level(effect::HUNGER), p.effects.0[0].left)
+    });
+    assert!(left.0 == 1 && (100..=140).contains(&left.1), "{left:?}");
+
+    // A shield keeps that away too.
+    site.give(36, SHIELD, 1);
+    with(&site, |p| p.effects = Effects::default());
+    let place = now(&site.game, &husk).unwrap().motion.spot.exact();
+    let own_place = with(&site, |p| p.at);
+    let to = [place[0] - own_place[0], place[2] - own_place[2]];
+    let yaw = (-to[0]).atan2(to[1]).to_degrees() as f32;
+    site.client.stand(own_place, yaw, 0.0);
+    site.client.use_item(yaw, 0.0);
+    site.client.wait(6);
+    with(&site, |p| p.effects = Effects::default());
+    let packets = site.client.wait(60);
+    assert!(harm(&packets, own).is_empty());
+    assert!(!with(&site, |p| p.effects.has(effect::HUNGER)));
+}
+
+#[test]
+fn arrows_can_have_effects() {
+    let archers = [
+        (Species::Stray, effect::SLOWNESS, 0xFF8B_AFE0_u32),
+        (Species::Parched, effect::WEAKNESS, 0xFF48_4D48),
+    ];
+    for (species, gets, colour) in archers {
+        let mut site = night();
+        runway(&site, 12);
+        let at = site.beside(9, 0, 0);
+        let archer = summon(&mut site, species, at);
+        assert_eq!(archer.health, species.traits().health);
+        let own = with(&site, |p| p.id);
+        let mut packets = Vec::new();
+        let hit = (0..60).any(|_| {
+            packets.extend(site.client.wait(10));
+            !harm(&packets, own).is_empty()
+        });
+        assert!(hit, "{species:?}");
+        let (level, left) = with(&site, |p| (p.effects.level(gets), p.effects.0[0].left));
+        assert!(level == 1 && (580..=600).contains(&left), "{level} {left}");
+        // Its stars have the colour of the effect.
+        let stars = packets.iter().filter_map(|(id, contents)| {
+            let mut p = Reader(contents);
+            let is_data = *id == clientbound::SET_ENTITY_DATA && p.varint().is_some();
+            (is_data && p.u8() == Some(11) && p.u8() == Some(1)).then(|| p.varint())?
+        });
+        let stars: Vec<_> = stars.collect();
+        assert!(!stars.is_empty() && stars.iter().all(|&c| c as u32 == colour));
+
+        with(&site, |p| p.body.health = 1.0);
+        let death = (0..60).find_map(|_| {
+            let packets = site.client.wait(10);
+            let story = find(&packets, clientbound::PLAYER_COMBAT_KILL)?.0;
+            Some(String::from_utf8_lossy(story).into_owned())
+        });
+        let name = format!("entity.minecraft.{}", species.name());
+        let death = death.unwrap();
+        assert!(death.contains("death.attack.arrow") && death.contains(&name));
+    }
+}
+
+#[test]
 fn shields_stop_arrows() {
     const OTHER_HAND: usize = 45;
     const EAST: f32 = -90.0;
@@ -514,11 +587,18 @@ fn kinds(all: &[i32]) -> Vec<i32> {
 }
 
 #[test]
-fn the_sun_burns_zombies_and_skeletons() {
+fn the_sun_burns_some_monsters() {
     let mut site = night();
-    let places = [(-3, -3), (3, -3), (3, 3)];
+    let places = [(-3, -3), (3, -3), (3, 3), (0, -3), (0, 3), (3, 0)];
     site.client.command("gamemode creative");
-    let mobs = [Species::Zombie, Species::Skeleton, Species::Creeper];
+    let mobs = [
+        Species::Zombie,
+        Species::Skeleton,
+        Species::Creeper,
+        Species::Stray,
+        Species::Husk,
+        Species::Parched,
+    ];
     let mut all = Vec::new();
     for (species, (dx, dz)) in mobs.into_iter().zip(places) {
         // Walls keep them where they are.
@@ -550,7 +630,7 @@ fn the_sun_burns_zombies_and_skeletons() {
         .iter()
         .map(|mob| now(&site.game, mob).is_some())
         .collect::<Vec<_>>();
-    assert_eq!(left, [false, false, true]);
+    assert_eq!(left, [false, false, true, false, true, true]);
     assert_eq!(kinds(&harm(&packets, all[0].id.into())), [DAMAGE_ON_FIRE]);
     let safe = now(&site.game, &safe).unwrap();
     assert_eq!(safe.health, 20.0);
@@ -605,6 +685,64 @@ fn monsters_come_at_night() {
     client.command("difficulty peaceful");
     client.wait(11);
     observe(&game, &mut client, 200, |mob| panic!("{mob:?}"));
+}
+
+/// Finds a place far inside of some landscape.
+fn middle_of(terrain: &Terrain, land: Kind) -> Option<(i32, i32)> {
+    let far = (-40..40).flat_map(|x| (-40..40).map(move |z| (x * 48, z * 48)));
+    let is_inside = |&(x, z): &(i32, i32)| {
+        let around = [
+            (0, 0),
+            (60, 0),
+            (-60, 0),
+            (0, 60),
+            (0, -60),
+            (40, 40),
+            (-40, -40),
+        ];
+        around
+            .iter()
+            .all(|(dx, dz)| terrain.column(x + dx, z + dz).kind == land)
+    };
+    far.into_iter().find(is_inside)
+}
+
+#[test]
+fn deserts_and_snow_have_their_own_monsters() {
+    let game = start_with_animals(&Ram::new());
+    game.borrow_mut().mobs.limit = 0;
+    let mut client = TestClient::enter(&game, "Tester_1");
+    client.command("gamemode creative");
+    let lands = [
+        (Kind::Desert, vec![Species::Husk, Species::Parched]),
+        (Kind::SnowyPlains, vec![Species::Stray]),
+        (Kind::Plains, vec![]),
+    ];
+    for (land, expected) in lands {
+        let place = middle_of(&game.borrow().world.terrain, land);
+        let (x, z) = place.unwrap_or_else(|| panic!("no {land:?}"));
+        let y = game.borrow().world.terrain.column(x, z).ground + 1;
+        client.command("time set day");
+        client.command("difficulty peaceful");
+        client.stand([x.into(), y.into(), z.into()], 0.0, 0.0);
+        client.wait(20);
+        client.command("difficulty normal");
+        client.command("time set night");
+        let mut found = Vec::new();
+        for _ in 0..4 {
+            observe(&game, &mut client, 600, |mob| found.push(mob.species));
+            client.command("difficulty peaceful");
+            client.wait(11);
+            client.command("difficulty normal");
+        }
+        println!("{land:?}: {found:?}");
+        let special = [Species::Husk, Species::Stray, Species::Parched];
+        for species in special {
+            let is_here = found.contains(&species);
+            assert_eq!(is_here, expected.contains(&species), "{land:?} {species:?}");
+        }
+        assert!(found.contains(&Species::Spider) || found.contains(&Species::Creeper));
+    }
 }
 
 #[test]

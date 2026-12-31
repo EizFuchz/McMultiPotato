@@ -1,0 +1,208 @@
+//! What players can type instead of a chat message.
+//!
+//! These are a few of the original's commands, with the same words. They always mean the player who
+//! types them.
+
+use crate::{
+    bytes::{Put, Writer},
+    clock,
+    edits::{Failed, Flash},
+    game::{Game, Mode},
+    generated::ids::{
+        effect::{self, *},
+        packet,
+    },
+    items::ALL_EFFECTS,
+};
+
+const HELP: &str = "There is only /gamemode survival or creative, /kill, /time set day, noon, \
+                    night or midnight, /difficulty peaceful or normal, /effect give @s or clear, \
+                    and /xp add @s";
+
+/// The effects that make a difference here.
+const EFFECTS: [u8; 27] = [
+    ABSORPTION,
+    BLINDNESS,
+    DARKNESS,
+    DOLPHINS_GRACE,
+    FIRE_RESISTANCE,
+    GLOWING,
+    HASTE,
+    HUNGER,
+    INSTANT_DAMAGE,
+    INSTANT_HEALTH,
+    INVISIBILITY,
+    JUMP_BOOST,
+    LEVITATION,
+    MINING_FATIGUE,
+    NAUSEA,
+    NIGHT_VISION,
+    POISON,
+    REGENERATION,
+    RESISTANCE,
+    SATURATION,
+    SLOW_FALLING,
+    SLOWNESS,
+    SPEED,
+    STRENGTH,
+    WATER_BREATHING,
+    WEAKNESS,
+    WITHER,
+];
+
+/// Tells the client which commands there are, so that it can complete them.
+pub(crate) fn write_commands(out: &mut Writer) {
+    const WORD: u8 = 1;
+    /// Any text up to the end.
+    const REST: u8 = 2;
+    const COMPLETE: u8 = 4;
+    /// The place of the first name of an effect in the list.
+    const NAMES: usize = 22;
+    /// Each with the numbers of the words that can follow.
+    const WORDS: [(u8, &[u8], &str); NAMES - 1] = [
+        (WORD, &[2, 3], "gamemode"),
+        (WORD | COMPLETE, &[], "survival"),
+        (WORD | COMPLETE, &[], "creative"),
+        (WORD | COMPLETE, &[], "kill"),
+        (WORD, &[6], "time"),
+        (WORD, &[7, 8, 9, 10], "set"),
+        (WORD | COMPLETE, &[], "day"),
+        (WORD | COMPLETE, &[], "noon"),
+        (WORD | COMPLETE, &[], "night"),
+        (WORD | COMPLETE, &[], "midnight"),
+        (WORD, &[12, 13], "difficulty"),
+        (WORD | COMPLETE, &[], "peaceful"),
+        (WORD | COMPLETE, &[], "normal"),
+        (WORD, &[15, 16], "effect"),
+        (WORD, &[17], "give"),
+        (WORD | COMPLETE, &[], "clear"),
+        (WORD, &[], "@s"), // the names of effects follow
+        (WORD, &[19], "xp"),
+        (WORD, &[20], "add"),
+        (WORD, &[21], "@s"),
+        (REST | COMPLETE, &[], "amount"),
+    ];
+    const BEFORE_NAMES: usize = 16;
+    const LAST: u8 = (NAMES + EFFECTS.len()) as u8;
+    const { assert!(LAST < 128, "larger numbers need more than one byte") };
+    let write = |p: &mut Writer, kind: u8, next: &[u8], word: &str| {
+        p.u8(kind);
+        p.varint(next.len() as i32);
+        p.put(next);
+        p.string(word);
+        if kind & REST != 0 {
+            const STRING: i32 = 5;
+            const GREEDY: i32 = 2;
+            p.varint(STRING);
+            p.varint(GREEDY);
+        }
+    };
+    out.packet(true, |p| {
+        p.varint(packet::play::clientbound::COMMANDS);
+        p.varint(i32::from(LAST) + 1);
+        p.put(&[0, 6, 1, 4, 5, 11, 14, 18]); // the start, and what can follow
+        for (i, (kind, next, word)) in WORDS.into_iter().enumerate() {
+            let names = core::array::from_fn::<u8, { EFFECTS.len() }, _>(|i| (NAMES + i) as u8);
+            write(p, kind, if i == BEFORE_NAMES { &names } else { next }, word);
+        }
+        for kind in EFFECTS {
+            write(
+                p,
+                WORD | COMPLETE,
+                &[LAST],
+                effect::NAMES[usize::from(kind)],
+            );
+        }
+        write(p, REST | COMPLETE, &[], "seconds and level");
+        p.varint(0); // number of the start
+    });
+}
+
+/// Does what a player typed after the `/`.
+#[inline(never)]
+pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Result<(), Failed> {
+    let mut words = text.split_ascii_whitespace();
+    let mut next = || words.next().unwrap_or("");
+    let is_done = match (next(), next()) {
+        ("gamemode", "survival") => {
+            game.set_mode(slot, Mode::Survival);
+            true
+        }
+        ("gamemode", "creative") => {
+            game.set_mode(slot, Mode::Creative);
+            true
+        }
+        ("kill", _) => {
+            game.give_up(slot);
+            true
+        }
+        ("time", "set") => match clock::time_of(next()) {
+            Some(time) => {
+                game.set_time(time)?;
+                true
+            }
+            None => false,
+        },
+        ("difficulty", "peaceful") => {
+            game.set_peaceful(true)?;
+            true
+        }
+        ("difficulty", "normal") => {
+            game.set_peaceful(false)?;
+            true
+        }
+        ("effect", "clear") => {
+            game.end_effect(slot, ALL_EFFECTS);
+            true
+        }
+        ("effect", "give") => give(game, slot, [next(), next(), next(), next()]),
+        ("xp" | "experience", "add") => {
+            let (who, amount, unit) = (next(), next().parse::<u16>(), next());
+            match (is_self(who), amount) {
+                (true, Ok(amount)) => {
+                    game.grant(slot, amount, unit == "levels");
+                    true
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    };
+    if !is_done && let Some(player) = &mut game.players[slot] {
+        player.hint = Some(HELP);
+    }
+    Ok(())
+}
+
+fn is_self(who: &str) -> bool {
+    matches!(who, "@s" | "@p")
+}
+
+/// Gives a player an effect. Returns whether the words made sense.
+fn give<F: Flash>(
+    game: &mut Game<F>,
+    slot: usize,
+    [who, name, seconds, stronger]: [&str; 4],
+) -> bool {
+    const USUAL: u16 = 30;
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    let kind = effect::NAMES.iter().position(|known| *known == name);
+    let seconds = match seconds {
+        "" => Some(USUAL),
+        "infinite" => Some(u16::MAX), // as long as possible
+        number => number.parse().ok(),
+    };
+    let stronger = match stronger {
+        "" => Some(0),
+        number => number.parse::<u8>().ok(),
+    };
+    let (Some(kind), Some(seconds), Some(stronger)) = (kind, seconds, stronger) else {
+        return false;
+    };
+    let ticks = seconds.saturating_mul(20);
+    if is_self(who) && ticks > 0 {
+        game.give_effect(slot, kind as u8, stronger.saturating_add(1), ticks);
+        return true;
+    }
+    false
+}

@@ -30,6 +30,7 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Bites", "bites", "0 1 2 3 4 5 6"),
     ("Bottom", "bottom", "true false"),
     ("Distance", "distance", "0 1 2 3 4 5 6 7"),
+    ("Steps", "distance", "1 2 3 4 5 6 7"),
     ("Facing", "facing", "north south west east"),
     ("Facing", "facing", "down north south west east"),
     ("Facing", "facing", "north east south west up down"),

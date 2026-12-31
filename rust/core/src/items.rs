@@ -56,7 +56,24 @@ pub struct Food {
     pub ticks: u8,
     /// What stays in the hand, such as a bowl. 0 for nothing.
     pub leftover: u16,
+    pub effects: &'static [Given],
 }
+
+/// What a food does to whoever eats it.
+pub struct Given {
+    /// The number of the effect, [`ALL_EFFECTS`] or [`AWAY`].
+    pub kind: u8,
+    /// Starts at 1.
+    pub level: u8,
+    /// 0 if this ends the effect.
+    pub ticks: u16,
+    /// How likely it is.
+    pub percent: u8,
+}
+
+pub const ALL_EFFECTS: u8 = u8::MAX;
+/// Moves the player to some place nearby.
+pub const AWAY: u8 = u8::MAX - 1;
 
 pub struct Tool {
     pub speed: f32,

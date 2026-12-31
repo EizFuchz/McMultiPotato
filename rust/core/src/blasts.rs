@@ -630,6 +630,7 @@ impl<F: Flash> Game<'_, F> {
             let changes = draft.finish();
             self.drop_all(&changes, Some(at), 0);
             self.apply(&changes)?;
+            self.miss_hold(at);
         }
         Ok(None)
     }

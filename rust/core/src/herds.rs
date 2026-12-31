@@ -48,16 +48,49 @@ pub enum Species {
     Skeleton,
     Creeper,
     Spider,
+    /// A zombie of the desert.
+    Husk,
+    /// A skeleton from the snow.
+    Stray,
+    /// A skeleton of the desert.
+    Parched,
 }
 
 impl Species {
     /// The order decides about the numbers that are stored.
     pub const ANIMALS: [Self; 4] = [Self::Chicken, Self::Cow, Self::Pig, Self::Sheep];
-    pub const MONSTERS: [Self; 4] = [Self::Zombie, Self::Skeleton, Self::Creeper, Self::Spider];
+    pub const MONSTERS: [Self; 7] = [
+        Self::Zombie,
+        Self::Skeleton,
+        Self::Creeper,
+        Self::Spider,
+        Self::Husk,
+        Self::Stray,
+        Self::Parched,
+    ];
 
     /// Nothing about monsters is stored.
     pub fn is_monster(self) -> bool {
         Self::MONSTERS.contains(&self)
+    }
+
+    pub fn is_zombie(self) -> bool {
+        matches!(self, Self::Zombie | Self::Husk)
+    }
+
+    /// Whether it has a bow.
+    pub fn is_archer(self) -> bool {
+        matches!(self, Self::Skeleton | Self::Stray | Self::Parched)
+    }
+
+    /// Whether it burns in daylight.
+    pub fn fears_sun(self) -> bool {
+        matches!(self, Self::Zombie | Self::Skeleton | Self::Stray)
+    }
+
+    /// Whether it only appears under the open sky.
+    pub fn needs_sky(self) -> bool {
+        matches!(self, Self::Husk | Self::Stray | Self::Parched)
     }
 }
 

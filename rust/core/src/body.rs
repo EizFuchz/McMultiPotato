@@ -35,6 +35,7 @@ pub enum Cause {
     HotFloor,
     Hunger,
     Lava,
+    Magic,
     Monster,
     /// The player wanted it.
     Own,
@@ -42,6 +43,7 @@ pub enum Cause {
     Player,
     Void,
     Wall,
+    Wither,
 }
 
 impl Cause {
@@ -60,10 +62,12 @@ impl Cause {
             Self::HotFloor => DAMAGE_HOT_FLOOR,
             Self::Hunger => DAMAGE_STARVE,
             Self::Lava => DAMAGE_LAVA,
+            Self::Magic => DAMAGE_MAGIC,
             Self::Monster => DAMAGE_MOB_ATTACK,
             Self::Own | Self::Void => DAMAGE_OUT_OF_WORLD,
             Self::Player => DAMAGE_PLAYER_ATTACK,
             Self::Wall => DAMAGE_IN_WALL,
+            Self::Wither => DAMAGE_WITHER,
         }
     }
 
@@ -95,11 +99,13 @@ impl Cause {
             Self::HotFloor => "hotFloor",
             Self::Hunger => "starve",
             Self::Lava => "lava",
+            Self::Magic => "magic",
             Self::Monster => "mob",
             Self::Own => "genericKill",
             Self::Player => "player",
             Self::Void => "outOfWorld",
             Self::Wall => "inWall",
+            Self::Wither => "wither",
         }
     }
 
@@ -111,9 +117,11 @@ impl Cause {
                 | Self::Drowning
                 | Self::Fall
                 | Self::Hunger
+                | Self::Magic
                 | Self::Own
                 | Self::Void
                 | Self::Wall
+                | Self::Wither
         )
     }
 
@@ -147,6 +155,10 @@ pub struct Body {
     pub air: i16,
     /// Whether the eyes were in water when that was last checked.
     pub under_water: bool,
+    /// Whether the player needs no air.
+    pub breathes: bool,
+    /// Golden hearts, in halves. They are lost before the others, and don't come back.
+    pub gold: f32,
     /// How long the player still burns, in ticks.
     pub fire: u16,
     /// Where the current fall began, or the feet if there is none.
@@ -167,6 +179,8 @@ impl Body {
             timer: 0,
             air: MAX_AIR,
             under_water: false,
+            breathes: false,
+            gold: 0.0,
             fire: 0,
             peak: y,
             on_ground: true,
@@ -184,8 +198,12 @@ impl Body {
     }
 
     pub fn eat(&mut self, food: &Food) {
-        self.food = (self.food + food.nutrition).min(MAX_FOOD);
-        self.saturation = (self.saturation + food.saturation).min(self.food.into());
+        self.fill_up(food.nutrition, food.saturation);
+    }
+
+    pub fn fill_up(&mut self, food: u8, saturation: f32) {
+        self.food = self.food.saturating_add(food).min(MAX_FOOD);
+        self.saturation = (self.saturation + saturation).min(self.food.into());
     }
 
     pub fn wants(&self, food: &Food) -> bool {
@@ -302,7 +320,9 @@ impl Body {
         };
 
         if self.under_water {
-            self.air -= CHECK as i16;
+            if !self.breathes {
+                self.air -= CHECK as i16;
+            }
             if self.air <= -20 {
                 self.air = 0;
                 hurt(Cause::Drowning, 2.0);

@@ -9,6 +9,7 @@ use crate::{
     fighting::{Foe, PLAYERS, Target, Who},
     game::{Game, Mode, Player},
     generated::ids::{
+        effect::{SLOWNESS, WEAKNESS},
         item::ARROW,
         packet::play::clientbound,
         registry::{DAMAGE_ARROW, DAMAGE_THROWN, SOUND_ARROW_HIT, SOUND_PLAYER_TELEPORT},
@@ -65,6 +66,8 @@ pub struct Shot {
     /// Whether it hurts more, and leaves a trail of stars.
     pub critical: bool,
     pub(crate) keep: Keep,
+    /// The effect that an arrow has on players, or [`NO_TIP`].
+    pub(crate) tip: u8,
     /// Whether it is far enough away from whoever shot it to hit them too.
     has_left: bool,
     /// Ticks since it was shot or got stuck.
@@ -88,6 +91,7 @@ impl Shot {
             harm: 2.0,
             critical: false,
             keep: Keep::Nobody,
+            tip: NO_TIP,
             has_left: false,
             age: 0,
             stuck: false,
@@ -107,6 +111,9 @@ impl Shot {
             && (-0.5 - 2.0 * HALF..1.8 + 0.5).contains(&y)
     }
 }
+
+/// The arrow has no effect.
+pub(crate) const NO_TIP: u8 = u8::MAX;
 
 pub struct Shots([Option<Shot>; MAX_SHOTS]);
 
@@ -403,6 +410,12 @@ impl<F: Flash> Game<'_, F> {
             }
         };
         if felt {
+            const LASTS: u16 = 600;
+            if let Target::Player(slot) = target
+                && shot.tip != NO_TIP
+            {
+                self.give_effect(slot, shot.tip, 1, LASTS);
+            }
             self.hear_shot(shot);
             let own = self.players.iter_mut().flatten();
             let mut own = own.filter(|player| player.id == i32::from(shot.by));
@@ -422,7 +435,11 @@ impl<F: Flash> Game<'_, F> {
         let mut players = self.players.iter().flatten();
         let who = match players.find(|player| player.id == by) {
             Some(player) => Who::Player(player.name),
-            None if shot.keep == Keep::Nobody => Who::Monster(Species::Skeleton),
+            None if shot.keep == Keep::Nobody => Who::Monster(match shot.tip {
+                SLOWNESS => Species::Stray,
+                WEAKNESS => Species::Parched,
+                _ => Species::Skeleton,
+            }),
             None => Who::Arrow,
         };
         Foe {

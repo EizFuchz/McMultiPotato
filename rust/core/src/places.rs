@@ -9,6 +9,7 @@ use crate::{
     blocks::Pos,
     body::MAX_HEALTH,
     edits::{Edits, Failed, Flash, MAX_NUMBERS},
+    effects::{self, Effect, Effects},
     experience::Experience,
     game::{Mode, Name},
     inventory::{Inventory, SLOTS, Stack},
@@ -51,12 +52,16 @@ const LEVEL: usize = SATURATION + 1;
 const PROGRESS: usize = LEVEL + 1;
 const POINTS: usize = PROGRESS + 1;
 const POINT_BITS: u32 = 15;
-const ALL: usize = POINTS + 2;
+/// Two numbers for each effect, and the golden hearts.
+const EFFECTS: usize = POINTS + 2;
+const GOLD: usize = EFFECTS + 2 * effects::MOST;
+const ALL: usize = GOLD + 1;
 const _: () = assert!(ALL <= MAX_NUMBERS);
 
 /// The way to the next level is stored in this many steps, and it is never complete.
 const STEPS: f32 = 40_000.0;
 const MOST_PROGRESS: f32 = 0.99999;
+const GOLD_STEPS: f32 = 50.0;
 
 /// How a player is doing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,6 +72,8 @@ pub struct Condition {
     pub saturation: f32,
     pub home: Option<Home>,
     pub experience: Experience,
+    pub effects: Effects,
+    pub gold: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -202,6 +209,10 @@ pub fn load<F: Flash>(
             progress: (f32::from(numbers[PROGRESS]) / STEPS).min(MOST_PROGRESS),
             total: u32::from(numbers[POINTS + 1]) << POINT_BITS | u32::from(numbers[POINTS]),
         },
+        effects: Effects(core::array::from_fn(|i| {
+            Effect::from_numbers([numbers[EFFECTS + 2 * i], numbers[EFFECTS + 2 * i + 1]])
+        })),
+        gold: f32::from(numbers[GOLD]) / GOLD_STEPS,
     });
     (place.filter(is_fine), inventory, condition)
 }
@@ -237,6 +248,11 @@ pub fn save<F: Flash>(
     numbers[PROGRESS] = (own.progress * STEPS + 0.5) as u16;
     numbers[POINTS] = (own.total & ((1 << POINT_BITS) - 1)) as u16;
     numbers[POINTS + 1] = (own.total >> POINT_BITS) as u16;
+    let effects = condition.effects.0.iter().map(Effect::numbers);
+    for (pair, own) in numbers[EFFECTS..].as_chunks_mut().0.iter_mut().zip(effects) {
+        *pair = own;
+    }
+    numbers[GOLD] = (condition.gold * GOLD_STEPS) as u16;
     numbers[SELECTED] = inventory.selected().into();
     edits.store_numbers((CHUNK_X, hash(name) as i32), 0, &numbers)
 }

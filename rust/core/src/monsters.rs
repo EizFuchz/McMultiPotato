@@ -11,12 +11,16 @@ use crate::{
     edits::{Chunk, Failed, Flash},
     fighting::{Foe, Who},
     game::{Game, MAX_PLAYERS},
-    generated::ids::{block::AIR, registry::*},
+    generated::ids::{
+        block::AIR,
+        effect::{HUNGER, SLOWNESS, WEAKNESS},
+        registry::*,
+    },
     herds::{Climate, Coat, NEW_BORN, Record, Species},
     math::{Turn, root},
     mobs::{DEATH, EYES, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
-    shots::{Kind, Shot},
-    sight,
+    shots::{Kind, NO_TIP, Shot},
+    sight, terrain as land,
     walking::{Footing, Matter, Motion, Spot},
     world::pos_of,
 };
@@ -159,7 +163,7 @@ impl<F: Flash> Game<'_, F> {
         }
         let mut eyes = mob.motion.spot;
         eyes.rise(mob.eyes());
-        let cares = mob.species != Species::Creeper;
+        let cares = mob.species.fears_sun() || mob.species == Species::Spider;
         let in_sun = cares && self.clock.is_sunny() && self.world.sees_sky(eyes.cell)?;
         let hunts = matches!(mob.task, Task::Hunt(_));
         if in_sun && mob.species == Species::Spider {
@@ -185,7 +189,7 @@ impl<F: Flash> Game<'_, F> {
             && self.sees(mob, &person)
         {
             mob.start_hunting(person.slot, Hunt::MEMORY);
-        } else if in_sun && mob.burns() && mob.species == Species::Skeleton && !mob.is_going() {
+        } else if in_sun && mob.burns() && mob.species.is_archer() && !mob.is_going() {
             self.seek_shade(mob)?;
         }
         Ok(true)
@@ -246,7 +250,7 @@ impl<F: Flash> Game<'_, F> {
             return;
         };
         mob.start_hunting(slot, Hunt::ANGER);
-        if mob.species != Species::Zombie {
+        if !mob.species.is_zombie() {
             return;
         }
         let sight = mob.species.traits().sight;
@@ -254,7 +258,10 @@ impl<F: Flash> Game<'_, F> {
             let [x, y, z] = mob.motion.spot.to(&other.motion.spot);
             let is_near = x.abs() < sight && y.abs() < HEIGHT && z.abs() < sight;
             let is_free = other.dying == 0 && !matches!(other.task, Task::Hunt(_));
-            if other.species == mob.species && is_near && is_free {
+            // Zombies also call husks, but not the other way around.
+            let hears = other.species == mob.species
+                || mob.species == Species::Zombie && other.species.is_zombie();
+            if hears && is_near && is_free {
                 other.start_hunting(slot, Hunt::ANGER);
             }
         }
@@ -300,7 +307,9 @@ impl<F: Flash> Game<'_, F> {
         let mut aside = None;
         match mob.species {
             Species::Creeper => self.swell(mob, &mut hunt, &person)?,
-            Species::Skeleton => aside = self.aim(mob, &mut hunt, &person),
+            Species::Skeleton | Species::Stray | Species::Parched => {
+                aside = self.aim(mob, &mut hunt, &person)
+            }
             _ => self.pounce(mob, &mut hunt, &person),
         }
         mob.task = Task::Hunt(hunt);
@@ -358,6 +367,10 @@ impl<F: Flash> Game<'_, F> {
                 const BURNS: u16 = 40;
                 player.body.fire = player.body.fire.max(BURNS);
             }
+            if felt && mob.species == Species::Husk {
+                const HUNGRY: u16 = 140;
+                self.give_effect(person.slot, HUNGER, 1, HUNGRY);
+            }
         }
         let leaps = mob.species == Species::Spider
             && mob.motion.on_ground
@@ -373,7 +386,7 @@ impl<F: Flash> Game<'_, F> {
             speed[1] = HIGH;
             mob.motion.on_ground = false;
         }
-        let is_raised = mob.species == Species::Zombie && hunt.pause < PAUSE / 2;
+        let is_raised = mob.species.is_zombie() && hunt.pause < PAUSE / 2;
         mob.set_mood(if is_raised { mood::ATTACKS } else { 0 });
         self.chase(mob, hunt, person);
     }
@@ -414,6 +427,7 @@ impl<F: Flash> Game<'_, F> {
         const LOST: i8 = -60;
         const DRAWN: u8 = 20;
         const PAUSE: u8 = 40;
+        const LONG_PAUSE: u8 = 70;
         const TURNS: f32 = 30.0;
         let [x, y, z] = mob.motion.spot.to(&person.spot);
         let away = x * x + y * y + z * z;
@@ -443,7 +457,8 @@ impl<F: Flash> Game<'_, F> {
             if !hunt.sees && hunt.watched < LOST {
                 hunt.draws = 0;
             } else if hunt.sees && hunt.draws > DRAWN {
-                (hunt.draws, hunt.pause) = (0, PAUSE);
+                let is_slow = mob.species == Species::Parched;
+                (hunt.draws, hunt.pause) = (0, if is_slow { LONG_PAUSE } else { PAUSE });
                 self.shoot_at(mob, person);
             }
         } else if hunt.pause == 0 && hunt.watched >= LOST {
@@ -497,6 +512,11 @@ impl<F: Flash> Game<'_, F> {
         let speed = way.map(|c| (c / long + luck(SPREAD)) * SPEED);
         let mut shot = Shot::new(Kind::Arrow, mob.id, from, speed);
         shot.harm = 2.0 + 0.22 + luck(0.574);
+        shot.tip = match mob.species {
+            Species::Stray => SLOWNESS,
+            Species::Parched => WEAKNESS,
+            _ => NO_TIP,
+        };
         self.shoot(shot);
         let pitch = 1.0 / (0.8 + self.random.below(400) as f32 / 1000.0);
         let at = mob.motion.spot.exact();
@@ -527,12 +547,8 @@ impl<F: Flash> Game<'_, F> {
             let Some(at) = self.dark_place(&person)? else {
                 return Ok(());
             };
-            let species = match self.random.below(390) {
-                0..100 => Species::Spider,
-                100..200 => Species::Skeleton,
-                200..300 => Species::Creeper,
-                _ => Species::Zombie,
-            };
+            let land = self.world.terrain.column(at.x, at.z).kind;
+            let species = self.kind_of_monster(land);
             self.mobs.pack = Pack {
                 species,
                 at,
@@ -557,6 +573,49 @@ impl<F: Flash> Game<'_, F> {
         Ok(())
     }
 
+    /// Picks what appears in some landscape.
+    fn kind_of_monster(&mut self, land: land::Kind) -> Species {
+        type Likely = [(Species, u32); 6];
+        const EVERYWHERE: Likely = [
+            (Species::Spider, 100),
+            (Species::Creeper, 100),
+            (Species::Skeleton, 100),
+            (Species::Zombie, 90),
+            (Species::Husk, 0),
+            (Species::Parched, 0),
+        ];
+        const DESERT: Likely = [
+            (Species::Spider, 100),
+            (Species::Creeper, 100),
+            (Species::Skeleton, 50),
+            (Species::Zombie, 19),
+            (Species::Husk, 80),
+            (Species::Parched, 50),
+        ];
+        const SNOW: Likely = [
+            (Species::Spider, 100),
+            (Species::Creeper, 100),
+            (Species::Skeleton, 20),
+            (Species::Zombie, 90),
+            (Species::Stray, 80),
+            (Species::Parched, 0),
+        ];
+        let likely = match land {
+            land::Kind::Desert => &DESERT,
+            land::Kind::SnowyPlains => &SNOW,
+            _ => &EVERYWHERE,
+        };
+        let sum = likely.iter().map(|(_, share)| share).sum();
+        let mut left = self.random.below(sum);
+        for &(species, share) in likely {
+            if left < share {
+                return species;
+            }
+            left -= share;
+        }
+        Species::Zombie
+    }
+
     fn monsters_of(&self, people: &People, slot: usize) -> usize {
         let monsters = self.mobs.monsters();
         monsters
@@ -565,7 +624,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     pub(crate) fn add_monster(&mut self, place: usize, species: Species, at: Pos) {
-        let is_young = species == Species::Zombie && self.random.below(20) == 0;
+        let is_young = species.is_zombie() && self.random.below(20) == 0;
         let record = Record {
             species,
             coat: Coat {
@@ -634,6 +693,9 @@ impl<F: Flash> Game<'_, F> {
         let away = |person: &Person| person.spot.square_to(&spot);
         let nearest = people.iter().flatten().map(away).fold(f32::MAX, f32::min);
         if !(NEAREST * NEAREST..GONE * GONE).contains(&nearest) || !self.can_stand(at) {
+            return Ok(false);
+        }
+        if species.needs_sky() && !self.world.sees_sky(at)? {
             return Ok(false);
         }
         let below = Block::of(self.world.block(at.next(Direction::Down)));

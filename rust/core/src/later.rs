@@ -5,6 +5,7 @@ use crate::{
     edits::{Chunk, Failed, Flash},
     falling,
     game::Game,
+    leaves::TOGETHER,
     scaffolds::{BOXES, box_of, is_scaffolding, middle_of},
     terrain::MIN_Y,
     world::pos_of,
@@ -13,15 +14,16 @@ use crate::{
 /// How many can wait. A bigger board can have more.
 const MAX_WAITING: usize = 32;
 const MAX_UNSETTLED: usize = 32;
+const MAX_LEAVES: usize = 16;
 const MAX_CHUNKS: usize = 16;
 
 /// Different places, in the order in which they were added.
-pub(crate) struct Places {
-    places: [Pos; MAX_UNSETTLED],
+pub(crate) struct Places<const MOST: usize = MAX_UNSETTLED> {
+    places: [Pos; MOST],
     len: usize,
 }
 
-impl Places {
+impl<const MOST: usize> Places<MOST> {
     const fn new() -> Self {
         Self {
             places: [Pos { x: 0, y: 0, z: 0 }; _],
@@ -62,6 +64,10 @@ pub struct Later {
     pub(crate) unsettled: Places,
     /// The same for scaffolding.
     pub(crate) scaffolding: Places,
+    /// Places where leaves could have lost their hold.
+    leaves: Places<MAX_LEAVES>,
+    /// Leaves that wither unless something holds them.
+    pub(crate) withering: Option<Pos>,
     /// Chunks with more of these places, and how far they are looked through: first the boxes with
     /// scaffolding, then the positions of other blocks that could have lost their support.
     chunks: [Option<(Chunk, u32)>; MAX_CHUNKS],
@@ -79,6 +85,8 @@ impl Later {
             waiting: [None; _],
             unsettled: Places::new(),
             scaffolding: Places::new(),
+            leaves: Places::new(),
+            withering: None,
             chunks: [None; _],
         }
     }
@@ -113,6 +121,31 @@ impl Later {
         if !self.scaffolding.add(at) {
             self.look_around(at);
         }
+    }
+
+    /// Notes a place where a log or leaves are gone. If there are too many, the leaves around stay
+    /// until something changes next to them.
+    pub fn note_leaves(&mut self, at: Pos) {
+        let is_near = |other: &Pos| {
+            let away = [(at.x, other.x), (at.y, other.y), (at.z, other.z)];
+            away.iter().map(|(a, b)| a.abs_diff(*b)).sum::<u32>() <= TOGETHER
+        };
+        if !self.leaves.places[..self.leaves.len].iter().any(is_near) {
+            self.leaves.add(at);
+        }
+    }
+
+    pub fn next_leaves(&mut self) -> Option<Pos> {
+        self.leaves.next()
+    }
+
+    pub fn count_leaves(&self) -> usize {
+        self.leaves.len
+    }
+
+    /// Forgets all but the first few of these places.
+    pub fn keep_leaves(&mut self, count: usize) {
+        self.leaves.len = self.leaves.len.min(count);
     }
 
     /// The neighbours of a place can be in another chunk.

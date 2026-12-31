@@ -14,12 +14,14 @@ use crate::{
     clock::Clock,
     containers::{Containers, Kind, MAX_FURNACES, Opened, contents, ender_chest},
     edits::{Chunk, Edits, Failed, Flash},
+    effects::Effects,
     experience::{Experience, Orbs},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
     fighting::{Death, Stance},
     flowing::{Area, Flow},
     generated::ids::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, SLIME_BLOCK, STONE, WATER},
+        effect::{GLOWING, INVISIBILITY, JUMP_BOOST, LEVITATION, SLOW_FALLING},
         item::{BOW, BUCKET, FROGSPAWN, LILY_PAD},
         packet::play::clientbound,
         registry::SOUND_GENERIC_BURN,
@@ -28,6 +30,7 @@ use crate::{
     inventory::{self, ARMOUR, Inventory, OTHER_HAND, Stack, Thrown},
     items::{Item, special::BLOCKS},
     later::Later,
+    leaves::holds_leaves,
     loose::{Loose, Pile},
     mining::{self, Random},
     mobs::Mobs,
@@ -97,6 +100,7 @@ pub struct Player {
     pub body: Body,
     pub inventory: Inventory,
     pub experience: Experience,
+    pub effects: Effects,
     /// Ticks until the player can take the next orb.
     pub(crate) orb_pause: u8,
     /// The tick in which the last sound was played for reaching a level.
@@ -159,6 +163,8 @@ impl Player {
             saturation: self.body.saturation,
             home: self.home,
             experience: self.experience,
+            effects: self.effects,
+            gold: self.body.gold,
         };
         places::save(edits, &self.name, &place, &self.inventory, &condition)
     }
@@ -179,7 +185,12 @@ impl Player {
     /// What clients want to know about each entity, one bit each.
     pub fn flags(&self) -> u8 {
         let burns = self.body.fire > 0;
-        u8::from(burns) | u8::from(self.sneaking) << 1 | u8::from(self.sprinting) << 3
+        let looks = [INVISIBILITY, GLOWING].map(|kind| u8::from(self.effects.has(kind)));
+        u8::from(burns)
+            | u8::from(self.sneaking) << 1
+            | u8::from(self.sprinting) << 3
+            | looks[0] << 5
+            | looks[1] << 6
     }
 
     /// Whether the player uses an item for a while, and with which hand, one bit each.
@@ -192,7 +203,7 @@ impl Player {
     pub(crate) fn strength(&self, ticks: u32) -> f32 {
         let item = Item::of(self.inventory.held().item);
         let ticks = ticks.wrapping_sub(self.weapon.1).min(1000) as f32;
-        ((ticks + 0.5) * f32::from(item.pace) / 200.0).min(1.0)
+        ((ticks + 0.5) * f32::from(item.pace) * self.haste() / 200.0).min(1.0)
     }
 
     /// Notes that the player has hit something, or just the air.
@@ -230,7 +241,7 @@ impl Player {
     fn dig(&self, state: u16) -> f32 {
         let under_water = self.body.under_water;
         let item = self.inventory.held().item;
-        mining::progress(state, item, under_water, self.body.on_ground)
+        mining::progress(state, item, under_water, self.body.on_ground) * self.dig_speed()
     }
 
     /// Whether the player is close enough to a block to change it.
@@ -414,13 +425,16 @@ impl<'a, F: Flash> Game<'a, F> {
         let mut mode = Mode::Creative;
         let mut home = None;
         let mut experience = Experience::default();
+        let mut effects = Effects::default();
         if let Some(condition) = condition {
             mode = condition.mode;
             body.health = condition.health;
             body.food = condition.food;
             body.saturation = condition.saturation;
+            body.gold = condition.gold;
             home = condition.home;
             experience = condition.experience;
+            effects = condition.effects;
         }
         self.players[slot] = Some(Player {
             id: self.new_id(),
@@ -436,6 +450,7 @@ impl<'a, F: Flash> Game<'a, F> {
             body,
             inventory,
             experience,
+            effects,
             orb_pause: 0,
             fanfare: self.ticks,
             death: None,
@@ -631,7 +646,8 @@ impl<'a, F: Flash> Game<'a, F> {
         result = result.and(self.cook()).and(self.go_on());
         result = result.and(self.flow());
         if self.blast.is_over() {
-            result = result.and(self.grow()); // plants make up for it later
+            let settled = self.settle_leaves();
+            result = result.and(settled).and(self.grow()); // plants make up for it later
         }
         // First the explosion that is going on. The next one hurts everyone in the same tick, and
         // only looks at the blocks in the one after that, because both take long.
@@ -1073,6 +1089,7 @@ impl<'a, F: Flash> Game<'a, F> {
             return;
         };
         player.body.guard = player.body.guard.saturating_sub(1);
+        let effects = Self::feel_effects(player);
         let hunger = player.body.digest();
         if self.clock.peaceful {
             player.body.recover(self.ticks);
@@ -1081,7 +1098,7 @@ impl<'a, F: Flash> Game<'a, F> {
         let ticks = self.ticks.wrapping_add(3 * slot as u32);
         let posture = player.posture();
         let around = (player.body).check(ticks, &player.at, posture, &mut self.world);
-        for (cause, amount) in [hunger, around].into_iter().flatten() {
+        for (cause, amount) in [effects, hunger, around].into_iter().flatten() {
             self.hurt(slot, cause, amount, None);
         }
     }
@@ -1133,6 +1150,11 @@ impl<'a, F: Flash> Game<'a, F> {
         player.stance.moved = Some((way, self.ticks));
         let body = &mut player.body;
         let y = player.at[1];
+        let safe = SAFE + f64::from(player.effects.level(JUMP_BOOST));
+        let hovers = [SLOW_FALLING, LEVITATION].map(|kind| player.effects.has(kind));
+        if hovers.contains(&true) {
+            body.peak = y;
+        }
         if player.flying {
             body.peak = y;
             body.on_ground = on_ground;
@@ -1163,7 +1185,7 @@ impl<'a, F: Flash> Game<'a, F> {
         }
         let height = body.move_to(y, on_ground);
         let below = pos([player.at[0], y - 0.2, player.at[2]]);
-        if height > SAFE {
+        if height > safe {
             let state = self.world.block(below);
             let (height, softness) = match state {
                 SLIME_BLOCK => (height, 0.0),
@@ -1171,7 +1193,7 @@ impl<'a, F: Flash> Game<'a, F> {
                 _ if beds::is_springy(state) => (height * 0.5, 1.0),
                 _ => (height, 1.0),
             };
-            let damage = ((height - SAFE + 1e-6) * softness) as i32;
+            let damage = ((height - safe + 1e-6) * softness) as i32;
             if damage > 0 {
                 self.hurt(slot, Cause::Fall, damage as f32, None);
             }
@@ -1442,7 +1464,7 @@ impl<'a, F: Flash> Game<'a, F> {
             return Ok(());
         };
         if let Some(food) = &Item::of(item).food {
-            if survival && player.body.wants(food) {
+            if !survival || player.body.wants(food) {
                 player.using = Some(using);
             }
         } else if Item::of(item).has(BLOCKS) {
@@ -1489,7 +1511,10 @@ impl<'a, F: Flash> Game<'a, F> {
             player.using = None;
             player.body.eat(food);
             player.has_eaten = true;
-            self.with_inventory(slot, |i, thrown| i.use_up(hand, food.leftover, thrown));
+            if player.mode == Mode::Survival {
+                self.with_inventory(slot, |i, thrown| i.use_up(hand, food.leftover, thrown));
+            }
+            self.feel_food(slot, food);
         }
     }
 
@@ -1515,6 +1540,9 @@ impl<'a, F: Flash> Game<'a, F> {
                 && Kind::of(state) != Some(kind)
             {
                 self.spill(at, kind)?;
+            }
+            if holds_leaves(old) && !holds_leaves(state) {
+                self.miss_hold(at);
             }
             let hides = |state| Block::of(state).has(flags::FULL);
             if hides(old) && !hides(state) {
