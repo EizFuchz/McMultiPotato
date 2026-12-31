@@ -13,14 +13,21 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.4.1** (2026-12-30) keeps the position of players and corrects the light, see below.
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
 - **Milestone 6: the first parts of survival mode are released as v0.5.0** (2026-12-30): mining, crafting, chests, furnaces, farming, and flowing water and lava. All of it works with a real 26.3 client on the board, see below.
-- **Animals: done** (2026-12-30). A real 26.3 client dealt with them on the board, see below.
-- **Fighting** (2026-12-31): what one player can try alone works with a real 26.3 client on the board. Fights between real players still have to be tried, see below.
-- **Monsters** (2026-12-31) are built. A real client saw them come at night, but had to leave as soon as one hit the player. That is fixed, and the rest still has to be tried, see below.
-- **Next:** v0.6.0 with all three, once they are tried. Milestone 7 is deferred and may never be built.
+- **Animals, fighting and monsters are released as v0.6.0** (2026-12-31). All of it works with a real 26.3 client on the board, except that fights between real players still have to be tried. See below.
+- **Next:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
+
+### Placing blocks, corrected in v0.6.0
+
+- **Buttons, levers, torches, ladders, pressure plates, rails, doors, signs, lanterns and the like need something firm** at the side they hold on to, as in the original game. Before, a pressure plate could stand on another one, and a button could hang on a button.
+- **A click on a button places nothing** any more. The same goes for beds, signs, repeaters, note blocks and other blocks that react to a click in the original game, even though most of them do nothing here yet.
+- **Carpets still go on top of carpets**, because the original game allows it.
+- **Checked with the original game's code:** for each kind of block that needs support, it told for all 30,000 states of all blocks whether they give it. For what players use most, only rare cases differ, such as scaffolding and extended pistons. Vines, dripstone, wall corals and some other plants can still be placed anywhere.
+
+Still missing: torches, buttons and other things at a wall stay in the air when the wall is removed. Only what stands on top of a block breaks with it.
 
 ### Monsters
 
-Tested with simulated players on the PC and on the board. In a first try with a real 26.3 client, they appeared at night as they should. The first blow of a zombie then threw the player out of the game, which is fixed (see the end of this section).
+Works with a real 26.3 client on the board. Also tested with simulated players on the PC and on the board. In the first try with the real client, the first blow of a zombie threw the player out of the game, which is fixed (see the end of this section).
 
 - **Zombies, skeletons, creepers and spiders** appear in the dark in groups of up to four: at night on the surface, and at any time in dark places that someone has dug or built. They are at least 24 blocks away from every player then.
 - **They hunt players** in survival mode whom they can see, and find a way around walls. Zombies call others for help. Skeletons keep their distance and shoot arrows, which shields stop. Creepers hiss for 1.5 seconds before they explode, and calm down if the player gets away. Spiders climb walls, leap, and are peaceful in the sun.
@@ -44,14 +51,14 @@ Two constants limit how many there are, and a bigger board can raise them: 16 mo
 | A recording with all four, an explosion and arrows, read by the original game's code | no errors |
 | Highest use of the 90.6 KB Wi-Fi heap | 72.1 KB |
 | Deepest calls on the first core | need 15.8 of the 20.2 KB of stack |
-| Size of the firmware | 1,240 of the 1,280 KB it can have, 37 more than before |
+| Size of the firmware | 1,241 of the 1,280 KB it can have, 38 more than before |
 
 - **Everyone looks at the ground, and that was too slow.** Where a lot has been built, finding out about one block meant reading 11 stored pages on average, and up to 35. With 16 monsters that added up to delays of over a second. The ground is now remembered in cubes of 4 × 4 × 4 blocks: all changes in one are read at once, and only once. That took the longest delay from 567 to 58 ms in the same test.
 - **An explosion is spread over several ticks.** Damage comes at once. Then the server looks up 2,197 blocks, sends out the rays, and removes the blocks in layers.
 - **Looking for players is rationed.** Monsters look at players nearby every 4 ticks, and at others every 12. After looking for a way, they wait for at least half a second.
 - **The memory for finished chunks moved** to where the bootloader was, which left 8 KB more for the monsters and for the stack.
 - **A packet can be readable and still be wrong.** The server showed blows of zombies and spiders with a packet that 26.3 only accepts for players, because its numbers have a new meaning there. The client then leaves with a protocol error. Critical hits had an old number too, so nobody saw them. The check with the original game's code only read the packets. It now also applies what the client demands of these, and finds the mistake in the old version.
-- **The firmware is almost as large as it can be.** A table for checksums took 16 KB and is now 64 bytes long. The remaining 40 KB are not enough for many more steps of this size on this board.
+- **The firmware is almost as large as it can be.** A table for checksums took 16 KB and is now 64 bytes long. The remaining 39 KB are not enough for many more steps of this size on this board.
 
 ### Fighting
 
@@ -520,9 +527,9 @@ These used desktop zlib. A streaming ESP32 encoder will compress less well, so t
 | 4 | 0.3 | Break and place, flash storage, multiplayer, chat | Two players build together and edits survive a power cut |
 | 5 | 0.4 | Optimisation passes | Targets below are met |
 | 6 | 0.5 | Survival mode: mining, crafting, health, chests, furnaces, farming | A player can live from what the world gives |
+| 6 | 0.6 | Survival mode, second part: animals, fighting, and monsters | All three work with a real client, and 99% of ticks are at most 50 ms late |
 | 7 | | Deferred, may never be built: several boards share one world, for more players and more edits | |
 | 8 | | ESP32-S31: the same server with more RAM and an SD card | To be planned when the board is here |
-| Next | 0.6 | Animals, fighting, and monsters | All three work with a real client, and 99% of ticks are at most 50 ms late |
 | Later | | Towards full parity: experience, enchanting, brewing, redstone, other dimensions, 26.4.1 | |
 
 Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble later.
@@ -552,7 +559,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,240 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,241 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

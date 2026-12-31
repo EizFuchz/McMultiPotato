@@ -25,6 +25,11 @@ fn look(game: &SharedGame, (x, y, z): At) -> u16 {
     game.borrow_mut().world.block(Pos { x, y, z })
 }
 
+fn put(game: &SharedGame, (x, y, z): At, state: u16) {
+    let world = &mut game.borrow_mut().world;
+    world.set(Pos { x, y, z }, state).unwrap();
+}
+
 fn value(state: u16, property: Property) -> u8 {
     Block::of(state).get(state, property).unwrap()
 }
@@ -70,6 +75,13 @@ impl Site {
         assert_eq!(Reader(contents).varint(), Some(action));
         let state = |at| self.client.changes.get(&at).copied();
         state(step(at, face)).or(state(at))
+    }
+
+    fn sneak(&mut self, on: bool) {
+        const SNEAKS: u8 = 0x20;
+        let keys = if on { SNEAKS } else { 0 };
+        self.client
+            .write(play::serverbound::PLAYER_INPUT, |p| p.u8(keys));
     }
 
     fn turn(&mut self, yaw: f32) {
@@ -270,6 +282,86 @@ fn neighbours_connect() {
         outer_right
     );
     assert_eq!(value(look(&site.game, behind), Property::Stairs), 0);
+}
+
+#[test]
+fn things_need_something_firm_to_hold_on_to() {
+    let mut site = Site::new();
+    let stone = site.stone;
+    let above = step(stone, UP);
+    let beside = step(stone, SOUTH);
+    // What is on top of what, and whether that is possible.
+    let slab = Block::of(block::OAK_SLAB);
+    let upper_slab = slab.with(block::OAK_SLAB, Property::Slab, 0);
+    for (lower, upper, fits) in [
+        (
+            block::STONE_PRESSURE_PLATE,
+            block::STONE_PRESSURE_PLATE,
+            false,
+        ),
+        (
+            block::STONE_PRESSURE_PLATE,
+            block::OAK_PRESSURE_PLATE,
+            false,
+        ),
+        (block::OAK_FENCE, block::OAK_PRESSURE_PLATE, true),
+        (block::HOPPER, block::OAK_PRESSURE_PLATE, true),
+        (block::HOPPER, block::RAIL, true),
+        (block::OAK_FENCE, block::RAIL, false),
+        (block::OAK_SLAB, block::OAK_PRESSURE_PLATE, false),
+        (upper_slab, block::OAK_PRESSURE_PLATE, true),
+        (block::WHITE_CARPET, block::WHITE_CARPET, true),
+        (block::WHITE_CARPET, block::RED_CARPET, true),
+        (block::STONE_PRESSURE_PLATE, block::RED_CARPET, true),
+        (block::TORCH, block::TORCH, false),
+        (block::OAK_LEAVES, block::TORCH, false),
+        (block::OAK_LEAVES, block::SNOW, true),
+        (block::GLASS, block::TORCH, true),
+        (block::OAK_WALL_SIGN, block::OAK_SIGN, true),
+        (block::RAIL, block::OAK_DOOR, false),
+        (block::STONE, block::OAK_DOOR, true),
+    ] {
+        put(&site.game, above, lower);
+        site.sneak(true);
+        let placed = site.place(upper, above, UP, 0.9);
+        assert_eq!(placed.is_some(), fits, "{upper} on {lower}");
+        for up in 1..3 {
+            let (x, y, z) = above;
+            put(&site.game, (x, y + up, z), block::AIR);
+        }
+    }
+    // The same at a side, and below.
+    for (block, support, face, fits) in [
+        (block::STONE_BUTTON, block::STONE, SOUTH, true),
+        (block::STONE_BUTTON, block::OAK_LEAVES, SOUTH, false),
+        (block::STONE_BUTTON, block::OAK_FENCE, SOUTH, false),
+        (block::LEVER, block::OAK_SLAB, DOWN, true),
+        (block::LEVER, block::OAK_SLAB, UP, false),
+        (block::TORCH, block::PUMPKIN, SOUTH, true),
+        (block::TORCH, block::CHEST, SOUTH, false),
+        (block::LADDER, block::GLASS, SOUTH, true),
+        (block::LADDER, block::LADDER, NORTH, false),
+        (block::OAK_SIGN, block::OAK_FENCE, SOUTH, true),
+        (block::LANTERN, block::IRON_CHAIN, DOWN, true),
+        (block::LANTERN, block::OAK_LEAVES, DOWN, false),
+        (block::FLOWER_POT, block::OAK_LEAVES, SOUTH, true),
+    ] {
+        put(&site.game, stone, support);
+        let placed = site.place(block, stone, face, 0.4);
+        assert_eq!(placed.is_some(), fits, "{block} at {support}");
+        put(&site.game, step(stone, face), block::AIR);
+    }
+
+    // A click on a button presses it, or would do so, and places nothing.
+    put(&site.game, stone, block::STONE);
+    site.sneak(false);
+    site.place(block::STONE_BUTTON, stone, SOUTH, 0.5).unwrap();
+    for item in [block::STONE_BUTTON, block::STONE] {
+        assert_eq!(site.place(item, beside, SOUTH, 0.5), None);
+    }
+    site.sneak(true);
+    assert_eq!(site.place(block::STONE_BUTTON, beside, SOUTH, 0.5), None);
+    assert!(site.place(block::STONE, beside, SOUTH, 0.5).is_some());
 }
 
 #[test]

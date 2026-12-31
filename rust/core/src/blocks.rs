@@ -77,6 +77,23 @@ pub enum Rule {
     WoodenFence,
 }
 
+/// What a block needs to hold on to, below or behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Need {
+    /// It can float, or it is a plant.
+    Nothing,
+    /// Any block but air.
+    Anything,
+    Solid,
+    /// A side that is firm in its middle, like the top of a fence.
+    Middle,
+    /// A side that is firm around its middle, like the top of a hopper.
+    Rim,
+    RimOrMiddle,
+    /// A side that is firm everywhere.
+    Whole,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Property {
     Age,
@@ -122,6 +139,7 @@ pub struct Block {
     /// The block that takes its place at a wall, or [`NONE`].
     pub wall: u16,
     pub rule: Rule,
+    pub need: Need,
     pub flags: u16,
     /// How high the things are that stand on it, in 1/16 of a block. 0 if they fall through it.
     pub height: u8,
@@ -582,10 +600,8 @@ impl<'a, W: Blocks> Draft<'a, W> {
         let state = block.with(state, Property::Waterlogged, water);
         let state = hardened(state).filter(|_| is_wet(old)).unwrap_or(state);
 
-        let below = self.block(at.next(Down));
-        let stands = |below: u16| Block::of(below).has(flags::SOLID) || Block::of(below).is(block);
         let fits = match block.soil {
-            0 => !block.has(flags::STANDING) || stands(below),
+            0 => self.is_held(at, state),
             _ => self.can_grow(at, state),
         };
         if !fits {
@@ -770,6 +786,44 @@ impl<'a, W: Blocks> Draft<'a, W> {
         }
     }
 
+    /// Whether a block that isn't a plant has something to hold on to.
+    fn is_held(&mut self, at: Pos, state: u16) -> bool {
+        let block = Block::of(state);
+        if block.need == Need::Nothing {
+            return true;
+        }
+        const CEILING: u8 = 2;
+        let hangs = block.get(state, Property::Hanging) == Some(TRUE);
+        let side = match block.get(state, Property::Face) {
+            Some(0) => Down,
+            Some(CEILING) => Up,
+            None if hangs => Up,
+            None if block.rule != Rule::Side => Down,
+            _ => block.facing(state).map_or(Down, Direction::opposite),
+        };
+        let other = self.block(at.next(side));
+        let other_block = Block::of(other);
+        let is_whole = || is_firm(other, side.opposite());
+        let has_middle = || is_firm_in_the_middle(other, side.opposite());
+        let has_rim = || {
+            let is_pot = matches!(other_block.default, COMPOSTER | CAULDRON | WATER_CAULDRON);
+            side == Down && (is_pot || other_block.rule == Rule::Hopper)
+        };
+        match block.need {
+            Need::Nothing => true,
+            Need::Anything => other != AIR,
+            // Signs also stand on signs, and kelp on kelp, although one can go through them.
+            Need::Solid => other_block.has(flags::SOLID) || other_block.need == Need::Solid,
+            Need::Middle => is_whole() || has_middle(),
+            Need::Rim => is_whole() || has_rim(),
+            Need::RimOrMiddle => is_whole() || has_middle() || has_rim(),
+            Need::Whole => {
+                let is_leaves = other_block.info(Property::Persistent).is_some();
+                is_whole() || is_leaves && block.default == SNOW
+            }
+        }
+    }
+
     /// Whether a plant can stay in a place.
     pub fn can_grow(&mut self, at: Pos, plant: u16) -> bool {
         let block = Block::of(plant);
@@ -950,6 +1004,34 @@ pub fn open_sides(state: u16) -> u8 {
     };
     let bits = closed.into_iter().flatten();
     bits.fold(ALL, |open, side| open & !(1 << side as u8))
+}
+
+/// Whether a side of a block is firm everywhere, so that anything can be attached to it.
+fn is_firm(state: u16, side: Direction) -> bool {
+    /// Snow that is as high as a block.
+    const HIGH_SNOW: u16 = SNOW + 7;
+    let block = Block::of(state);
+    if block.get(state, Property::Hinge).is_some() {
+        // Only the outside of a door.
+        return block.get(state, Property::Open) == Some(FALSE)
+            && block.facing(state) == Some(side.opposite());
+    }
+    let is_leaves = block.info(Property::Persistent).is_some();
+    let is_whole = block.has(flags::FULL) || block.has(flags::OPAQUE) || state == HIGH_SNOW;
+    !is_leaves && (is_whole || open_sides(state) >> side as u8 & 1 == 0)
+}
+
+/// Whether the middle of a side is firm, at the top or the bottom of a block that is not whole.
+fn is_firm_in_the_middle(state: u16, side: Direction) -> bool {
+    let block = Block::of(state);
+    let is_leaves = block.info(Property::Persistent).is_some();
+    let is_slab = block.info(Property::Slab).is_some();
+    match block.rule {
+        Rule::Gate => side == Up && block.get(state, Property::Open) == Some(FALSE),
+        Rule::Stairs | Rule::Trapdoor | Rule::Away => false,
+        _ if is_leaves || is_slab => false,
+        _ => block.has(flags::SOLID) && block.height >= if side == Up { 16 } else { 1 },
+    }
 }
 
 /// How bright a block is, from 0 to 15.
