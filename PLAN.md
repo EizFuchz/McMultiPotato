@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones are new. Items on the ground survive a restart.
+- **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -32,9 +32,9 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
-### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more (in progress)
+### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more
 
-Not released. Board 1 runs it.
+Released on 2026-12-31.
 
 **The server got about twice as fast where a lot was built and blown up.** Each stored page can hold changes at any height of its chunk, so looking up one block meant reading up to 40 pages. A profiler showed where the rest of the time went: the second core looks thousands of times per second at what the first one is doing. It is not part of the firmware.
 
@@ -455,7 +455,7 @@ Fire itself was still missing: flint and steel only lit what is made for it.
 
 ### Things without support, after v0.6.0
 
-Not released yet, but it works with a real 26.3 client on the board.
+Released with v0.6.1. It works with a real 26.3 client on the board.
 
 - **Torches, buttons, ladders, signs, banners, levers, lanterns, bells and the like fall off** when the block they hold on to is gone, at walls and ceilings too. Before, only what stood on top of a block broke with it. It doesn't matter whether a player, a creeper, or falling sand took the block away, or a trapdoor opened.
 - **Hanging signs, cakes, wall corals, dripstone, lily pads and hanging plants** need something to hold on to now as well.
