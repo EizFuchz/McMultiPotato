@@ -1,7 +1,7 @@
 //! Talks to the board over Wi-Fi: asks for its status and replaces its firmware.
 
 use std::{
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     net::{SocketAddr, TcpStream, ToSocketAddrs},
     thread,
     time::{Duration, Instant},
@@ -10,6 +10,9 @@ use std::{
 const STATUS_PORT: u16 = 5002;
 const UPDATE_PORT: u16 = 5003;
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// The board serves one connection at a time on most ports, and refuses others until it is done
+/// with the one before. That only takes a moment.
+const BUSY: Duration = Duration::from_secs(2);
 /// A new version gets 2 minutes to connect before the board goes back to the one before.
 const UPDATE_PATIENCE: Duration = Duration::from_secs(150);
 
@@ -30,7 +33,15 @@ pub fn connect(host: &str, port: u16) -> Result<TcpStream> {
         .to_socket_addrs()?
         .next()
         .ok_or("the address was not found")?;
-    let stream = TcpStream::connect_timeout(&address, TIMEOUT)?;
+    let begin = Instant::now();
+    let stream = loop {
+        match TcpStream::connect_timeout(&address, TIMEOUT) {
+            Err(e) if e.kind() == ErrorKind::ConnectionRefused && begin.elapsed() < BUSY => {
+                thread::sleep(Duration::from_millis(50));
+            }
+            result => break result?,
+        }
+    };
     stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
     stream.set_nodelay(true)?;
@@ -124,6 +135,22 @@ fn outcome(before: Option<i64>, after: Option<i64>) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn a_busy_port_is_tried_again() {
+        let find_port =
+            || -> std::io::Result<SocketAddr> { TcpListener::bind(("127.0.0.1", 0))?.local_addr() };
+        let port = find_port().unwrap().port();
+        thread::scope(|scope| {
+            scope.spawn(move || {
+                thread::sleep(Duration::from_millis(300));
+                let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+                listener.accept().unwrap();
+            });
+            connect("127.0.0.1", port).unwrap();
+        });
+    }
 
     #[test]
     fn the_slot_tells_how_an_update_ended() {
