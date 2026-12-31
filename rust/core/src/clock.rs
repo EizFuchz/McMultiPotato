@@ -105,11 +105,16 @@ impl Clock {
 
     /// How bright it is under the open sky, from 4 to 15.
     pub fn sky(&self) -> u8 {
+        const DARKEST: u32 = 11;
+        15 - self.darkness(DARKEST) as u8
+    }
+
+    /// How dark it is under the open sky, from 0 to `most`, which can be up to 500.
+    pub fn darkness(&self, most: u32) -> u32 {
         const DUSK: u32 = 11_867;
         const NIGHT: u32 = 13_670;
         const DAWN: u32 = 22_330;
         const LONG: u32 = NIGHT - DUSK;
-        const DARKEST: u32 = 11;
         const ALL: u32 = 4096;
         // The morning reaches a little into the next day.
         let time = (self.of_day() + DAY - 133) % DAY + 133;
@@ -120,8 +125,7 @@ impl Clock {
             DAWN.. => time - DAWN,
         };
         let light = light * self.weather.daylight();
-        let darkness = DARKEST * (LONG * ALL - light) / (LONG * ALL);
-        15 - darkness as u8
+        most * (LONG * ALL - light) / (LONG * ALL)
     }
 
     /// How bright it is outside for monsters that want to appear. They like thunderstorms.

@@ -32,6 +32,21 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
+### Not released yet: the blue LED
+
+**It shows how the server is doing** (`light.rs`, and `light_up` in `server.rs`). The table in the README has the meanings. The chip's own dimmer blinks and dims it, so it also works while Wi-Fi blocks everything else. `Game::glow` decides how bright it is, and `morse.rs` turns the chat into Morse code: at most 64 characters, with 150 ms for a short sign.
+
+- **The red LED can't be switched.** Trying 20 pins with a camera watching changed nothing. Only those of the flash chip and the USB connection were left out.
+- **The ESP32-S31 leaves all of this out**, until it is known which LED its board has.
+
+| Filmed with a camera, on the board at the Linux PC | Result |
+|---|---|
+| Start | three quick flashes, then it is on the network |
+| Wi-Fi gone for 6 s, with a version made for this test | one blink per second, then the glow is back |
+| Noon, six steps of the evening, midnight | brighter each time |
+| "hello potato" and "sos" in the chat | read correctly from the film |
+| One player for 40 s | 99% of ticks at most 3 ms late, as before |
+
 ### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more
 
 Released on 2026-12-31.

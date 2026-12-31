@@ -12,6 +12,8 @@ use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_backtrace as _;
 use esp_hal::{clock::CpuClock, rtc_cntl::Rwdt, system::software_reset, timer::timg::TimerGroup};
+#[cfg(feature = "esp32")]
+use firmware::light::{self, Light};
 use firmware::{
     chunks, names, restart, settings,
     status::{self, write_all},
@@ -65,6 +67,8 @@ async fn main(spawner: Spawner) {
     // SAFETY: Interrupts and the second core are only used further below.
     #[cfg(feature = "esp32")]
     let is_fast = unsafe { firmware::flash_speed::double() };
+    #[cfg(feature = "esp32")]
+    let light = Light::new(peripherals.LEDC, peripherals.GPIO2);
     let watchdog = restart::if_it_hangs(peripherals.RTC_TIMER);
     esp_log::init_uart!(peripherals);
     #[cfg(feature = "esp32")]
@@ -118,7 +122,7 @@ async fn main(spawner: Spawner) {
 
     spawner.spawn(tidy_up(shared).unwrap());
     #[cfg(feature = "esp32")]
-    spawner.spawn(blink(shared, peripherals.GPIO2).unwrap());
+    spawner.spawn(light_up(stack, shared, light).unwrap());
     spawner.spawn(measure_delays(shared, watchdog).unwrap());
 
     spawner.spawn(update::serve(stack, peripherals.FLASH, settings.key).unwrap());
@@ -153,25 +157,49 @@ async fn tidy_up(shared: &'static SharedMutex) {
     }
 }
 
-/// Shows what players write as Morse code, with the blue LED that many boards have.
+/// Shows how the server is doing: quick blinking until it is on the network, slow blinking while it
+/// has lost Wi-Fi, and otherwise what the game says. Messages from players come as Morse code.
 #[cfg(feature = "esp32")]
 #[embassy_executor::task]
-async fn blink(shared: &'static SharedMutex, pin: esp_hal::peripherals::GPIO2<'static>) {
-    use esp_hal::gpio::{self, Level};
-
+async fn light_up(stack: Stack<'static>, shared: &'static SharedMutex, mut light: Light) {
     /// The length of a short sign: slow enough to read along.
     const SHORT: Duration = Duration::from_millis(150);
-    let mut led = gpio::Output::new(pin, Level::Low, Default::default());
+    /// Dark before a message, as long as between two words.
+    const PAUSE: Duration = Duration::from_millis(7 * 150);
+    /// The most that the brightness changes at once.
+    const STEP: u8 = 4;
+    stack.wait_config_up().await;
+    let mut brightness = 0u8;
     let mut due = Instant::now();
     loop {
-        let letter = shared.lock().await.game.morse.next_letter();
+        if !stack.is_link_up() {
+            light.blink_slowly();
+            stack.wait_link_up().await;
+            stack.wait_config_up().await;
+            brightness = 0;
+        }
+        let (letter, glow) = {
+            let game = &mut shared.lock().await.game;
+            (game.morse.next_letter(), game.glow())
+        };
         let Some(letter) = letter else {
+            brightness = glow.clamp(
+                brightness.saturating_sub(STEP),
+                brightness.saturating_add(STEP),
+            );
+            light.shine(brightness);
             Timer::after(TICK).await;
             due = Instant::now();
             continue;
         };
+        if brightness > 0 {
+            brightness = 0;
+            light.shine(0);
+            due += PAUSE;
+            Timer::at(due).await;
+        }
         for (is_on, length) in letter.steps() {
-            led.set_level(is_on.into());
+            light.shine(if is_on { light::FULL } else { 0 });
             due += SHORT * length;
             Timer::at(due).await;
         }

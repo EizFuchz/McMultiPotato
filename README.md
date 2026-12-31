@@ -41,6 +41,16 @@ The installer can also change the Wi-Fi network, install another version over US
 
 The board also announces a name in the local network: `multipotato-<last number of its address>.local`, for example `multipotato-34.local`. Joining by address is a little faster.
 
+Many boards have a blue LED (on GPIO2), which shows how the server is doing:
+
+| Blue LED | Meaning |
+|---|---|
+| Blinks quickly | The server starts, or can't connect to Wi-Fi |
+| Blinks once per second | It has lost Wi-Fi |
+| Glows a little | It is running, and nobody is playing |
+| Off during the day, bright at night | Someone is playing. Clouds make it darker outside, and the LED brighter |
+| Goes dark, then blinks | What a player has just written in the chat, as Morse code |
+
 **Keep the update key private.** The installer makes one for your boards. Whoever has it can replace their firmware over Wi-Fi. To update your boards from several computers, import the same key on each. The board stores the key and the Wi-Fi password unencrypted, so whoever has the board can read them.
 
 ## Build the firmware yourself

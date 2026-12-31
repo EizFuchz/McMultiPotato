@@ -111,6 +111,33 @@ fn clouds_make_it_darker() {
 }
 
 #[test]
+fn a_light_shows_how_dark_it_is() {
+    let mut site = Site::new();
+    let glow = |site: &Site| game(site, |game| game.glow());
+    site.client.command("time set noon");
+    assert_eq!(glow(&site), 0);
+    site.client.command("weather thunder");
+    site.client.wait(101);
+    let storm = glow(&site);
+    site.client.command("weather clear");
+    site.client.command("time set midnight");
+    let night = glow(&site);
+    assert!(0 < storm && storm < night);
+
+    // From one day to the next, it never jumps.
+    let mut last = night;
+    for _ in 0..24_000 / 20 {
+        game(&site, |game| (0..20).for_each(|_| game.clock.tick()));
+        assert!(glow(&site).abs_diff(last) <= 2);
+        last = glow(&site);
+    }
+    assert_eq!(last, night);
+    site.client.session.leave(&mut site.game.borrow_mut());
+    let alone = glow(&site);
+    assert!(0 < alone && alone < night / 2);
+}
+
+#[test]
 fn rain_puts_out_fires() {
     let mut site = rainy("weather rain");
     let burn = |site: &Site| with(site, |player| player.body.fire = 160);
