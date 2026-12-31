@@ -8,20 +8,25 @@
 //! that was built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. Others start the new version again.
 
 use alloc::{boxed::Box, vec::Vec};
+use core::sync::atomic::Ordering::Relaxed;
 
 use embassy_net::{Stack, tcp::TcpSocket};
 use embassy_time::{Duration, Timer, with_timeout};
 use esp_bootloader_esp_idf::{
     ota::OtaImageState,
     ota_updater::OtaUpdater,
-    partitions::{FlashStorage, PARTITION_TABLE_MAX_LEN},
+    partitions::{
+        AppPartitionSubType, FlashStorage, PARTITION_TABLE_MAX_LEN, PartitionType,
+        read_partition_table,
+    },
 };
 use esp_hal::peripherals::FLASH;
 use log::{info, warn};
-use mc_core::checksum::crc32;
+use mc_core::{checksum::crc32, settings::KEY_BYTES};
+
+use crate::status;
 
 const PORT: u16 = 5003;
-const KEY: &[u8; 32] = include_bytes!("../../update-key.txt");
 const SECTOR: usize = 4096;
 /// How long a new version may take to get on the network.
 const TRIAL: Duration = Duration::from_secs(120);
@@ -37,7 +42,11 @@ fn borrow<const N: usize>() -> Option<Box<[u8; N]>> {
 }
 
 #[embassy_executor::task]
-pub async fn serve(stack: Stack<'static>, flash: FLASH<'static>) {
+pub async fn serve(
+    stack: Stack<'static>,
+    flash: FLASH<'static>,
+    key: Option<&'static [u8; KEY_BYTES]>,
+) {
     let mut flash = match FlashStorage::new(flash, Default::default()) {
         Ok(flash) => flash,
         Err(e) => {
@@ -45,6 +54,7 @@ pub async fn serve(stack: Stack<'static>, flash: FLASH<'static>) {
             return;
         }
     };
+    note_slot(&mut flash);
     let is_on_trial = state(&mut flash) == Some(OtaImageState::PendingVerify);
     if is_on_trial && with_timeout(TRIAL, stack.wait_config_up()).await.is_err() {
         warn!("This version can't connect, going back to the last one");
@@ -52,12 +62,16 @@ pub async fn serve(stack: Stack<'static>, flash: FLASH<'static>) {
     }
     stack.wait_config_up().await;
     keep_version(&mut flash);
+    let Some(key) = key else {
+        info!("Updates over Wi-Fi are off, because there is no key");
+        return;
+    };
     let (mut rx, mut tx) = ([0; 1024], [0; 64]);
     loop {
         let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
         socket.set_timeout(Some(Duration::from_secs(20)));
         if socket.accept(PORT).await.is_ok() {
-            match receive(&mut socket, &mut flash).await {
+            match receive(&mut socket, &mut flash, key).await {
                 Ok(()) => {
                     info!("Update stored, restarting");
                     let _ = socket.write(b"ok").await;
@@ -82,11 +96,12 @@ pub async fn serve(stack: Stack<'static>, flash: FLASH<'static>) {
 async fn receive(
     socket: &mut TcpSocket<'_>,
     flash: &mut FlashStorage<'_>,
+    expected_key: &[u8; KEY_BYTES],
 ) -> Result<(), &'static str> {
-    let mut header = [0; KEY.len() + 8];
+    let mut header = [0; KEY_BYTES + 8];
     read_exact(socket, &mut header).await?;
-    let (key, numbers) = header.split_at(KEY.len());
-    if key != KEY {
+    let (key, numbers) = header.split_at(KEY_BYTES);
+    if key != expected_key {
         return Err("wrong key");
     }
     let len = u32::from_le_bytes(numbers[..4].try_into().unwrap()) as usize;
@@ -124,6 +139,22 @@ async fn receive(
         .activate_next_partition()
         .and_then(|()| updater.set_current_ota_state(OtaImageState::New))
         .map_err(|_| "could not switch to the new image")
+}
+
+/// Notes which program slot is running. The one that is selected can be another one, if the
+/// bootloader went back to the version before.
+fn note_slot(flash: &mut FlashStorage<'_>) {
+    let mut table: Option<Box<Table>> = borrow();
+    let running = (table.as_mut())
+        .and_then(|table| read_partition_table(flash, &mut table[..]).ok())
+        .and_then(|table| table.booted_partition().ok().flatten())
+        .map(|partition| partition.partition_type());
+    let slot = match running {
+        Some(PartitionType::App(AppPartitionSubType::Ota0)) => 0,
+        Some(PartitionType::App(AppPartitionSubType::Ota1)) => 1,
+        _ => return,
+    };
+    status::SLOT.store(slot, Relaxed);
 }
 
 /// What the bootloader knows about the running version. Nothing on a board that was never updated

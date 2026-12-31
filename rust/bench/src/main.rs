@@ -16,26 +16,26 @@
 use std::{
     env, fs,
     io::{self, Read, Write},
-    net::{SocketAddr, TcpStream, ToSocketAddrs},
+    net::TcpStream,
     process::ExitCode,
     sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     thread,
     time::{Duration, Instant},
 };
 
+use wifi_bench::{Outcome, Result, connect, status, status_value, wait_for_board};
+
 const STREAM_PORT: u16 = 5001;
-const STATUS_PORT: u16 = 5002;
-const UPDATE_PORT: u16 = 5003;
-const UPDATE_KEY: &str = include_str!("../../update-key.txt");
 const PLAYERS: usize = 4;
 const PATTERN_LEN: usize = 251;
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// The key that lets this computer update the board.
+const UPDATE_KEY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../update-key.txt");
+/// How long a restart takes at most.
+const RESTART: Duration = Duration::from_secs(30);
 const TEST_TIME: Duration = Duration::from_secs(10);
 const USAGE: &str =
     "usage: wifi-bench <board address> speed | soak <minutes> | power | update <image>";
 const REQUIRED_KBPS: f64 = 500.0;
-
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -86,35 +86,6 @@ fn start(host: &str, command: u8) -> Result<TcpStream> {
     let mut stream = connect(host, STREAM_PORT)?;
     stream.write_all(&[command])?;
     Ok(stream)
-}
-
-fn connect(host: &str, port: u16) -> Result<TcpStream> {
-    let address: SocketAddr = (host, port)
-        .to_socket_addrs()?
-        .next()
-        .ok_or("the address was not found")?;
-    let stream = TcpStream::connect_timeout(&address, TIMEOUT)?;
-    stream.set_read_timeout(Some(TIMEOUT))?;
-    stream.set_write_timeout(Some(TIMEOUT))?;
-    stream.set_nodelay(true)?;
-    Ok(stream)
-}
-
-fn status(host: &str) -> Result<String> {
-    let mut line = String::new();
-    connect(host, STATUS_PORT)?.read_to_string(&mut line)?;
-    Ok(line.trim().to_owned())
-}
-
-fn status_value(status: &str, key: &str) -> Option<i64> {
-    status.split_whitespace().find_map(|pair| {
-        let (name, value) = pair.split_once('=')?;
-        if name == key {
-            value.parse().ok()
-        } else {
-            None
-        }
-    })
 }
 
 /// Round-trip times of small messages.
@@ -212,7 +183,7 @@ fn compare_power(host: &str) -> Result<bool> {
     for power in [20u8, 28, 40, 56, 80] {
         start(host, b'R')?;
         thread::sleep(Duration::from_secs(1));
-        wait_for_board(host)?;
+        wait_for_board(host, RESTART)?;
         let mut stream = start(host, b'P')?;
         stream.write_all(&[power])?;
         stream.read_exact(&mut [0])?;
@@ -232,51 +203,29 @@ fn compare_power(host: &str) -> Result<bool> {
     }
     start(host, b'R')?;
     thread::sleep(Duration::from_secs(1));
-    println!("{}", wait_for_board(host)?);
+    println!("{}", wait_for_board(host, RESTART)?);
     Ok(true)
-}
-
-/// Waits until a restarted board answers, and returns its status.
-fn wait_for_board(host: &str) -> Result<String> {
-    for _ in 0..30 {
-        if let Ok(status) = status(host)
-            && status_value(&status, "uptime_s").is_some_and(|uptime| uptime < 40)
-        {
-            return Ok(status);
-        }
-        thread::sleep(Duration::from_secs(1));
-    }
-    Err("the board did not come back after the restart".into())
 }
 
 /// Sends a new firmware image and waits until the board runs it.
 fn update(host: &str, image: &str) -> Result<bool> {
     let image = fs::read(image)?;
-    let mut stream = connect(host, UPDATE_PORT)?;
-    stream.write_all(UPDATE_KEY.as_bytes())?;
-    stream.write_all(&u32::try_from(image.len())?.to_le_bytes())?;
-    stream.write_all(&crc32fast::hash(&image).to_le_bytes())?;
+    let key = fs::read(UPDATE_KEY).map_err(|e| format!("cannot read {UPDATE_KEY}: {e}"))?;
+    let key = (key.as_slice().try_into()).map_err(|_| "the update key must have 32 bytes")?;
     let begin = Instant::now();
-    // In small pieces, because the timeout applies to each write.
-    // The board may refuse the image early, so its answer matters more than a write error.
-    let sent = image
-        .chunks(4096)
-        .try_for_each(|part| stream.write_all(part));
-    let mut answer = String::new();
-    let answered = stream.read_to_string(&mut answer);
-    if answer != "ok" {
-        sent?;
-        answered?;
-        return Err(format!("the board refused the update: {answer}").into());
+    let outcome = wifi_bench::update(host, &image, key, |sent| {
+        if sent == image.len() {
+            let time = begin.elapsed().as_secs_f32();
+            println!("{} kB sent in {time:.1} s", sent / 1000);
+        }
+    })?;
+    println!("{}", status(host)?);
+    match outcome {
+        Outcome::Updated => println!("the new version is running"),
+        Outcome::WentBack => println!("the new version failed, the one before is running again"),
+        Outcome::Unclear => println!("the board does not tell which version is running"),
     }
-    println!(
-        "{} kB stored in {:.1} s",
-        image.len() / 1000,
-        begin.elapsed().as_secs_f32()
-    );
-    thread::sleep(Duration::from_secs(1));
-    println!("running: {}", wait_for_board(host)?);
-    Ok(true)
+    Ok(outcome == Outcome::Updated)
 }
 
 /// Keeps four streams busy and reports every minute. Any interruption is a failure.

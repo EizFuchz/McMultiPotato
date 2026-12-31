@@ -7,6 +7,7 @@ extern crate alloc;
 pub mod chunks;
 pub mod names;
 pub mod restart;
+pub mod settings;
 pub mod status;
 pub mod storage;
 pub mod update;

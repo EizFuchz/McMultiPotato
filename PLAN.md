@@ -35,6 +35,24 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
 
+### After v0.7.0: an installer
+
+`multipotato-setup` (in `rust/installer`) sets up a board without a compiler: it downloads a published version, writes it over USB, asks for the Wi-Fi details, and checks that the server answers. It also changes the network, updates over Wi-Fi and erases the world.
+
+- **The settings moved out of the firmware**, into the `nvs` partition, which was never used. They are a short text, see `rust/core/src/settings.rs`. Published firmware contains no secrets, and updates don't touch the settings.
+- **Firmware built with an `sdkconfig` still contains its own settings** and uses those. It also stores them, so that a published version can follow.
+- **`slot` in the status tells which program slot is running.** An update that worked always changes it, so the installer and `wifi-bench` notice when the bootloader went back to the version before.
+- **Files are named after the Minecraft version**, such as `multipotato-v0.8.0-mc26.3.bin`. The installer asks for the Minecraft version if there are several.
+- **GitHub builds everything** (`.github/workflows/build.yml`). A tag `v*` adds the files to its release. Pushing to `milestone-*` or `mc-*` replaces the files of the pre-release `dev`, one for each Minecraft version. The licences of all libraries come along. A branch `mc-26.4.1` would be enough to offer that version.
+
+| Tried on the board, from the Linux PC | Result |
+|---|---|
+| A board without our partition table | set up, world storage erased, server answers |
+| Wrong Wi-Fi password, then the right one | explained after about 20 seconds, then connected within 10 |
+| Update over Wi-Fi: good, crashing, with another key | kept; went back and reported; refused |
+
+**Not tried:** the installer on Windows with a board, and downloading a published version, because there is none yet.
+
 ### v0.7.0: sleep, bows and TNT
 
 Released on 2026-12-31. Tried with a real client on the board, and tested with simulated players on the PC and on the board.
@@ -302,7 +320,7 @@ What is missing: basalt, bubble columns, and lava that sets things on fire. When
 
 ### Updates that can't start
 
-An update that crashed right at the start left the board in a loop until someone held BOOT. Now a new version has to reach the network before it counts. If it restarts earlier, the bootloader goes back to the version before. This needs a bootloader that was built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`; the one that `espflash` brings along doesn't do it. So far two of the three boards have it.
+An update that crashed right at the start left the board in a loop until someone held BOOT. Now a new version has to reach the network before it counts. If it restarts earlier, the bootloader goes back to the version before. This needs a bootloader that was built with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`; the one that `espflash` brings along doesn't do it. So far three of the four boards have it. It is in the repository as `rust/firmware/bootloader.bin`, so flashing over USB installs it as well.
 
 Crashes used to stop the board until someone unplugged it. Now it restarts at once, and a watchdog restarts it after 20 seconds if the server hangs. What was built is safe either way.
 
@@ -421,6 +439,7 @@ First measurement on the board: 741 ns to encode, decode and check one VarInt (1
 | Test the shared code on the PC | `cargo test` in `rust/` |
 | Run the server on the PC, then join `localhost` with Minecraft 26.3 | `cargo run --release -p desktop` in `rust/` |
 | Build the firmware (`server`, `chunk_bench` and `wifi_bench`) | `cargo build --release` in `rust/firmware/` |
+| Install or change the settings of a board | `cargo run --release -p multipotato-setup` in `rust/` |
 | Flash and show the log (hold BOOT) | `cargo run --release --bin server` in `rust/firmware/` |
 | Flash the chunk speed test and show its results (hold BOOT) | `cargo run --release --bin chunk_bench` in `rust/firmware/` |
 | Wi-Fi speed test, about 35 seconds | `cargo run --release -p wifi-bench -- 10.42.42.34 speed` in `rust/` |
@@ -428,7 +447,7 @@ First measurement on the board: 741 ns to encode, decode and check one VarInt (1
 | Compare transmit power levels, about 75 seconds | `cargo run --release -p wifi-bench -- 10.42.42.34 power` in `rust/` |
 | Update the firmware without BOOT | `cargo run --release -p wifi-bench -- 10.42.42.34 update <image>` in `rust/`, with an image from `espflash save-image` |
 
-The firmware build reads the Wi-Fi details from `sdkconfig`, which Git ignores.
+The firmware build reads the Wi-Fi details from `sdkconfig` and the key from `rust/update-key.txt`, which Git ignores. Without them, or with `MULTIPOTATO_PUBLIC=1`, the board needs the settings from the installer.
 
 ### Milestone 1 results (2026-12-30)
 
@@ -563,8 +582,8 @@ An unmodified Minecraft Java client joins a server running entirely on the ESP32
 | Chip | ESP32-D0WD-V3, two 240 MHz cores, single-precision FPU |
 | RAM | 520 KB total, of which 320 KB is data RAM shared with Wi-Fi. WROOM-32 modules have no PSRAM |
 | Flash | 4 MB |
-| Boards | Three identical ones, `10.42.42.34` (COM5 at the moment), `10.42.42.36` (COM6) and `10.42.42.37` (COM7), so that long tests don't block everything else |
-| Connection | Updates over Wi-Fi. Flashing over USB serial (CH340) needs BOOT held |
+| Boards | Four identical ones, `10.42.42.34` (COM5 at the moment), `10.42.42.36` (COM6), `10.42.42.37` (COM7) and `10.42.42.38` (at the Linux PC), so that long tests don't block everything else |
+| Connection | Updates over Wi-Fi. Flashing over USB serial (CH340) needs BOOT held, except for `10.42.42.38` at the Linux PC. Whether the board or the PC makes the difference is unknown |
 
 RAM is the tightest limit, then network output. Raw CPU comes third.
 

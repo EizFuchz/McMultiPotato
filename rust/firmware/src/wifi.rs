@@ -9,12 +9,13 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal}
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_hal::{peripherals::WIFI, rng::Rng};
 use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config, ControllerConfig, Interface, PowerSaveMode, WifiController,
+    AuthenticationMethodConfig, Config, ConnectionError, ControllerConfig, Interface,
+    PowerSaveMode, WifiController,
     sta::{DisconnectedInfo, StationConfig},
 };
 use log::{info, warn};
 
-include!(concat!(env!("OUT_DIR"), "/wifi_details.rs"));
+use crate::settings::Settings;
 
 /// Times the connection was lost or could not be made since start-up.
 pub static FAILURES: AtomicU32 = AtomicU32::new(0);
@@ -54,16 +55,19 @@ const RX_BUFFERS: u16 = 12;
 pub fn start<const SOCKETS: usize>(
     spawner: Spawner,
     wifi: WIFI<'static>,
+    settings: &Settings,
     resources: &'static mut StackResources<SOCKETS>,
 ) -> Stack<'static> {
-    let authentication = if PASSWORD.is_empty() {
+    let authentication = if settings.password.is_empty() {
         AuthenticationMethodConfig::Open
     } else {
-        let password = PASSWORD.try_into().expect("Wi-Fi password is too long");
+        let password = (settings.password)
+            .try_into()
+            .expect("Wi-Fi password is too long");
         AuthenticationMethodConfig::Wpa2Personal(password)
     };
     let station = StationConfig::default()
-        .with_ssid(SSID.try_into().expect("Wi-Fi name is too long"))
+        .with_ssid(settings.ssid.try_into().expect("Wi-Fi name is too long"))
         .with_authentication(authentication);
 
     let interface = Interface::station();
@@ -142,7 +146,13 @@ async fn stay_connected(mut controller: WifiController<'static>) {
                 }
             }
             Err(e) => {
-                warn!("Wi-Fi did not connect: {e:?}");
+                // The installer explains these reasons.
+                match e {
+                    ConnectionError::Failed(info) => {
+                        warn!("Wi-Fi did not connect: {:?}", info.reason);
+                    }
+                    _ => warn!("Wi-Fi did not connect"),
+                }
                 Timer::after(Duration::from_secs(1)).await;
             }
         }

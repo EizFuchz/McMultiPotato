@@ -16,6 +16,7 @@ use embassy_time::Duration;
 use esp_backtrace as _;
 use esp_hal::{clock::CpuClock, timer::timg::TimerGroup};
 use firmware::{
+    settings,
     status::{self, write_all},
     update, wifi,
 };
@@ -64,10 +65,13 @@ async fn main(spawner: Spawner) -> ! {
     static RESERVED: ConstStaticCell<[u8; RESERVED_BYTES]> = ConstStaticCell::new([0; _]);
     black_box(RESERVED.take()).fill(0xA5);
 
+    // SAFETY: Nothing else uses the flash chip before this is done.
+    let settings = settings::load(unsafe { peripherals.FLASH.clone_unchecked() });
     static RESOURCES: StaticCell<StackResources<{ PLAYERS + 3 }>> = StaticCell::new();
     let stack = wifi::start(
         spawner,
         peripherals.WIFI,
+        &settings,
         RESOURCES.init(StackResources::new()),
     );
 
@@ -83,7 +87,7 @@ async fn main(spawner: Spawner) -> ! {
         spawner.spawn(serve_streams(stack, buffers).unwrap());
     }
 
-    spawner.spawn(update::serve(stack, peripherals.FLASH).unwrap());
+    spawner.spawn(update::serve(stack, peripherals.FLASH, settings.key).unwrap());
 
     stack.wait_config_up().await;
     if let Some(config) = stack.config_v4() {

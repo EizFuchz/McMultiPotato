@@ -47,6 +47,7 @@ mod others;
 pub mod places;
 mod scaffolds;
 pub mod session;
+pub mod settings;
 pub mod shots;
 mod sight;
 pub mod signs;

@@ -2,7 +2,7 @@
 
 use core::{
     fmt::Write,
-    sync::atomic::{AtomicU32, Ordering::Relaxed},
+    sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed},
 };
 
 use embassy_net::{
@@ -25,6 +25,9 @@ static LATE_TICKS: [AtomicU32; 100] = [const { AtomicU32::new(0) }; _];
 static LATEST_TICK: AtomicU32 = AtomicU32::new(0);
 /// How many pages of the world storage are in use.
 pub static WORLD_PAGES: AtomicU32 = AtomicU32::new(0);
+/// The program slot that is running, or -1 if that is unclear. After an update, it is the other
+/// one, unless the bootloader went back to the version before.
+pub static SLOT: AtomicI32 = AtomicI32::new(-1);
 
 /// Adds a chunk to the statistics. Interruptions by Wi-Fi count towards its time.
 pub fn count_chunk(time: Duration, bytes: usize) {
@@ -70,7 +73,7 @@ pub async fn serve(stack: Stack<'static>) -> ! {
             let mut line = heapless::String::<420>::new();
             let _ = writeln!(
                 line,
-                "uptime_s={} heap_size={} heap_used={} heap_peak={} wifi_failures={} rssi={} power={} chunks={} chunk_bytes={} chunk_us={} chunk_us_max={} action_us_max={} world_pages={} late_ms_99={} late_us_max={}",
+                "uptime_s={} heap_size={} heap_used={} heap_peak={} wifi_failures={} rssi={} power={} chunks={} chunk_bytes={} chunk_us={} chunk_us_max={} action_us_max={} world_pages={} late_ms_99={} late_us_max={} slot={}",
                 Instant::now().as_secs(),
                 heap.size,
                 heap.current_usage,
@@ -86,6 +89,7 @@ pub async fn serve(stack: Stack<'static>) -> ! {
                 WORLD_PAGES.load(Relaxed),
                 usual_delay(),
                 LATEST_TICK.load(Relaxed),
+                SLOT.load(Relaxed),
             );
             if write_all(&mut socket, line.as_bytes()).await.is_ok() {
                 socket.close();

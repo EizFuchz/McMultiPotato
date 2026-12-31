@@ -1,0 +1,9 @@
+bootloader.bin goes back to the version before if an update does not start. It was built with
+ESP-IDF v6.1.1 (Apache 2.0 licence): `idf.py bootloader` in an empty project with a copy of
+partitions.csv and this sdkconfig.defaults:
+
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

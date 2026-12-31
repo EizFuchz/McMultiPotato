@@ -15,7 +15,7 @@ use esp_hal::{
     time::{Duration, Instant},
     timer::timg::TimerGroup,
 };
-use firmware::{update, wifi};
+use firmware::{settings, update, wifi};
 use log::info;
 use mc_core::{
     bytes::Writer,
@@ -59,13 +59,16 @@ async fn main(spawner: Spawner) -> ! {
     esp_alloc::heap_allocator!(size: 18 * 1024);
     esp_rtos::start(TimerGroup::new(peripherals.TIMG0).timer0);
 
+    // SAFETY: Nothing else uses the flash chip before this is done.
+    let settings = settings::load(unsafe { peripherals.FLASH.clone_unchecked() });
     static RESOURCES: StaticCell<StackResources<4>> = StaticCell::new();
     let stack = wifi::start(
         spawner,
         peripherals.WIFI,
+        &settings,
         RESOURCES.init(StackResources::new()),
     );
-    spawner.spawn(update::serve(stack, peripherals.FLASH).unwrap());
+    spawner.spawn(update::serve(stack, peripherals.FLASH, settings.key).unwrap());
     spawner.spawn(status(stack).unwrap());
     stack.wait_config_up().await;
 

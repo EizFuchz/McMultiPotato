@@ -13,7 +13,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_backtrace as _;
 use esp_hal::{clock::CpuClock, rtc_cntl::Rwdt, timer::timg::TimerGroup};
 use firmware::{
-    chunks, names, restart,
+    chunks, names, restart, settings,
     status::{self, write_all},
     storage::{self, WorldFlash},
     update, wifi,
@@ -69,10 +69,13 @@ async fn main(spawner: Spawner) {
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: HEAP_BYTES);
     esp_rtos::start(TimerGroup::new(peripherals.TIMG0).timer0);
 
+    // SAFETY: Nothing else uses the flash chip before this is done.
+    let settings = settings::load(unsafe { peripherals.FLASH.clone_unchecked() });
     static RESOURCES: StaticCell<StackResources<{ MAX_PLAYERS + 4 }>> = StaticCell::new();
     let stack = wifi::start(
         spawner,
         peripherals.WIFI,
+        &settings,
         RESOURCES.init(StackResources::new()),
     );
 
@@ -109,7 +112,7 @@ async fn main(spawner: Spawner) {
     spawner.spawn(tidy_up(shared).unwrap());
     spawner.spawn(measure_delays(shared, watchdog).unwrap());
 
-    spawner.spawn(update::serve(stack, peripherals.FLASH).unwrap());
+    spawner.spawn(update::serve(stack, peripherals.FLASH, settings.key).unwrap());
     spawner.spawn(answer_questions(stack).unwrap());
     // Everything above needs a lot of the stack, which is free for the others from now on.
 }

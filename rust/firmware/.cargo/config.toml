@@ -10,7 +10,7 @@ rustflags = [
 ]
 
 [target.xtensa-esp32-none-elf]
-runner = "espflash flash --monitor --chip esp32 --flash-size 4mb --partition-table partitions.csv --erase-parts otadata"
+runner = "espflash flash --monitor --chip esp32 --flash-size 4mb --bootloader bootloader.bin --partition-table partitions.csv --erase-parts otadata"
 
 [unstable]
 build-std = ["alloc", "core"]
