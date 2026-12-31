@@ -47,7 +47,7 @@ Many boards have a blue LED (on GPIO2), which shows how the server is doing:
 |---|---|
 | Blinks quickly | The server starts, or can't connect to Wi-Fi |
 | Blinks once per second | It has lost Wi-Fi |
-| Glows a little | It is running, and nobody is playing |
+| On | It is running, and nobody is playing |
 | Off during the day, bright at night | Someone is playing. Clouds make it darker outside, and the LED brighter |
 | Goes dark, then blinks | What a player has just written in the chat, as Morse code |
 

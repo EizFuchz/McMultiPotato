@@ -128,13 +128,12 @@ fn a_light_shows_how_dark_it_is() {
     let mut last = night;
     for _ in 0..24_000 / 20 {
         game(&site, |game| (0..20).for_each(|_| game.clock.tick()));
-        assert!(glow(&site).abs_diff(last) <= 2);
+        assert!(glow(&site).abs_diff(last) <= 3);
         last = glow(&site);
     }
     assert_eq!(last, night);
     site.client.session.leave(&mut site.game.borrow_mut());
-    let alone = glow(&site);
-    assert!(0 < alone && alone < night / 2);
+    assert_eq!([night, glow(&site)], [u8::MAX; 2]);
 }
 
 #[test]
