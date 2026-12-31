@@ -1,7 +1,12 @@
 [build]
 target = "xtensa-esp32-none-elf"
+
+[alias]
+# Builds the server for the ESP32-S31, which nobody has tried on a board yet.
+s31 = "build --release --bin server --no-default-features --features esp32s31 --target riscv32imafc-unknown-none-elf"
+
+[target.'cfg(target_os = "none")']
 rustflags = [
-    "-Clink-arg=-nostartfiles",
     # Copies fewer functions into their callers, which saves about 150 KB. The default is 225.
     "-Cllvm-args=-inline-threshold=25",
     # Leaves file names and lines out of crash messages, which saves 25 KB. The addresses in the
@@ -10,6 +15,7 @@ rustflags = [
 ]
 
 [target.xtensa-esp32-none-elf]
+rustflags = ["-Clink-arg=-nostartfiles"]
 runner = "espflash flash --monitor --chip esp32 --flash-size 4mb --bootloader bootloader.bin --partition-table partitions.csv --erase-parts otadata"
 
 [unstable]

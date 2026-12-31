@@ -1,10 +1,11 @@
-//! ESP32 support code shared by the firmware programs.
+//! Support code for the boards, shared by the firmware programs.
 
 #![no_std]
 
 extern crate alloc;
 
 pub mod chunks;
+#[cfg(feature = "esp32")]
 pub mod flash_speed;
 pub mod names;
 pub mod restart;

@@ -850,7 +850,7 @@ These used desktop zlib. A streaming ESP32 encoder will compress less well, so t
 | 6 | 0.5 | Survival mode: mining, crafting, health, chests, furnaces, farming | A player can live from what the world gives |
 | 6 | 0.6 | Survival mode, second part: animals, fighting, and monsters | All three work with a real client, and 99% of ticks are at most 50 ms late |
 | 7 | | Deferred, may never be built: several boards share one world, for more players and more edits | |
-| 8 | | ESP32-S31: the same server with more RAM and an SD card | To be planned when the board is here |
+| 8 | | ESP32-S31: the same server with more RAM and an SD card | See below; to be planned when the board is here |
 | Later | | Towards full parity: enchanting, brewing, redstone, other dimensions, 26.4.1 | |
 
 Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble later.
@@ -858,6 +858,29 @@ Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble late
 Milestones 2 to 4 are built on the desktop version first, then moved to the board.
 
 Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the minor number, fixes in between raise the patch number. Between releases, the version in the `Cargo.toml` files ends in `-dev`. The server list shows the version, and the address of the board.
+
+### Milestone 8: what is known before the board is here (2026-12-31)
+
+**The server already builds for the ESP32-S31.** `cargo s31` in `rust/firmware` compiles the same source for it, and `espflash` makes an image of 1,142 KB (the current chip's has 1,144 KB). Nobody has run it yet, because the board is not here. The chip is a feature of the firmware: `esp32` (default) or `esp32s31`. Only one thing had to be left out, `flash_speed.rs`, which doubles the flash speed of the old chip.
+
+| | ESP32 | ESP32-S31 |
+|---|---|---|
+| Processor | two Xtensa cores, 240 MHz | two RISC-V cores, 320 MHz |
+| RAM inside the chip | 520 KB in several parts, 320 KB of it for data | 512 KB in one part |
+| Free for the main stack, with the same limits | 12 KB | 174 KB |
+| Extra RAM | none | 16 MB at 200 MHz (250 MHz is possible) |
+| SD card | | driver in `esp-hal`, 4 data lines, no UHS speeds |
+
+What the libraries offer for it (`esp-hal` 1.3.0, `esp-radio` 1.0.0-rc.0, `esp-rtos` 0.5.0):
+
+- Wi-Fi and the second core have support, but the chip is missing from the table of tested chips in `esp-radio`. Wi-Fi speed and stability are therefore the first thing to measure, as in milestone 1.
+- The extra RAM can hold the heap and single variables (`#[ram(unstable(psram))]`). With `ESP_HAL_CONFIG_CODE_IN_PSRAM` the whole program can run from there, which should be faster than from flash.
+- The SD card controller has two slots with fixed pins. The first one uses GPIO20 to 25 (data 0 to 3, clock, command), the second one shares pins with Ethernet. The hat has to match one of them; otherwise the card can only be used over the slower SPI. The driver only moves blocks: a file system is still needed, or the world is stored on the card directly.
+- There are also drivers for Ethernet and USB. A cable would avoid the limits of Wi-Fi.
+
+The first steps, once it is here: read the chip's version and the sizes of flash and extra RAM, install the server unchanged, measure Wi-Fi and chunks, then raise the limits (players, view distance, animals, items), and only then add the SD card.
+
+Still open: a partition table for more than 4 MB of flash, a bootloader that goes back to the version before, and support in the installer.
 
 ## Performance targets
 

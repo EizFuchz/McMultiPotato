@@ -7,6 +7,26 @@ rust-version = "1.100"
 publish = false
 
 [features]
+default = ["esp32"]
+# The chip. Exactly one of these must be on.
+esp32 = [
+    "esp-alloc/esp32",
+    "esp-backtrace/esp32",
+    "esp-bootloader-esp-idf/esp32",
+    "esp-hal/esp32",
+    "esp-log/esp32",
+    "esp-radio/esp32",
+    "esp-rtos/esp32",
+]
+esp32s31 = [
+    "esp-alloc/esp32s31",
+    "esp-backtrace/esp32s31",
+    "esp-bootloader-esp-idf/esp32s31",
+    "esp-hal/esp32s31",
+    "esp-log/esp32s31",
+    "esp-radio/esp32s31",
+    "esp-rtos/esp32s31",
+]
 # Shows the Wi-Fi driver's own log, which includes the network's name.
 driver-log = ["esp-radio/print-logs-from-driver"]
 
@@ -36,13 +56,13 @@ embassy-futures = "0.1"
 embassy-net = { version = "0.9.1", features = ["dhcpv4", "medium-ethernet", "multicast", "tcp", "udp"] }
 embassy-sync = "0.8"
 embassy-time = "0.5.0"
-esp-alloc = { version = "0.12.0", features = ["esp32", "internal-heap-stats"] }
-esp-backtrace = { version = "0.21.0", features = ["custom-halt", "esp32", "log-04", "panic-handler"] }
-esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32", "log-04", "unstable-hal"] }
-esp-hal = { version = "~1.3.0", features = ["esp32", "log-04", "unstable"] }
-esp-log = { version = "0.1.0", features = ["esp32", "log-04"] }
-esp-radio = { version = "1.0.0-rc.0", features = ["esp-alloc", "esp32", "log-04", "unstable", "wifi"] }
-esp-rtos = { version = "0.5.0", features = ["embassy", "esp-alloc", "esp-radio", "esp32", "log-04"] }
+esp-alloc = { version = "0.12.0", features = ["internal-heap-stats"] }
+esp-backtrace = { version = "0.21.0", features = ["custom-halt", "log-04", "panic-handler"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["log-04", "unstable-hal"] }
+esp-hal = { version = "~1.3.0", features = ["log-04", "unstable"] }
+esp-log = { version = "0.1.0", features = ["log-04"] }
+esp-radio = { version = "1.0.0-rc.0", features = ["esp-alloc", "log-04", "unstable", "wifi"] }
+esp-rtos = { version = "0.5.0", features = ["embassy", "esp-alloc", "esp-radio", "log-04"] }
 heapless = "0.9"
 log = "0.4.27"
 mc-core = { path = "../core" }
