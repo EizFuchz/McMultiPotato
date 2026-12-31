@@ -61,6 +61,10 @@ Not released. Board 1 runs it.
 |---|---|
 | One hour of building, digging, riding, fighting and TNT, with everything up to boats | 14,920 actions, 7,578 blocks compared after joining again, none lost or different. 99% of all ticks are late by at most 14 ms |
 | A minute of fire, one in the sea and one with arrows, and two of brewing and potions | the same as on the PC, and no problems. The original's own code reads everything that one player was sent |
+| 37 minutes of the same, with everything up to arrows and clouds | 2,149 actions, all confirmed, and nobody lost the connection. 99% of all ticks are late by at most 16 ms. Only 257 blocks were compared, all of them right |
+| Repairing tools 200 times in a minute | the right results and prices. The original's own code reads everything that one player was sent |
+| An update over Wi-Fi while a player walks and drops 34 diamonds | the player is where the last confirmed step was, and all 64 diamonds are there: in the hand or on the ground |
+| Six stacks on the ground during an update | all there, in the same places |
 | Sending a chunk of the sea, with plants | 3.5 ms on average, 1.0 KB |
 
 **Not tried:** four data lines for the flash chip instead of two. That needs a permanent setting in the chip, which is different for each manufacturer.
