@@ -66,7 +66,7 @@ fn is_lit(state: u16) -> bool {
 pub fn cooked(item: u16) -> Option<u16> {
     const ON_CAMPFIRES: u8 = 8;
     let index = COOKED.binary_search_by_key(&item, |row| row.0).ok()?;
-    let (_, result, ways) = COOKED[index];
+    let (_, result, ways, _) = COOKED[index];
     (ways & ON_CAMPFIRES != 0).then_some(result)
 }
 

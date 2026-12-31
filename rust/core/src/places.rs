@@ -9,6 +9,7 @@ use crate::{
     blocks::Pos,
     body::MAX_HEALTH,
     edits::{Edits, Failed, Flash, MAX_NUMBERS},
+    experience::Experience,
     game::{Mode, Name},
     inventory::{Inventory, SLOTS, Stack},
     items::Item,
@@ -45,8 +46,17 @@ const SURVIVAL: usize = DAMAGES + SLOTS;
 const HEALTH: usize = SURVIVAL + 1;
 const FOOD: usize = HEALTH + 1;
 const SATURATION: usize = FOOD + 1;
-const ALL: usize = SATURATION + 1;
+/// The level, how far it is to the next one, and all points in two parts.
+const LEVEL: usize = SATURATION + 1;
+const PROGRESS: usize = LEVEL + 1;
+const POINTS: usize = PROGRESS + 1;
+const POINT_BITS: u32 = 15;
+const ALL: usize = POINTS + 2;
 const _: () = assert!(ALL <= MAX_NUMBERS);
+
+/// The way to the next level is stored in this many steps, and it is never complete.
+const STEPS: f32 = 40_000.0;
+const MOST_PROGRESS: f32 = 0.99999;
 
 /// How a player is doing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +66,7 @@ pub struct Condition {
     pub food: u8,
     pub saturation: f32,
     pub home: Option<Home>,
+    pub experience: Experience,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -186,6 +197,11 @@ pub fn load<F: Flash>(
         food: known(FOOD).unwrap_or(20).min(20) as u8,
         saturation: (f32::from(known(SATURATION).unwrap_or(0)) / 100.0).min(20.0),
         home: numbers[HOME..].first_chunk().and_then(home_from_numbers),
+        experience: Experience {
+            level: numbers[LEVEL].min(Experience::MOST_LEVELS),
+            progress: (f32::from(numbers[PROGRESS]) / STEPS).min(MOST_PROGRESS),
+            total: u32::from(numbers[POINTS + 1]) << POINT_BITS | u32::from(numbers[POINTS]),
+        },
     });
     (place.filter(is_fine), inventory, condition)
 }
@@ -216,6 +232,11 @@ pub fn save<F: Flash>(
     numbers[HEALTH] = 1 + (condition.health * 100.0) as u16;
     numbers[FOOD] = 1 + u16::from(condition.food);
     numbers[SATURATION] = 1 + (condition.saturation * 100.0) as u16;
+    let own = &condition.experience;
+    numbers[LEVEL] = own.level;
+    numbers[PROGRESS] = (own.progress * STEPS + 0.5) as u16;
+    numbers[POINTS] = (own.total & ((1 << POINT_BITS) - 1)) as u16;
+    numbers[POINTS + 1] = (own.total >> POINT_BITS) as u16;
     numbers[SELECTED] = inventory.selected().into();
     edits.store_numbers((CHUNK_X, hash(name) as i32), 0, &numbers)
 }

@@ -4,14 +4,16 @@ use crate::{
     blocks::Pos,
     body::{MAX_HEALTH, pos},
     bytes::{Put, Writer},
+    experience::{MAX_ORBS, Orb, Orbs},
     falling::{Falling, FallingBlocks, MAX_FALLING},
     game::{MAX_PLAYERS, Player, pack},
     generated::ids::{
         item::{BLUE_EGG, BOW, BROWN_EGG},
         packet::play::clientbound::*,
         registry::{
-            ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL, ENTITY_FALLING_BLOCK, ENTITY_ITEM,
-            ENTITY_PLAYER, ENTITY_SNOWBALL, ENTITY_TNT,
+            ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL, ENTITY_EXPERIENCE_BOTTLE,
+            ENTITY_EXPERIENCE_ORB, ENTITY_FALLING_BLOCK, ENTITY_ITEM, ENTITY_PLAYER,
+            ENTITY_SNOWBALL, ENTITY_TNT,
         },
     },
     herds::{Climate, Species},
@@ -330,6 +332,69 @@ impl Items {
     }
 }
 
+/// Which orbs a client knows: the number of each entity, or 0, and its last revision.
+pub struct KnownOrbs([(u16, u8); MAX_ORBS]);
+
+impl KnownOrbs {
+    pub const fn new() -> Self {
+        Self([(0, 0); _])
+    }
+
+    /// Tells the client what changed since the last time. It moves them on its own.
+    pub fn send(&mut self, player: &[f64; 3], orbs: &Orbs, out: &mut Writer) {
+        const SPACE: usize = 160;
+        const DISTANCE: u32 = 64;
+        let player = pos(*player);
+        for (known, orb) in self.0.iter_mut().zip(orbs.list()) {
+            if out.space() < SPACE {
+                return; // the rest follows next time
+            }
+            let is_near = |orb: &&Orb| {
+                let at = orb.spot.cell;
+                at.x.abs_diff(player.x).max(at.z.abs_diff(player.z)) < DISTANCE
+            };
+            let orb = orb.as_ref().filter(is_near);
+            let now = orb.map_or((0, 0), |orb| (orb.id, orb.revision));
+            if *known == now {
+                continue;
+            }
+            let is_new = known.0 != now.0;
+            if is_new && known.0 != 0 {
+                disappear(known.0, out);
+            }
+            *known = now;
+            let Some(orb) = orb else { continue };
+            let (id, at) = (orb.id.into(), orb.spot.exact());
+            if is_new {
+                add_entity(id, ENTITY_EXPERIENCE_ORB, &at, orb.speed, [0; 3], 0, out);
+            } else {
+                out.packet(true, |p| {
+                    p.varint(ENTITY_POSITION_SYNC);
+                    p.varint(id);
+                    p.varint(0); // directly
+                    at.iter().for_each(|&c| p.f64(c));
+                    p.f32(0.0);
+                    p.f32(0.0);
+                    p.bool(orb.speed == [0.0; 3]); // on the ground
+                });
+                out.packet(true, |p| {
+                    p.varint(SET_ENTITY_MOTION);
+                    p.varint(id);
+                    write_speed(orb.speed, p);
+                });
+            }
+            out.packet(true, |p| {
+                const VALUE: [u8; 2] = [8, 1];
+                p.varint(SET_ENTITY_DATA);
+                p.varint(id);
+                p.put(&VALUE);
+                p.varint(orb.value.into());
+                p.u8(0xFF); // the end
+            });
+        }
+    }
+}
+
 /// Which falling blocks a client knows, by the numbers of the entities.
 pub struct KnownFalling([u16; MAX_FALLING]);
 
@@ -412,6 +477,7 @@ impl KnownShots {
                     Kind::Snowball => ENTITY_SNOWBALL,
                     Kind::Egg(_) => ENTITY_EGG,
                     Kind::Pearl => ENTITY_ENDER_PEARL,
+                    Kind::Bottle => ENTITY_EXPERIENCE_BOTTLE,
                     Kind::Tnt(_) => ENTITY_TNT,
                 };
                 add_entity(id, kind, &at, shot.speed, directions, by, out);

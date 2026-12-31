@@ -508,7 +508,7 @@ impl Motion {
     }
 
     /// The water or lava that it is in.
-    fn fluid<F: Flash>(&mut self, world: &mut World<F>) -> Option<Current> {
+    pub(crate) fn fluid<F: Flash>(&mut self, world: &mut World<F>) -> Option<Current> {
         (self.depth, self.in_lava) = (0.0, false);
         let matter = world.footing(self.spot.cell).matter();
         if !matches!(matter, Matter::Water | Matter::Lava) {
@@ -579,7 +579,12 @@ impl Motion {
     }
 
     /// Moves by the current speed, as far as nothing is in the way. Returns whether a wall was.
-    fn travel<F: Flash>(&mut self, world: &mut World<F>, size: Size, has_legs: bool) -> bool {
+    pub(crate) fn travel<F: Flash>(
+        &mut self,
+        world: &mut World<F>,
+        size: Size,
+        has_legs: bool,
+    ) -> bool {
         let was_on_ground = self.on_ground;
         self.rise_or_fall(world, size);
         let steps = has_legs && (was_on_ground || self.on_ground);

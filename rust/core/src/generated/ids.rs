@@ -3292,6 +3292,8 @@ pub mod registry {
     pub const ENTITY_CREEPER: i32 = 32;
     pub const ENTITY_EGG: i32 = 40;
     pub const ENTITY_ENDER_PEARL: i32 = 45;
+    pub const ENTITY_EXPERIENCE_BOTTLE: i32 = 49;
+    pub const ENTITY_EXPERIENCE_ORB: i32 = 50;
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
     pub const ENTITY_ITEM: i32 = 72;
     pub const ENTITY_PIG: i32 = 101;
@@ -3381,6 +3383,8 @@ pub mod registry {
     pub const SOUND_CREEPER_PRIMED: i32 = 481;
     pub const SOUND_EGG_THROW: i32 = 576;
     pub const SOUND_ENDER_PEARL_THROW: i32 = 608;
+    pub const SOUND_EXPERIENCE_BOTTLE_THROW: i32 = 621;
+    pub const SOUND_GENERIC_BURN: i32 = 699;
     pub const SOUND_GENERIC_EXPLODE: i32 = 703;
     pub const SOUND_GENERIC_EXTINGUISH_FIRE: i32 = 704;
     pub const SOUND_PIG_AMBIENT: i32 = 1272;
@@ -3391,6 +3395,7 @@ pub mod registry {
     pub const SOUND_PLAYER_ATTACK_STRONG: i32 = 1309;
     pub const SOUND_PLAYER_ATTACK_SWEEP: i32 = 1310;
     pub const SOUND_PLAYER_ATTACK_WEAK: i32 = 1311;
+    pub const SOUND_PLAYER_LEVELUP: i32 = 1321;
     pub const SOUND_PLAYER_TELEPORT: i32 = 1326;
     pub const SOUND_SHEEP_AMBIENT: i32 = 1442;
     pub const SOUND_SHEEP_SHEAR: i32 = 1445;

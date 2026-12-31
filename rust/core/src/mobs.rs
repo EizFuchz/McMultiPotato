@@ -370,8 +370,10 @@ pub struct Mob {
     /// Ticks until it can be hurt again, and how much it was hurt the last time.
     guard: u8,
     last_harm: f32,
-    /// Ticks until it calms down after it was hurt. For monsters, only players count.
+    /// Ticks until it calms down after it was hurt.
     fright: u8,
+    /// For how many ticks a player still gets something for its death.
+    credit: u8,
     /// How long it still burns, in ticks.
     fire: u16,
     /// How long it still wants to have a young one, in ticks.
@@ -418,6 +420,7 @@ impl Mob {
             guard: 0,
             last_harm: 0.0,
             fright: 0,
+            credit: 0,
             fire: 0,
             love: 0,
             egg: 0,
@@ -967,6 +970,7 @@ impl<F: Flash> Game<'_, F> {
     fn age(&mut self, mob: &mut Mob) -> Result<(), Failed> {
         mob.guard = mob.guard.saturating_sub(1);
         mob.fright = mob.fright.saturating_sub(1);
+        mob.credit = mob.credit.saturating_sub(1);
         if mob.species.is_monster() {
             return Ok(());
         }
@@ -1382,6 +1386,8 @@ impl<F: Flash> Game<'_, F> {
         child.age = NEW_BORN;
         child.health = mob.species.traits().health;
         self.tell(mob.id, event::HEARTS);
+        let value = 1 + self.random.below(7) as u16;
+        self.add_orb(mob.motion.spot, [0.0; 3], value);
         self.adopt(mob)?;
         self.settle(&child).map(|_| ())
     }
@@ -1556,7 +1562,6 @@ impl<F: Flash> Game<'_, F> {
         by: Option<&Foe>,
     ) -> Result<bool, Failed> {
         const FRIGHT: u8 = 40;
-        /// For how long a player gets something for the death of a monster.
         const CREDIT: u8 = 100;
         if mob.dying > 0 {
             return Ok(false);
@@ -1583,10 +1588,11 @@ impl<F: Flash> Game<'_, F> {
         mob.health -= more;
         mob.love = 0;
         let is_monster = mob.species.is_monster();
-        match by {
-            _ if !is_monster => mob.fright = FRIGHT,
-            Some(foe) if matches!(foe.who, Who::Player(_)) => mob.fright = CREDIT,
-            _ => {}
+        if !is_monster {
+            mob.fright = FRIGHT;
+        }
+        if by.is_some_and(|foe| matches!(foe.who, Who::Player(_))) {
+            mob.credit = CREDIT;
         }
         mob.idle = 0;
         if !is_guarded {
@@ -1610,6 +1616,10 @@ impl<F: Flash> Game<'_, F> {
         mob.task = Task::Nothing;
         self.tell(mob.id, event::DEATH);
         self.leave_things(mob);
+        if mob.credit > 0 {
+            let points = self.worth(mob);
+            self.award(mob.motion.spot.exact(), points);
+        }
         let home = core::mem::replace(&mut mob.home, Home::New);
         herds::forget(&mut self.world.edits, home)?;
         Ok(true)
@@ -1637,6 +1647,21 @@ impl<F: Flash> Game<'_, F> {
         result
     }
 
+    /// The points that a player gets for the death of an animal or a monster.
+    fn worth(&mut self, mob: &Mob) -> u32 {
+        const MONSTER: u32 = 5;
+        /// 2.5 times as much, but rounded down.
+        const YOUNG_ZOMBIE: u32 = 12;
+        match mob.species {
+            Species::Zombie if mob.is_young() => YOUNG_ZOMBIE,
+            // There is some more for the bow.
+            Species::Skeleton => MONSTER + 1 + self.random.below(3),
+            species if species.is_monster() => MONSTER,
+            _ if mob.is_young() => 0,
+            _ => 1 + self.random.below(3),
+        }
+    }
+
     /// Lets everything drop that a dead animal leaves.
     fn leave_things(&mut self, mob: &Mob) {
         if mob.is_young() && !mob.species.is_monster() {
@@ -1655,7 +1680,7 @@ impl<F: Flash> Game<'_, F> {
             ],
             Species::Zombie => {
                 let rare = match self.random.below(120) {
-                    _ if mob.fright == 0 => 0,
+                    _ if mob.credit == 0 => 0,
                     0 => IRON_INGOT,
                     1 => CARROT,
                     2 => cooked(POTATO, BAKED_POTATO),
@@ -1665,11 +1690,11 @@ impl<F: Flash> Game<'_, F> {
             }
             Species::Skeleton => [(ARROW, 0, 2), (BONE, 0, 2)],
             Species::Creeper => [(GUNPOWDER, 0, 2), (0, 0, 0)],
-            Species::Spider if mob.fright == 0 => [(STRING, 0, 2), (0, 0, 0)],
+            Species::Spider if mob.credit == 0 => [(STRING, 0, 2), (0, 0, 0)],
             Species::Spider => [(STRING, 0, 2), (SPIDER_EYE, -1, 1)],
         };
         const WORN_BOW: u32 = 85;
-        if mob.species == Species::Skeleton && mob.fright > 0 && self.random.below(1000) < WORN_BOW
+        if mob.species == Species::Skeleton && mob.credit > 0 && self.random.below(1000) < WORN_BOW
         {
             let mut bow = Stack::new(BOW.into(), 1);
             bow.damage = self.random.below(380) as u16;

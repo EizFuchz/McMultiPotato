@@ -5,8 +5,10 @@
 
 use crate::{
     blocks::{Block, Blocks, Pos, flags},
-    flowing::current,
+    flowing::{current, is_fluid},
+    generated::ids::block::{CACTUS, FIRE, SOUL_FIRE},
     inventory::Stack,
+    items::{Item, special::FIREPROOF},
     math::floor,
     walking::Spot,
 };
@@ -34,6 +36,17 @@ pub struct Loose {
     /// Ticks until someone can take it.
     delay: u8,
     resting: bool,
+}
+
+/// What becomes of something on the ground in a tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fate {
+    Moves,
+    /// Nothing happens until something around it changes.
+    Rests,
+    Breaks,
+    /// It breaks in lava, which makes a sound.
+    Burns,
 }
 
 impl Loose {
@@ -66,15 +79,26 @@ impl Loose {
         is_beside && y > -0.5 - 2.0 * HALF && y < 1.8 + 0.5
     }
 
-    /// Moves it for one tick. Returns whether it came to rest.
-    fn go(&mut self, world: &mut impl Blocks) -> bool {
+    /// Moves it for one tick.
+    fn go(&mut self, world: &mut impl Blocks) -> Fate {
         const GRAVITY: f32 = 0.04;
         const DRAG: f32 = 0.98;
         const FRICTION: f32 = 0.6 * DRAG;
         let start = self.spot;
-        let current = current(world, self.spot.cell);
+        let state = world.block(self.spot.cell);
+        let is_fireproof = Item::of(self.stack.item).has(FIREPROOF);
+        if matches!(Block::of(state).default, FIRE | SOUL_FIRE) && !is_fireproof {
+            return Fate::Breaks;
+        }
+        let current = match is_fluid(state) {
+            true => current(world, self.spot.cell),
+            false => None,
+        };
         let depth = (current.as_ref()).map_or(0.0, |current| current.height - self.spot.part[1]);
         match current {
+            Some(current) if depth > 0.0 && current.is_lava && !is_fireproof => {
+                return Fate::Burns;
+            }
             Some(current) if depth > 0.0 => {
                 let (most, slower): (f32, f32) = if current.is_lava {
                     (0.007 / 3.0, 0.95)
@@ -102,6 +126,7 @@ impl Loose {
             _ => self.speed[1] -= GRAVITY,
         }
 
+        let mut touches_cactus = false;
         // Whether something is in the way at some distance.
         let mut is_solid = |spot: &Spot, way: [f32; 3]| {
             let mut place = *spot;
@@ -109,7 +134,9 @@ impl Loose {
                 *part += way;
             }
             place.settle();
-            Block::of(world.block(place.cell)).has(flags::SOLID)
+            let block = Block::of(world.block(place.cell));
+            touches_cactus |= block.default == CACTUS;
+            block.has(flags::SOLID)
         };
         for i in [0, 2] {
             let mut way = [0.0, 0.1, 0.0];
@@ -144,6 +171,9 @@ impl Loose {
             self.speed[1] = 0.0;
             landed = true; // there is a block above it in the water
         }
+        if touches_cactus {
+            return Fate::Breaks;
+        }
         if !landed {
             self.spot.part[1] = next;
         }
@@ -154,7 +184,10 @@ impl Loose {
         let floats = depth > 0.0 && depth < 0.2 && self.speed[1].abs() < 0.05;
         let moved = start.to(&self.spot);
         let is_still = |i: usize| moved[i].abs() < 0.001 && self.speed[i].abs() < 0.01;
-        (landed || floats) && is_still(0) && is_still(2)
+        match (landed || floats) && is_still(0) && is_still(2) {
+            true => Fate::Rests,
+            false => Fate::Moves,
+        }
     }
 }
 
@@ -202,8 +235,9 @@ impl Pile {
         self.items[place] = None;
     }
 
-    /// Lets one tick pass.
-    pub fn tick(&mut self, world: &mut impl Blocks) {
+    /// Lets one tick pass. Returns where something has burnt in lava.
+    pub fn tick(&mut self, world: &mut impl Blocks) -> Option<Spot> {
+        let mut burnt = None;
         for i in 0..MAX_LOOSE {
             let Some(item) = &mut self.items[i] else {
                 continue;
@@ -217,15 +251,25 @@ impl Pile {
             if item.resting {
                 continue;
             }
-            if item.go(world) {
-                item.resting = true;
-                item.speed = [0.0; 3];
-                item.revision = item.revision.wrapping_add(1);
-                self.join(i);
-            } else if item.age.is_multiple_of(CORRECTED) {
-                item.revision = item.revision.wrapping_add(1);
+            match item.go(world) {
+                Fate::Rests => {
+                    item.resting = true;
+                    item.speed = [0.0; 3];
+                    item.revision = item.revision.wrapping_add(1);
+                    self.join(i);
+                }
+                Fate::Moves if item.age.is_multiple_of(CORRECTED) => {
+                    item.revision = item.revision.wrapping_add(1);
+                }
+                Fate::Moves => {}
+                Fate::Breaks => self.items[i] = None,
+                Fate::Burns => {
+                    burnt = Some(item.spot);
+                    self.items[i] = None;
+                }
             }
         }
+        burnt
     }
 
     /// Joins an item that came to rest with others of its kind beside it.
@@ -239,7 +283,7 @@ impl Pile {
             let is_near = other.spot.to(&item.spot).iter().all(|c| c.abs() < 0.75);
             let mut both = other.stack;
             both.count = both.count.checked_add(item.stack.count)?;
-            let fits = both.count <= crate::items::Item::of(both.item).most;
+            let fits = both.count <= Item::of(both.item).most;
             let same = other.stack.of(1) == item.stack.of(1);
             (other.resting && same && fits && is_near).then_some((other, both))
         });

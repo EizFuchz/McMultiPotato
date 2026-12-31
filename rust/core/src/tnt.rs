@@ -6,12 +6,14 @@
 use crate::{
     blocks::{Block, Blocks, Direction, Pos, Property, TRUE, flags, support},
     edits::{Failed, Flash},
+    experience::MAX_ORBS,
     fighting::{Foe, Who},
     game::Game,
     generated::ids::{
         block::{AIR, REDSTONE_BLOCK, REDSTONE_TORCH, REDSTONE_WALL_TORCH, TNT},
         registry::SOUND_TNT_PRIMED,
     },
+    loose::MAX_LOOSE,
     math::{Turn, root},
     shots::{Kind, MAX_SHOTS, Shot},
     terrain::MIN_Y,
@@ -221,20 +223,30 @@ impl<F: Flash> Game<'_, F> {
             self.shots
                 .push(place, way.map(|c| c / long.max(0.01) * force));
         }
-        for place in 0..self.pile.items().len() {
-            // Further away, it doesn't harm them enough.
-            const SHARE: f32 = 0.85;
-            let Some(item) = &self.pile.items()[place] else {
-                continue;
-            };
-            let mut middle = item.spot;
-            middle.rise(SMALL.height / 2.0);
-            let way = from.to(&middle);
-            let is_near =
-                way.iter().map(|c| c * c).sum::<f32>() < (reach * SHARE) * (reach * SHARE);
-            if is_near && crate::sight::first_block(&mut self.world, from, way).is_none() {
+        for place in 0..MAX_LOOSE {
+            if let Some(item) = &self.pile.items()[place]
+                && self.destroys(from, reach, item.spot)
+            {
                 self.pile.remove(place);
             }
         }
+        for place in 0..MAX_ORBS {
+            if let Some(orb) = &self.orbs.list()[place]
+                && self.destroys(from, reach, orb.spot)
+            {
+                self.orbs.remove(place);
+            }
+        }
+    }
+
+    /// Whether something small that lies somewhere doesn't survive an explosion.
+    fn destroys(&mut self, from: &Spot, reach: f32, mut at: Spot) -> bool {
+        // Further away, it doesn't harm them enough.
+        const SHARE: f32 = 0.85;
+        at.rise(SMALL.height / 2.0);
+        let way = from.to(&at);
+        let square: f32 = way.iter().map(|c| c * c).sum();
+        square < (reach * SHARE) * (reach * SHARE)
+            && crate::sight::first_block(&mut self.world, from, way).is_none()
     }
 }

@@ -5,6 +5,7 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use mc_core::{
     cache::{Cached, Memory},
     edits::{Edits, Failed, Flash, Index, PLACES, SECTOR_BYTES},
+    experience::Experience,
     game::{Mode, Name},
     generated::ids::BLOCK_STATES,
     inventory::Inventory,
@@ -461,6 +462,11 @@ const FRESH: Condition = Condition {
     food: 20,
     saturation: 5.0,
     home: None,
+    experience: Experience {
+        level: 0,
+        progress: 0.0,
+        total: 0,
+    },
 };
 
 /// A power cut while the place of a player is stored must not mix up two places.

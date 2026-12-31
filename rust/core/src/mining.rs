@@ -82,14 +82,18 @@ pub fn progress(state: u16, item: u16, under_water: bool, on_ground: bool) -> f3
     speed * 100.0 / f32::from(block.hardness) / slowness
 }
 
-/// Whether a block drops anything when it is broken with this item.
+/// Whether a block drops what it consists of when it is broken with this item.
+pub(crate) fn is_right(state: u16, item: u16) -> bool {
+    drops_for(Block::of(state), item)
+}
+
 fn drops_for(block: &Block, item: u16) -> bool {
     !block.has(flags::NEEDS_TOOL) || Item::of(item).tool().is_right_for(block)
 }
 
 /// Calls `give` with everything a block drops when it is broken with this item.
 pub fn drops(state: u16, item: u16, random: &mut Random, give: impl FnMut(Stack)) {
-    if drops_for(Block::of(state), item) {
+    if is_right(state, item) {
         leftovers(state, item, random, give);
     }
 }

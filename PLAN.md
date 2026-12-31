@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels come next.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels are new.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -28,7 +28,7 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 | Step | What it can use |
 |---|---|
-| Experience and levels | Items that lie around. Enchanting needs it later |
+| Enchanting and anvils | Experience, and new windows. The effects touch much of what exists |
 | Leaves decay without a tree | Growing plants. Needs the distance to the next log |
 | Stonecutter and smithing table: 351 and 12 recipes | Windows and recipes |
 | Sugar cane, pumpkins, berries and more in the generated world | The landscape itself stays the same |
@@ -61,6 +61,26 @@ Not released. Board 1 runs it.
 | Size of the firmware | 1,083 KB | 1,092 KB |
 
 **Not tried:** four data lines for the flash chip instead of two. That needs a permanent setting in the chip, which is different for each manufacturer.
+
+**Experience and levels** follow the numbers of the original game (`rust/core/src/experience.rs`):
+
+- **Orbs come from** ores that are broken with the right tool, monsters and animals that a player killed, animals that have a young one, furnaces, and players who died. TNT that a player lit gets the points out of ores too.
+- **Furnaces remember** what they earned, also after a restart. Whoever takes out the first result gets all of it. If the furnace is broken, the orbs come out of it.
+- **Bottles o' enchanting** can be thrown. In creative mode, that is the fastest way to try all of this.
+- **Orbs fly to the nearest player** within 8 blocks, first slowly, then faster. They bounce, float, drift in flowing water, and disappear after 5 minutes. A player takes at most one every 2 ticks.
+- **Level, progress and points are kept** after leaving and after a restart. Every fifth level makes a sound, which everyone around hears.
+- **Dying** costs all of it, and leaves 7 points for each level behind, at most 100. The screen shows the score.
+- At most 16 orbs lie around at once (`MAX_ORBS`), and each player hears about them. If there are more, the nearest one is worth more, so that no points get lost.
+- **Lava, fire and cactuses destroy orbs and items** now. What is made of netherite survives lava and fire.
+
+There is nothing to spend levels on yet, and no `/xp` command.
+
+| Check | Result |
+|---|---|
+| Three simulated players on the PC mine, fight, smelt, throw bottles, die and rejoin, twice for a minute | every number as expected |
+| The original's own code reads everything that one of them was sent | no mistakes |
+| Free on the stack at the deepest calls | 2.7 KB, as in v0.7.1 |
+| Size of the firmware | 1,112 of 1,280 KB: 20 KB more |
 
 ### v0.7.1: an installer
 
@@ -247,7 +267,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **`/difficulty peaceful`** removes all monsters, heals players and keeps them fed. `/difficulty normal` brings them back.
 - **Spawn eggs** work for all four, but not in a peaceful world.
 
-What is missing: all other monsters, weapons and armour for zombies, fights among monsters, and experience. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit.
+What is missing: all other monsters, weapons and armour for zombies, and fights among monsters. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit.
 
 Two constants limit how many there are, and a bigger board can raise them: 16 monsters (`MAX_MONSTERS`, at most 12 for one player), and 32 animals (`MAX_ANIMALS`, 40 before). Where herds already fill all 32 places, spawn eggs for animals do nothing.
 
@@ -403,7 +423,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 
 - **Chests, double chests, barrels and ender chests** keep what is in them. Several players can use the same one at once. Lids move and make their sounds, and whatever is inside falls out when the block is broken.
 - **Furnaces, blast furnaces and smokers** know all 163 recipes, all fuels, and the original times. They go on where they were after a restart or a power cut, but lose what happened in the last 48 seconds at most, never items.
-- At most 24 furnaces can burn or be open at once, and they stand still while nobody is within 10 chunks. Experience from smelting is missing, like all experience. Shulker boxes, hoppers, dispensers and brewing stands don't open yet.
+- At most 24 furnaces can burn or be open at once, and they stand still while nobody is within 10 chunks. Shulker boxes, hoppers, dispensers and brewing stands don't open yet.
 
 | Check | Result |
 |---|---|
@@ -433,7 +453,7 @@ Every player has a game mode of their own. New players and existing worlds start
 - **Placing uses things up.** Buckets can be filled and emptied, and right-clicking puts armour on. Armour protects since the step about fighting.
 - **`/kill`** helps whoever is stuck.
 
-What is missing: experience and enchantments. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
+What is missing: enchantments. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
 
 | Check | Result |
 |---|---|
@@ -755,7 +775,7 @@ These used desktop zlib. A streaming ESP32 encoder will compress less well, so t
 | 6 | 0.6 | Survival mode, second part: animals, fighting, and monsters | All three work with a real client, and 99% of ticks are at most 50 ms late |
 | 7 | | Deferred, may never be built: several boards share one world, for more players and more edits | |
 | 8 | | ESP32-S31: the same server with more RAM and an SD card | To be planned when the board is here |
-| Later | | Towards full parity: experience, enchanting, brewing, redstone, other dimensions, 26.4.1 | |
+| Later | | Towards full parity: enchanting, brewing, redstone, other dimensions, 26.4.1 | |
 
 Milestone 1 passed, so ESP-IDF is only needed if `esp-radio` causes trouble later.
 

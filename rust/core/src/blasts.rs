@@ -11,6 +11,7 @@ use crate::{
     campfires::is_campfire,
     containers::Kind,
     edits::{Failed, Flash},
+    experience::points_in,
     falling::is_loose,
     fighting::{Foe, Impact, Target, Who},
     game::Game,
@@ -297,6 +298,9 @@ const GONE: u8 = 3;
 /// Items that pop out of a hole, the same ones together.
 struct Loot {
     stacks: [(Stack, Pos); 8],
+    /// Experience from ores, and where the last of them was.
+    points: u32,
+    source: Pos,
 }
 
 impl Loot {
@@ -490,6 +494,8 @@ impl<F: Flash> Game<'_, F> {
         let mut grid = Grid::new(corner, [SIDE, last - first, SIDE]);
         let mut loot = Loot {
             stacks: [(Stack::default(), corner); _],
+            points: 0,
+            source: corner,
         };
         self.sort_out(&mut grid, &mut loot)?;
         let mut result = Ok(());
@@ -517,11 +523,18 @@ impl<F: Flash> Game<'_, F> {
         self.world.fill(&grid, &[AIR])?;
         self.show_all(&grid, &[AIR]);
         self.pile.wake_around(grid.corner, grid.size);
+        self.orbs.wake_around(grid.corner, grid.size);
         self.mobs.wake_around(grid.corner, grid.size);
         for (stack, at) in loot.stacks {
             if !stack.is_empty() {
                 self.drop_from(at, stack);
             }
+        }
+        // Like someone who breaks the blocks by hand, whoever lit the TNT gets something for them.
+        let by = i32::from(self.blast.by);
+        if loot.points > 0 && self.players.iter().flatten().any(|player| player.id == by) {
+            let Pos { x, y, z } = loot.source;
+            self.award([x, y, z].map(|c| f64::from(c) + 0.5), loot.points);
         }
         result
     }
@@ -550,6 +563,11 @@ impl<F: Flash> Game<'_, F> {
                 _ if is_air(state) => GONE,
                 _ if is_tnt(state) => SPECIAL,
                 _ => {
+                    let points = points_in(state, random);
+                    if points > 0 {
+                        loot.points += points;
+                        loot.source = at;
+                    }
                     if keeps_all || random.below(100) as f32 * blast.strength < 100.0 {
                         mining::leftovers(state, 0, random, |stack| loot.add(at, stack));
                     }

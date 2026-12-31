@@ -34,6 +34,8 @@ pub enum Kind {
     /// The chickens in it look like those of this climate.
     Egg(Climate),
     Pearl,
+    /// A bottle full of experience.
+    Bottle,
     /// TNT that explodes after this many ticks.
     Tnt(u8),
 }
@@ -169,6 +171,36 @@ fn directions([x, y, z]: [f32; 3]) -> (Turn, Turn) {
     (Turn::along(-x, z), pitch)
 }
 
+/// What something hits that is thrown.
+#[derive(Clone, Copy, Debug)]
+enum Hit {
+    Target(Target),
+    Block(Pos),
+}
+
+/// The direction in which the side of a block looks that something has just reached.
+fn side_hit(end: &Spot, speed: [f32; 3], block: Pos, height: f32) -> [f32; 3] {
+    let corner = Spot {
+        cell: block,
+        part: [0.0; 3],
+    };
+    let inside = corner.to(end);
+    let far = |axis: usize| {
+        let side = match (speed[axis] > 0.0, axis) {
+            (true, _) => 0.0,
+            (false, 1) => height,
+            (false, _) => 1.0,
+        };
+        (inside[axis] - side).abs()
+    };
+    let axes = (0..3).filter(|&axis| speed[axis] != 0.0);
+    let mut way = [0.0; 3];
+    if let Some(axis) = axes.min_by(|&a, &b| far(a).total_cmp(&far(b))) {
+        way[axis] = -1f32.copysign(speed[axis]);
+    }
+    way
+}
+
 impl<F: Flash> Game<'_, F> {
     /// Lets something fly.
     pub(crate) fn shoot(&mut self, shot: Shot) {
@@ -226,6 +258,7 @@ impl<F: Flash> Game<'_, F> {
         const GRAVITY: f32 = 0.05;
         const THROWN_WATER_DRAG: f32 = 0.8;
         const THROWN_GRAVITY: f32 = 0.03;
+        const BOTTLE_GRAVITY: f32 = 0.07;
         const CHECKED: u16 = 10;
         /// How far it stays outside of a block.
         const OUT: f32 = 0.05;
@@ -243,7 +276,10 @@ impl<F: Flash> Game<'_, F> {
         shot.has_left = shot.has_left || self.has_left(shot);
         let is_thrown = shot.kind != Kind::Arrow;
         if is_thrown {
-            shot.speed[1] -= THROWN_GRAVITY;
+            shot.speed[1] -= match shot.kind {
+                Kind::Bottle => BOTTLE_GRAVITY,
+                _ => THROWN_GRAVITY,
+            };
             let is_wet = self.world.footing(shot.spot.cell).is_wet();
             let drag = if is_wet { THROWN_WATER_DRAG } else { DRAG };
             shot.speed = shot.speed.map(|speed| speed * drag);
@@ -253,12 +289,12 @@ impl<F: Flash> Game<'_, F> {
         let free = block.map_or(1.0, |(free, _)| free);
         if let Some(target) = self.first_in_way(shot, free) {
             return match is_thrown {
-                true => self.splash(shot, free, Some(target)).map(|_| false),
+                true => self.splash(shot, free, Hit::Target(target)).map(|_| false),
                 false => self.pierce(shot, target),
             };
         }
-        if is_thrown && block.is_some() {
-            return self.splash(shot, free, None).map(|_| false);
+        if let (true, Some((_, at))) = (is_thrown, block) {
+            return self.splash(shot, free, Hit::Block(at)).map(|_| false);
         }
         if block.is_some() {
             for (i, way) in way.into_iter().enumerate() {
@@ -399,11 +435,16 @@ impl<F: Flash> Game<'_, F> {
 
     /// Lets something hit the ground or someone that breaks then.
     #[inline(never)]
-    fn splash(&mut self, shot: &Shot, free: f32, target: Option<Target>) -> Result<(), Failed> {
+    fn splash(&mut self, shot: &Shot, free: f32, hit: Hit) -> Result<(), Failed> {
         /// Clients show its pieces.
         const BREAKS: u8 = 3;
         let mut result = Ok(());
-        if let Some(target) = target {
+        let mut end = shot.spot;
+        for (part, way) in end.part.iter_mut().zip(shot.speed) {
+            *part += way * free;
+        }
+        end.settle();
+        if let Hit::Target(target) = hit {
             // It doesn't hurt anyone, but animals and monsters are thrown back.
             let foe = self.foe_behind(shot);
             if let Target::Mob(i) = target {
@@ -418,20 +459,31 @@ impl<F: Flash> Game<'_, F> {
             Kind::Pearl => self.follow(shot),
             Kind::Snowball => self.tell(shot.id, BREAKS),
             Kind::Egg(climate) => {
-                let mut spot = shot.spot;
-                for (part, way) in spot.part.iter_mut().zip(shot.speed) {
-                    *part += way * free;
-                }
-                spot.settle();
                 let count = match self.random.below(8) {
                     0 if self.random.below(32) == 0 => 4,
                     0 => 1,
                     _ => 0,
                 };
                 for _ in 0..count {
-                    result = result.and(self.hatch_chick(climate, [spot, shot.spot]));
+                    result = result.and(self.hatch_chick(climate, [end, shot.spot]));
                 }
                 self.tell(shot.id, BREAKS);
+            }
+            Kind::Bottle => {
+                const SPLASH: i32 = 2002;
+                const COLOUR: i32 = -13_083_194;
+                const SPLASH_SOUND: i32 = 1053;
+                self.event(None, SPLASH, shot.spot.cell, COLOUR);
+                self.event(None, SPLASH_SOUND, shot.spot.cell, 0);
+                let away = match hit {
+                    Hit::Target(_) => shot.speed.map(|c| -c),
+                    Hit::Block(at) => {
+                        let height = f32::from(self.world.footing(at).height()) / 16.0;
+                        side_hit(&end, shot.speed, at, height)
+                    }
+                };
+                let points = 3 + self.random.below(5) + self.random.below(5);
+                self.award_away(end.exact(), away, points);
             }
         }
         result

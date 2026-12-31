@@ -84,6 +84,8 @@ pub struct Death {
     pub by: Option<Who>,
     /// The tick in which it happened.
     pub since: u32,
+    /// All the points that the player had.
+    pub score: u32,
 }
 
 impl Death {
@@ -378,6 +380,7 @@ impl<F: Flash> Game<'_, F> {
             cause,
             by: foe.map(|(who, _)| who),
             since: self.ticks,
+            score: player.experience.total,
         };
         player.death = Some(death);
         player.using = None;
@@ -391,6 +394,7 @@ impl<F: Flash> Game<'_, F> {
             let at = [at[0], at[1] + 0.5, at[2]];
             self.pile.add(Loose::new(id, stack, at, speed, DELAY));
         });
+        self.unlearn(slot);
         self.news.publish(Some(slot), |p| {
             const DEATH: u8 = 3;
             p.varint(clientbound::ENTITY_EVENT);

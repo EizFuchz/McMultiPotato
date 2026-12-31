@@ -603,7 +603,7 @@ impl<'a> Survival<'a> {
         };
         let mut shaped: BTreeMap<(usize, usize), Vec<Vec<u16>>> = BTreeMap::new();
         let mut shapeless: BTreeMap<usize, Vec<Vec<u16>>> = BTreeMap::new();
-        let mut cooked: BTreeMap<usize, (usize, u8)> = BTreeMap::new();
+        let mut cooked: BTreeMap<usize, (usize, u8, u8)> = BTreeMap::new();
         let mut left_out = BTreeMap::new();
         for name in json_files(&folder)? {
             let recipe: Value = read(&folder.join(format!("{name}.json")))?;
@@ -674,9 +674,14 @@ impl<'a> Survival<'a> {
                         _ => 8,
                     };
                     let result = start()?[0].into();
+                    let points = recipe["experience"].as_f64().unwrap_or(0.0) * 100.0;
+                    if points > u8::MAX.into() {
+                        return Err(format!("{name} is worth too much").into());
+                    }
+                    let points = points.round() as u8;
                     for item in self.entries("item", &recipe["ingredient"])? {
-                        let entry = cooked.entry(item).or_insert((result, 0));
-                        if entry.0 != result || entry.1 & way != 0 {
+                        let entry = cooked.entry(item).or_insert((result, 0, points));
+                        if (entry.0, entry.2) != (result, points) || entry.1 & way != 0 {
                             return Err(format!("{name} contradicts another recipe").into());
                         }
                         entry.1 |= way;
@@ -729,15 +734,16 @@ impl<'a> Survival<'a> {
         write!(
             code,
             "];\n\n\
-             /// What comes out of a furnace: the item that goes in, the result, and where it works. That\n\
-             /// is 1 for furnaces, 2 for blast furnaces and 4 for smokers. Sorted by the first item.\n\
+             /// What comes out of a furnace: the item that goes in, the result, where it works, and how\n\
+             /// many hundredths of a point it is worth. It works in furnaces for 1, in blast furnaces\n\
+             /// for 2, and in smokers for 4. Sorted by the first item.\n\
              #[rustfmt::skip]\n\
-             pub static COOKED: [(u16, u16, u8); {}] = [\n",
+             pub static COOKED: [(u16, u16, u8, u8); {}] = [\n",
             cooked.len()
         )?;
         let cooked: Vec<_> = cooked
             .iter()
-            .map(|(item, (result, ways))| format!("({item}, {result}, {ways}),"))
+            .map(|(item, (result, ways, points))| format!("({item}, {result}, {ways}, {points}),"))
             .collect();
         for line in cooked.chunks(8) {
             writeln!(code, "    {}", line.join(" "))?;

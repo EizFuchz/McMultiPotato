@@ -26,6 +26,7 @@ pub mod containers;
 pub mod crafting;
 pub mod deflate;
 pub mod edits;
+pub mod experience;
 pub mod falling;
 pub mod fighting;
 pub mod flowing;

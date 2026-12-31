@@ -14,6 +14,7 @@ use crate::{
     clock::Clock,
     containers::{Containers, Kind, MAX_FURNACES, Opened, contents, ender_chest},
     edits::{Chunk, Edits, Failed, Flash},
+    experience::{Experience, Orbs},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
     fighting::{Death, Stance},
     flowing::{Area, Flow},
@@ -21,6 +22,7 @@ use crate::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, SLIME_BLOCK, STONE, WATER},
         item::{BOW, BUCKET, FROGSPAWN, LILY_PAD},
         packet::play::clientbound,
+        registry::SOUND_GENERIC_BURN,
     },
     growing::{Growth, is_near},
     inventory::{self, ARMOUR, Inventory, OTHER_HAND, Stack, Thrown},
@@ -94,6 +96,11 @@ pub struct Player {
     pub mode: Mode,
     pub body: Body,
     pub inventory: Inventory,
+    pub experience: Experience,
+    /// Ticks until the player can take the next orb.
+    pub(crate) orb_pause: u8,
+    /// The tick in which the last sound was played for reaching a level.
+    pub(crate) fanfare: u32,
     pub death: Option<Death>,
     /// Something to say to this player only.
     pub hint: Option<&'static str>,
@@ -151,6 +158,7 @@ impl Player {
             food: self.body.food,
             saturation: self.body.saturation,
             home: self.home,
+            experience: self.experience,
         };
         places::save(edits, &self.name, &place, &self.inventory, &condition)
     }
@@ -255,6 +263,7 @@ pub struct Parts {
     players: [Option<Player>; MAX_PLAYERS],
     news: News,
     pile: Pile,
+    orbs: Orbs,
     containers: Containers,
     flow: Flow,
     area: Area,
@@ -272,6 +281,7 @@ impl Parts {
             players: [const { None }; _],
             news: News::new(),
             pile: Pile::new(),
+            orbs: Orbs::new(),
             containers: Containers::new(),
             flow: Flow::new(),
             area: Area::new(),
@@ -298,6 +308,7 @@ pub struct Game<'a, F> {
     pub players: &'a mut [Option<Player>; MAX_PLAYERS],
     pub news: &'a mut News,
     pub pile: &'a mut Pile,
+    pub orbs: &'a mut Orbs,
     pub falling: FallingBlocks,
     pub mobs: &'a mut Mobs,
     pub shots: &'a mut Shots,
@@ -329,6 +340,7 @@ impl<'a, F: Flash> Game<'a, F> {
             players,
             news,
             pile,
+            orbs,
             containers,
             flow,
             area,
@@ -351,6 +363,7 @@ impl<'a, F: Flash> Game<'a, F> {
             players,
             news,
             pile,
+            orbs,
             falling: FallingBlocks::new(),
             mobs,
             shots,
@@ -400,12 +413,14 @@ impl<'a, F: Flash> Game<'a, F> {
         let mut body = Body::new(place.at[1]);
         let mut mode = Mode::Creative;
         let mut home = None;
+        let mut experience = Experience::default();
         if let Some(condition) = condition {
             mode = condition.mode;
             body.health = condition.health;
             body.food = condition.food;
             body.saturation = condition.saturation;
             home = condition.home;
+            experience = condition.experience;
         }
         self.players[slot] = Some(Player {
             id: self.new_id(),
@@ -420,6 +435,9 @@ impl<'a, F: Flash> Game<'a, F> {
             mode,
             body,
             inventory,
+            experience,
+            orb_pause: 0,
+            fanfare: self.ticks,
             death: None,
             hint: None,
             notice: None,
@@ -455,10 +473,12 @@ impl<'a, F: Flash> Game<'a, F> {
             let id = self.last_id;
             let players = self.players.iter().flatten().map(|player| player.id);
             let items = self.pile.items().iter().flatten().map(|item| item.id);
+            let orbs = self.orbs.list().iter().flatten().map(|orb| orb.id.into());
             let blocks = self.falling.get().iter().flatten().map(|b| b.id.into());
             let mobs = self.mobs.list().iter().flatten().map(|mob| mob.id.into());
             let shots = self.shots.list().iter().flatten().map(|a| a.id.into());
-            let mut used = players.chain(items).chain(blocks).chain(mobs).chain(shots);
+            let things = items.chain(orbs).chain(blocks);
+            let mut used = players.chain(things).chain(mobs).chain(shots);
             if !used.any(|used| used == id) {
                 return id;
             }
@@ -531,10 +551,12 @@ impl<'a, F: Flash> Game<'a, F> {
         self.stop_digging(slot);
         // The next one who opens it reports it if something can't be stored.
         let _ = self.get_up(slot).and(self.close(slot));
-        if let Some(player) = self.players[slot].take() {
+        if let Some(player) = &self.players[slot] {
+            let name = player.name;
             // If that fails, the player starts at the spawn point again.
             let _ = player.save(&mut self.world.edits);
-            self.say(&[player.name.as_str(), " left the game"]);
+            self.players[slot] = None;
+            self.say(&[name.as_str(), " left the game"]);
         }
     }
 
@@ -596,7 +618,10 @@ impl<'a, F: Flash> Game<'a, F> {
         if self.ticks.is_multiple_of(EVERY) {
             self.tell_time();
         }
-        self.pile.tick(&mut self.world);
+        if let Some(at) = self.pile.tick(&mut self.world) {
+            self.sizzle(&at);
+        }
+        self.move_orbs();
         let mut result = Ok(());
         for slot in 0..MAX_PLAYERS {
             result = result.and(self.store_closed(slot));
@@ -649,6 +674,7 @@ impl<'a, F: Flash> Game<'a, F> {
             });
             let survival = player.mode == Mode::Survival;
             self.collect_arrows(slot);
+            self.learn(slot);
             self.hear_armour(slot);
             self.go_on_using(slot);
             if survival {
@@ -840,7 +866,10 @@ impl<'a, F: Flash> Game<'a, F> {
             inventory.click(target, click, creative, thrown);
         });
         if let (Some(opened), Some(player)) = (&opened, &self.players[slot]) {
-            (self.containers).update(opened, |slot| player.inventory.shelf(slot));
+            let earned = (self.containers).update(opened, |slot| player.inventory.shelf(slot));
+            if earned > 0 {
+                self.award_part(player.at, earned);
+            }
         }
     }
 
@@ -884,17 +913,22 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Lets the contents of a block fall out that was removed.
-    fn spill(&mut self, at: Pos) -> Result<(), Failed> {
+    fn spill(&mut self, at: Pos, kind: Kind) -> Result<(), Failed> {
         for slot in 0..MAX_PLAYERS {
             let opened = self.players[slot].as_ref().and_then(|p| p.opened);
             if opened.is_some_and(|opened| opened.blocks().any(|block| block == at)) {
                 self.shut(slot);
             }
         }
-        for stack in self.containers.clear(&mut self.world.edits, at)? {
+        let (stacks, earned) = (self.containers).clear(&mut self.world.edits, at, kind)?;
+        for stack in stacks {
             if !stack.is_empty() {
                 self.drop_from(at, stack);
             }
+        }
+        if earned > 0 {
+            let middle = [at.x, at.y, at.z].map(|c| f64::from(c) + 0.5);
+            self.award_part(middle, earned);
         }
         Ok(())
     }
@@ -1270,6 +1304,9 @@ impl<'a, F: Flash> Game<'a, F> {
             self.wear(slot, hand, Item::of(tool).tool().wear);
         }
         self.drop_all(&changes, None, tool);
+        if mining::is_right(state, tool) {
+            self.award_block(at, state);
+        }
         self.apply(&changes)
     }
 
@@ -1320,6 +1357,13 @@ impl<'a, F: Flash> Game<'a, F> {
         for &stack in &stacks[..count] {
             self.drop_from(at, stack);
         }
+    }
+
+    /// The sound of something that burns in lava.
+    pub(crate) fn sizzle(&mut self, at: &Spot) {
+        const AROUND: i32 = 8;
+        let pitch = 2.0 + self.random.below(400) as f32 / 1000.0;
+        self.play(SOUND_GENERIC_BURN, AROUND, at.exact(), 0.4, pitch);
     }
 
     /// Lets an item pop out of a place.
@@ -1467,8 +1511,10 @@ impl<'a, F: Flash> Game<'a, F> {
                 self.world.edits.forget(contents(at))?;
             }
             let kind = Kind::of(old).filter(|kind| kind.spills());
-            if kind.is_some() && Kind::of(state) != kind {
-                self.spill(at)?;
+            if let Some(kind) = kind
+                && Kind::of(state) != Some(kind)
+            {
+                self.spill(at, kind)?;
             }
             let hides = |state| Block::of(state).has(flags::FULL);
             if hides(old) && !hides(state) {
@@ -1496,6 +1542,7 @@ impl<'a, F: Flash> Game<'a, F> {
     fn set(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
         self.world.set(at, state)?;
         self.pile.wake(at);
+        self.orbs.wake_around(at, [1; 3]);
         self.mobs.wake(at);
         self.show(at, state);
         Ok(())

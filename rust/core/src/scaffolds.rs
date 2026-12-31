@@ -308,6 +308,7 @@ impl<F: Flash> Game<'_, F> {
                 self.later.look_at(at);
             }
             self.pile.wake(at);
+            self.orbs.wake_around(at, [1; 3]);
             self.mobs.wake(at);
             if items.1 == 0 {
                 items.0 = at;

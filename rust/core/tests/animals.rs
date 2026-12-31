@@ -468,7 +468,14 @@ fn wheat_brings_cows_together() {
     assert_eq!(events(&packets, &cows[0]), [18]);
     let packets = site.client.wait(100);
     assert_eq!(animals(&site.game).len(), 3);
-    assert_eq!(count(&packets, clientbound::ADD_ENTITY), 1);
+    // The young one, and some experience, unless the player takes that at once.
+    assert!((1..=2).contains(&count(&packets, clientbound::ADD_ENTITY)));
+    let game = site.game.borrow();
+    let orbs = game.orbs.list().iter().flatten();
+    let lying: u16 = orbs.map(|orb| orb.value * orb.count).sum();
+    let own = game.players[0].as_ref().unwrap().experience.total;
+    assert!((1..=7).contains(&(u32::from(lying) + own)));
+    drop(game);
     let baby = *animals(&site.game).iter().find(|m| m.is_young()).unwrap();
     assert!(baby.age < -23_800);
     assert!(now(&site, &cows[0]).unwrap().age > 5800);

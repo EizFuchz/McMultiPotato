@@ -41,7 +41,9 @@ const BURNING: Chunk = (i32::MAX - 2, 0);
 const PARTS: usize = 3;
 /// How a furnace is doing, after the numbers for its slots.
 const PROGRESS: usize = FURNACE_SLOTS * PARTS;
-const FURNACE_NUMBERS: usize = PROGRESS + 3;
+const FURNACE_NUMBERS: usize = PROGRESS + 4;
+/// The most hundredths of a point that a furnace remembers.
+const MOST_EARNED: u16 = 40_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -83,8 +85,8 @@ impl Kind {
         !matches!(self, Self::CraftingTable | Self::EnderChest)
     }
 
-    /// What comes out of this furnace for an item.
-    pub fn result(self, item: u16) -> Option<Stack> {
+    /// What comes out of this furnace for an item, and how many hundredths of a point that is worth.
+    pub fn result(self, item: u16) -> Option<(Stack, u8)> {
         let way = match self {
             Self::Furnace => 1,
             Self::BlastFurnace => 2,
@@ -92,8 +94,8 @@ impl Kind {
             _ => 0,
         };
         let index = COOKED.binary_search_by_key(&item, |row| row.0).ok()?;
-        let (_, result, ways) = COOKED[index];
-        (ways & way != 0).then(|| Stack::new(result.into(), 1))
+        let (_, result, ways, points) = COOKED[index];
+        (ways & way != 0).then(|| (Stack::new(result.into(), 1), points))
     }
 
     /// How much faster than a furnace it burns fuel and cooks.
@@ -206,6 +208,8 @@ pub struct Furnace {
     burn_time: u16,
     /// How far the item is.
     cooking: u16,
+    /// What the player gets who takes out the next result, in hundredths of a point.
+    earned: u16,
     is_new: bool,
 }
 
@@ -242,7 +246,8 @@ impl Furnace {
             let space = result.most().saturating_sub(output.count);
             output.is_empty() || output.is_like(*result) && result.count <= space
         };
-        let Some(result) = result.filter(|result| !input.is_empty() && fits(result)) else {
+        let result = result.filter(|(result, _)| !input.is_empty() && fits(result));
+        let Some((result, points)) = result else {
             self.cooking = 0;
             return left;
         };
@@ -272,6 +277,7 @@ impl Furnace {
         if self.cooking >= self.cook_time() {
             self.cooking = 0;
             self.stacks[OUTPUT] = result.of(output.count + 1);
+            self.earned = (self.earned + u16::from(points)).min(MOST_EARNED);
             if input.item == item::WET_SPONGE && self.stacks[FUEL].item == item::BUCKET {
                 self.stacks[FUEL] = Stack::new(item::WATER_BUCKET.into(), 1);
             }
@@ -283,7 +289,8 @@ impl Furnace {
     fn numbers(&self) -> [u16; FURNACE_NUMBERS] {
         let mut numbers = [0; FURNACE_NUMBERS];
         write_stacks(&self.stacks, &mut numbers);
-        numbers[PROGRESS..].copy_from_slice(&[self.burning, self.burn_time, self.cooking]);
+        let progress = [self.burning, self.burn_time, self.cooking, self.earned];
+        numbers[PROGRESS..].copy_from_slice(&progress);
         numbers
     }
 }
@@ -428,8 +435,10 @@ impl Containers {
         }
     }
 
-    /// Takes over what a player changed.
-    pub fn update(&mut self, opened: &Opened, shown: impl Fn(usize) -> Stack) {
+    /// Takes over what a player changed. Returns how many hundredths of a point they get for what
+    /// they took out of a furnace.
+    pub fn update(&mut self, opened: &Opened, shown: impl Fn(usize) -> Stack) -> u16 {
+        let mut earned = 0;
         for slot in 0..opened.slots() {
             let new = shown(slot);
             let (stacks, is_new) = self.stacks(opened, slot / CHEST_SLOTS);
@@ -438,15 +447,18 @@ impl Containers {
                 continue;
             }
             *is_new = true;
-            if opened.kind.is_furnace()
-                && slot == INPUT
-                && !new.is_empty()
-                && !(old.is_like(new) && !old.is_empty())
-                && let Some(furnace) = &mut self.furnaces[usize::from(opened.places[0])]
-            {
+            let place = opened.furnace();
+            let Some(furnace) = place.and_then(|place| self.furnaces[place].as_mut()) else {
+                continue;
+            };
+            if slot == INPUT && !new.is_empty() && !(old.is_like(new) && !old.is_empty()) {
                 furnace.cooking = 0;
             }
+            if slot == OUTPUT {
+                earned = core::mem::take(&mut furnace.earned);
+            }
         }
+        earned
     }
 
     /// The numbers that the window of a furnace shows.
@@ -558,27 +570,39 @@ impl Containers {
     }
 
     /// Empties a block that was removed. Nobody may have it open any more, but what was in it does
-    /// not have to be stored yet.
+    /// not have to be stored yet. Also returns how many hundredths of a point are left in a furnace.
     pub fn clear<F: Flash>(
         &mut self,
         edits: &mut Edits<F>,
         at: Pos,
-    ) -> Result<[Stack; CHEST_SLOTS], Failed> {
+        kind: Kind,
+    ) -> Result<([Stack; CHEST_SLOTS], u16), Failed> {
         let key = contents(at);
-        let mut stacks = load_stacks(edits, key)?;
-        if let Some(place) = self.furnace_at(at)
-            && let Some(furnace) = self.furnaces[place].take()
-        {
-            stacks[..FURNACE_SLOTS].copy_from_slice(&furnace.stacks);
-            edits.store_numbers(BURNING, place * ENTRY, &[0])?;
+        if kind.is_furnace() {
+            let furnace = match self.furnace_at(at) {
+                Some(place) => {
+                    edits.store_numbers(BURNING, place * ENTRY, &[0])?;
+                    self.furnaces[place].take()
+                }
+                None => Some(load_furnace(edits, at, kind)?),
+            };
+            let mut stacks = [Stack::default(); CHEST_SLOTS];
+            let mut earned = 0;
+            if let Some(furnace) = furnace {
+                stacks[..FURNACE_SLOTS].copy_from_slice(&furnace.stacks);
+                earned = furnace.earned;
+            }
+            edits.forget(key)?;
+            return Ok((stacks, earned));
         }
+        let mut stacks = load_stacks(edits, key)?;
         let mut chests = self.chests.iter_mut().flatten();
         if let Some(chest) = chests.find(|chest| chest.key == key) {
             stacks = core::mem::replace(&mut chest.stacks, [Stack::default(); _]);
             chest.is_new = false;
         }
         edits.forget(key)?;
-        Ok(stacks)
+        Ok((stacks, 0))
     }
 }
 
@@ -648,6 +672,7 @@ fn load_furnace<F: Flash>(edits: &mut Edits<F>, at: Pos, kind: Kind) -> Result<F
         burning: numbers[PROGRESS],
         burn_time: numbers[PROGRESS + 1],
         cooking: numbers[PROGRESS + 2],
+        earned: numbers[PROGRESS + 3].min(MOST_EARNED),
         is_new: false,
     };
     for (stack, numbers) in furnace.stacks.iter_mut().zip(numbers.as_chunks().0) {

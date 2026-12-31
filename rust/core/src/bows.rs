@@ -5,13 +5,15 @@ use crate::{
     fighting::PLAYERS,
     game::{Game, Mode, Player},
     generated::ids::{
-        item::{ARROW, BLUE_EGG, BROWN_EGG, EGG, ENDER_PEARL, SNOWBALL},
+        item::{ARROW, BLUE_EGG, BROWN_EGG, EGG, ENDER_PEARL, EXPERIENCE_BOTTLE, SNOWBALL},
         registry::{
-            SOUND_ARROW_SHOOT, SOUND_EGG_THROW, SOUND_ENDER_PEARL_THROW, SOUND_SNOWBALL_THROW,
+            SOUND_ARROW_SHOOT, SOUND_EGG_THROW, SOUND_ENDER_PEARL_THROW,
+            SOUND_EXPERIENCE_BOTTLE_THROW, SOUND_SNOWBALL_THROW,
         },
     },
     herds::Climate,
     inventory::{Inventory, OTHER_HAND},
+    math::root,
     mobs::NEUTRAL,
     shots::{Keep, Kind, Shot},
     view,
@@ -85,13 +87,13 @@ impl<F: Flash> Game<'_, F> {
 
     /// Throws an item, if it is one for that. Returns whether it is.
     pub(crate) fn throw(&mut self, slot: usize, hand: usize, item: u16) -> bool {
-        const SPEED: f32 = 1.5;
         let (kind, sound, group) = match item {
             SNOWBALL => (Kind::Snowball, SOUND_SNOWBALL_THROW, NEUTRAL),
             EGG => (Kind::Egg(Climate::Temperate), SOUND_EGG_THROW, PLAYERS),
             BROWN_EGG => (Kind::Egg(Climate::Warm), SOUND_EGG_THROW, PLAYERS),
             BLUE_EGG => (Kind::Egg(Climate::Cold), SOUND_EGG_THROW, PLAYERS),
             ENDER_PEARL => (Kind::Pearl, SOUND_ENDER_PEARL_THROW, NEUTRAL),
+            EXPERIENCE_BOTTLE => (Kind::Bottle, SOUND_EXPERIENCE_BOTTLE_THROW, NEUTRAL),
             _ => return false,
         };
         let ticks = self.ticks;
@@ -107,7 +109,8 @@ impl<F: Flash> Game<'_, F> {
             player.stance.threw_pearl = Some(ticks);
             player.stance.has_thrown_pearl = true;
         }
-        if let Some(shot) = self.thrown(slot, kind, SPEED) {
+        let speed = if kind == Kind::Bottle { 0.7 } else { 1.5 };
+        if let Some(shot) = self.thrown(slot, kind, speed) {
             self.shoot(shot);
             self.consume(slot, hand, 0);
             let pitch = 0.4 / (0.8 + self.random.below(400) as f32 / 1000.0);
@@ -127,6 +130,14 @@ impl<F: Flash> Game<'_, F> {
         let pace = [px, if player.body.on_ground { 0.0 } else { py }, pz];
         let by = player.id as u16;
         let mut way = view::direction(player.yaw, player.pitch);
+        if kind == Kind::Bottle {
+            /// In degrees. It flies in a higher curve.
+            const UP: f32 = 20.0;
+            let [_, y, _] = view::direction(player.yaw, player.pitch - UP);
+            way[1] = y;
+            let long = root(way.iter().map(|c| c * c).sum());
+            way = way.map(|c| c / long);
+        }
         for (c, pace) in way.iter_mut().zip(pace) {
             let mut part = || self.random.below(1000) as f32 / 1000.0;
             *c = (*c + (part() - part()) * SPREAD) * speed + pace;

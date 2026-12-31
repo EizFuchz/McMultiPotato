@@ -358,7 +358,10 @@ fn other_furnaces_are_faster_but_picky() {
         put(&site.game, furnace, state);
         assert_eq!(
             Kind::of(state).unwrap().result(input),
-            works.then(|| stack(output, 1))
+            works.then(|| (
+                stack(output, 1),
+                if output == item::GOLD_INGOT { 100 } else { 35 }
+            ))
         );
         site.client.read();
         let (number, ..) = open(&mut site.client, furnace).unwrap();

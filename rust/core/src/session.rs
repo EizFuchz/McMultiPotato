@@ -17,6 +17,7 @@ use crate::{
     campfires::Campfires,
     clock,
     edits::{Failed, Flash, place},
+    experience::Experience,
     fighting::DISARMED,
     game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, pack, unpack},
     generated::{
@@ -32,8 +33,8 @@ use crate::{
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
     others::{
-        Items, KnownFalling, KnownMobs, KnownShots, Others, USES, list_player, write_pose,
-        write_speed,
+        Items, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES, list_player,
+        write_pose, write_speed,
     },
     signs::Sign,
     varint,
@@ -289,6 +290,7 @@ struct Play {
     /// Whether a change could not be stored.
     failed: Option<Failed>,
     items: Items,
+    orbs: KnownOrbs,
     falling: KnownFalling,
     mobs: KnownMobs,
     shots: KnownShots,
@@ -311,6 +313,7 @@ struct Shown {
     dead: bool,
     /// Health, food, and whether there is saturation.
     health: Option<(f32, u8, bool)>,
+    experience: Experience,
     air: i16,
     burning: bool,
     /// See [`Player::use_flags`].
@@ -429,7 +432,7 @@ impl Client {
                 let news = game.news.now(); // includes that this player has joined
                 if let Some(slot) = game.join(&self.name, self.uuid) {
                     write_join(slot, game, out);
-                    self.state = State::Play(Play::new(slot, news, game));
+                    self.start_play(slot, news, game);
                 } else {
                     out.packet(true, |p| {
                         p.varint(packet::play::clientbound::DISCONNECT);
@@ -458,6 +461,12 @@ impl Client {
             0 => Output::Idle,
             n => Output::Buffer(n),
         }
+    }
+
+    /// On its own, because what a client knows needs a lot of the stack before it is in its place.
+    #[inline(never)]
+    fn start_play<F>(&mut self, slot: usize, news: u32, game: &mut Game<F>) {
+        self.state = State::Play(Play::new(slot, news, game));
     }
 
     fn write_reply(&mut self, reply: Reply, online: usize, out: &mut Writer) {
@@ -643,6 +652,7 @@ impl Shown {
             mode,
             dead: false,
             health: None,
+            experience: Experience::default(),
             air: MAX_AIR,
             burning: false,
             uses: 0,
@@ -673,6 +683,7 @@ impl Play {
             new_selection: player.as_ref().is_some_and(|p| p.inventory.selected() != 0),
             failed: None,
             items: Items::new(),
+            orbs: KnownOrbs::new(),
             falling: KnownFalling::new(),
             mobs: KnownMobs::new(),
             shots: KnownShots::new(),
@@ -1070,6 +1081,7 @@ impl Play {
             self.mobs.send(game.mobs, is_visible, out);
             if let Some(player) = &game.players[self.slot] {
                 self.items.send(&player.at, game.pile, out);
+                self.orbs.send(&player.at, game.orbs, out);
             }
         }
     }
@@ -1107,6 +1119,15 @@ impl Play {
         }
         if let (Some(death), false) = (&player.death, shown.dead) {
             shown.dead = true;
+            out.packet(true, |p| {
+                /// The number that the client shows then.
+                const SCORE: [u8; 2] = [18, 1];
+                p.varint(SET_ENTITY_DATA);
+                p.varint(player.id);
+                p.put(&SCORE);
+                p.varint(death.score as i32);
+                p.u8(0xFF); // the end
+            });
             out.packet(true, |p| {
                 p.varint(PLAYER_COMBAT_KILL);
                 p.varint(player.id);
@@ -1184,6 +1205,15 @@ impl Play {
                 p.f32(body.health);
                 p.varint(body.food.into());
                 p.f32(body.saturation);
+            });
+        }
+        if shown.experience != player.experience {
+            shown.experience = player.experience;
+            out.packet(true, |p| {
+                p.varint(SET_EXPERIENCE);
+                p.f32(player.experience.progress);
+                p.varint(player.experience.level.into());
+                p.varint(player.experience.total as i32);
             });
         }
         let burning = body.fire > 0;

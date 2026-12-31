@@ -183,6 +183,10 @@ mod cell {
 const LAVA_END: u16 = LAVA + 16;
 
 /// What a block means here.
+pub(crate) fn is_fluid(state: u16) -> bool {
+    Fluid::of(cell_of(state)).is_some()
+}
+
 fn cell_of(state: u16) -> u8 {
     // The most common ones come first, because the table of all blocks is in slow memory.
     match state {
@@ -950,9 +954,16 @@ impl<F: Flash> Game<'_, F> {
         let changed = area.changed.iter().map(|i| area.at(i));
         changed.for_each(|at| {
             self.pile.wake(at);
+            self.orbs.wake_around(at, [1; 3]);
             self.mobs.wake(at);
         });
-        // What stood on something that is gone breaks as well.
+        self.break_above(broken)
+    }
+
+    /// Breaks what stood on something that was washed away. On its own, because it needs a lot of
+    /// the stack.
+    #[inline(never)]
+    fn break_above(&mut self, broken: &Marks) -> Result<(), Failed> {
         for i in broken.iter() {
             let at = self.world.area.at(i);
             let state = self.world.block(at);
