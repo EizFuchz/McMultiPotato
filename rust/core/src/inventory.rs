@@ -6,7 +6,7 @@
 use crate::{
     bytes::{Put, Writer},
     containers::{ADDED, BOTTLES, FUEL, INPUT, Kind, OUTPUT, POWDER},
-    crafting::{Grid, craft, cuts, fits_smithing, upgrade},
+    crafting::{Grid, craft, cuts, fits_smithing, mend, repair, upgrade},
     generated::{
         blocks::ITEMS,
         ids::{
@@ -120,6 +120,10 @@ pub enum Window {
     Stonecutter,
     /// Places for a template, a tool or a piece of armour, and netherite.
     Smithing,
+    /// Places for something used, and for what repairs it. The result costs levels.
+    Anvil,
+    /// Places for two used things of the same kind.
+    Grindstone,
 }
 
 impl Window {
@@ -132,6 +136,7 @@ impl Window {
             Self::Furnace(kind) => kind.slots(),
             Self::Stonecutter => 2,
             Self::Smithing => 4,
+            Self::Anvil | Self::Grindstone => 3,
         }
     }
 
@@ -141,6 +146,7 @@ impl Window {
             Self::Own | Self::CraftingTable => Some(0),
             Self::Stonecutter => Some(1),
             Self::Smithing => Some(3),
+            Self::Anvil | Self::Grindstone => Some(2),
             Self::Chest { .. } | Self::Furnace(_) => None,
         }
     }
@@ -165,7 +171,7 @@ impl Window {
             Self::Own if slot < own => GRID + slot,
             Self::Own => slot,
             Self::CraftingTable if slot < own => GRID + slot - 1,
-            Self::Stonecutter | Self::Smithing if slot < own => GRID + slot,
+            _ if slot < own => GRID + slot,
             _ => slot - own + MAIN,
         })
     }
@@ -187,8 +193,8 @@ impl Window {
     fn grid(self) -> core::ops::Range<usize> {
         match self {
             Self::Own | Self::CraftingTable => 1..self.own_slots(),
-            Self::Stonecutter | Self::Smithing => 0..self.own_slots() - 1,
-            _ => 0..0,
+            Self::Chest { .. } | Self::Furnace(_) => 0..0,
+            _ => 0..self.own_slots() - 1,
         }
     }
 
@@ -283,6 +289,11 @@ pub struct Inventory {
     choice: Option<(u16, u8)>,
     /// Whether something was made since the game has looked.
     pub has_made: bool,
+    /// How many levels the player has, and what the open anvil wants for its work.
+    pub levels: u16,
+    pub cost: u16,
+    /// The levels that something has cost since the game has looked.
+    pub paid: u16,
     /// Places the client has to be told about.
     pub news: Places,
 }
@@ -296,6 +307,9 @@ impl Default for Inventory {
             drag: Drag::default(),
             choice: None,
             has_made: false,
+            levels: 0,
+            cost: 0,
+            paid: 0,
             news: 0,
         }
     }
@@ -503,6 +517,7 @@ impl Inventory {
         self.stacks[SHELF..].fill(Stack::default()); // the block keeps that
         self.drag = Drag::default();
         self.choice = None;
+        self.cost = 0;
         if self.window != Window::Own {
             // The client has forgotten these places along with the window.
             self.news &= !(1 << RESULT) & ((1 << GRID) - 1);
@@ -542,6 +557,10 @@ impl Inventory {
         let (Some(slot), Some(place)) = (slot, place) else {
             return;
         };
+        let is_sold = !matches!(click, Click::Copy | Click::Collect { .. });
+        if is_sold && place == RESULT && self.cost > self.levels {
+            return;
+        }
         let cursor = self.stacks[CURSOR];
         match click {
             Click::Take { all } => self.take_or_put(place, all, thrown),
@@ -589,6 +608,9 @@ impl Inventory {
             GRID..CURSOR if self.window == Window::Smithing => {
                 fits_smithing(place - GRID, stack.item)
             }
+            GRID..CURSOR if self.window == Window::Grindstone => {
+                Item::of(stack.item).durability > 0
+            }
             _ => match self.furnace_slot(place) {
                 Some(slot) if self.window == STAND => fits_stand(slot, stack.item),
                 Some(OUTPUT) => false,
@@ -631,6 +653,12 @@ impl Inventory {
                 })
             }
             Window::Smithing => upgrade(grid),
+            Window::Grindstone => repair(grid),
+            Window::Anvil => {
+                let mended = mend(grid);
+                self.cost = mended.map_or(0, |mended| mended.levels);
+                mended.map_or(Stack::default(), |mended| mended.result)
+            }
             _ => craft(grid),
         };
         self.put(RESULT, result);
@@ -683,6 +711,14 @@ impl Inventory {
     /// Removes what one round of crafting needs.
     fn use_ingredients(&mut self, thrown: Thrown) {
         self.has_made = true;
+        if self.window == Window::Anvil {
+            let grid: &Grid = self.stacks[GRID..].first_chunk().expect("it is there");
+            let used = mend(grid).map_or(0, |mended| mended.used);
+            self.paid = self.cost;
+            self.put(GRID, Stack::default());
+            self.take(GRID + 1, used);
+            return self.update_result();
+        }
         for place in GRID..CURSOR {
             let used = self.take(place, 1);
             let mut leftover = Stack::new(Item::of(used.item).leftover.into(), 1);
@@ -804,10 +840,12 @@ impl Inventory {
             self.spread(&mut stack, storage, true);
         } else if grid.contains(&slot) {
             self.spread(&mut stack, storage, false);
-        } else if matches!(self.window, Window::Stonecutter | Window::Smithing) {
+        } else if !matches!(self.window, Window::Own | Window::CraftingTable) {
             let fits = match self.window {
                 Window::Stonecutter => !cuts(stack.item).is_empty(),
-                _ => self.can_smith(stack),
+                Window::Smithing => self.can_smith(stack),
+                Window::Grindstone => (GRID..GRID + 2).any(|i| self.stacks[i].is_empty()),
+                _ => true,
             };
             self.spread(&mut stack, if fits { grid } else { other_part }, false);
         } else if self.window == Window::CraftingTable {

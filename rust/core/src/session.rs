@@ -1064,7 +1064,10 @@ impl Play {
             self.show_inventory(&mut player.inventory, out);
             let opened = player.opened.as_ref();
             if let Some(progress) = opened.and_then(|opened| game.containers.progress(opened)) {
-                self.window.show_progress(progress, out);
+                self.window.show_progress(progress, false, out);
+            } else if opened.is_some_and(|opened| opened.kind == crate::containers::Kind::Anvil) {
+                let levels = [player.inventory.cost, 0, 0, 0];
+                self.window.show_progress(levels, true, out);
             }
             self.falling.send(&player.at, &game.falling, out);
             let (own, others) = (player.id, &self.others);
@@ -1428,13 +1431,13 @@ impl OpenWindow {
     }
 
     /// Tells the client how a furnace is doing, but not in every tick, because it is only shown
-    /// roughly.
-    fn show_progress(&mut self, new: [u16; 4], out: &mut Writer) {
+    /// roughly. What an anvil costs has to be exact.
+    fn show_progress(&mut self, new: [u16; 4], is_exact: bool, out: &mut Writer) {
         const STEP: u16 = 4;
         let old = self.progress;
         let changed = |i: usize| new[i] != old[i];
         let is_old = |i: usize| new[i].abs_diff(old[i]) >= STEP || changed(i) && new[i] == 0;
-        if !((0..4).any(is_old) || changed(1) || changed(3)) {
+        if !((0..4).any(is_old) || changed(1) || changed(3) || is_exact && changed(0)) {
             return;
         }
         for i in (0..4).filter(|&i| changed(i)) {

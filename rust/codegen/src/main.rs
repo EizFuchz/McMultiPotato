@@ -478,6 +478,8 @@ fn ids(
         ("ENTITY_STRAY", "entity_type", "stray"),
         ("ENTITY_TNT", "entity_type", "tnt"),
         ("ENTITY_ZOMBIE", "entity_type", "zombie"),
+        ("MENU_ANVIL", "menu", "anvil"),
+        ("MENU_GRINDSTONE", "menu", "grindstone"),
         ("MENU_BLAST_FURNACE", "menu", "blast_furnace"),
         ("MENU_BREWING_STAND", "menu", "brewing_stand"),
         ("MENU_CHEST", "menu", "generic_9x3"),

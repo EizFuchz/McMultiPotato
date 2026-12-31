@@ -49,6 +49,8 @@ pub enum Kind {
     CraftingTable,
     Stonecutter,
     SmithingTable,
+    Anvil,
+    Grindstone,
     Chest,
     EnderChest,
     Barrel,
@@ -65,6 +67,8 @@ impl Kind {
             block::CRAFTING_TABLE => Self::CraftingTable,
             block::STONECUTTER => Self::Stonecutter,
             block::SMITHING_TABLE => Self::SmithingTable,
+            block::ANVIL | block::CHIPPED_ANVIL | block::DAMAGED_ANVIL => Self::Anvil,
+            block::GRINDSTONE => Self::Grindstone,
             block::ENDER_CHEST => Self::EnderChest,
             block::BARREL => Self::Barrel,
             block::FURNACE => Self::Furnace,
@@ -99,7 +103,11 @@ impl Kind {
     pub fn is_table(self) -> bool {
         matches!(
             self,
-            Self::CraftingTable | Self::Stonecutter | Self::SmithingTable
+            Self::CraftingTable
+                | Self::Stonecutter
+                | Self::SmithingTable
+                | Self::Anvil
+                | Self::Grindstone
         )
     }
 
@@ -177,6 +185,8 @@ impl Opened {
             Kind::CraftingTable => Window::CraftingTable,
             Kind::Stonecutter => Window::Stonecutter,
             Kind::SmithingTable => Window::Smithing,
+            Kind::Anvil => Window::Anvil,
+            Kind::Grindstone => Window::Grindstone,
             Kind::Chest | Kind::EnderChest | Kind::Barrel => Window::Chest {
                 rows: if self.other.is_some() { 6 } else { 3 },
             },
@@ -190,6 +200,8 @@ impl Opened {
             Kind::CraftingTable => (MENU_CRAFTING, "container.crafting"),
             Kind::Stonecutter => (MENU_STONECUTTER, "container.stonecutter"),
             Kind::SmithingTable => (MENU_SMITHING, "container.upgrade"),
+            Kind::Anvil => (MENU_ANVIL, "container.repair"),
+            Kind::Grindstone => (MENU_GRINDSTONE, "container.grindstone_title"),
             Kind::Chest if self.other.is_some() => (MENU_DOUBLE_CHEST, "container.chestDouble"),
             Kind::Chest => (MENU_CHEST, "container.chest"),
             Kind::EnderChest => (MENU_CHEST, "container.enderchest"),

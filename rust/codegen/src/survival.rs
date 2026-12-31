@@ -833,8 +833,33 @@ impl<'a> Survival<'a> {
             writeln!(code, "    ({item}, {result}),")?;
         }
         code += "];\n";
+        code += &self.repairs()?;
         let count = shaped.values().chain(shapeless.values()).map(Vec::len);
         println!("{} recipes, {} sets", count.sum::<usize>(), sets.len());
+        Ok(code)
+    }
+
+    /// What anvils repair things with.
+    fn repairs(&self) -> Result<String> {
+        let mut rows: BTreeMap<BTreeSet<usize>, Vec<usize>> = BTreeMap::new();
+        for (item, components) in self.components.iter().enumerate() {
+            let materials = &components["minecraft:repairable"]["items"];
+            if !materials.is_null() {
+                let materials = self.entries("item", materials)?;
+                rows.entry(materials).or_default().push(item);
+            }
+        }
+        let mut code = format!(
+            "\n/// What anvils repair: the items, and what they are made of.\n\
+             #[rustfmt::skip]\n\
+             pub static REPAIRS: [(&[u16], &[u16]); {}] = [\n",
+            rows.len()
+        );
+        for (materials, items) in rows {
+            let materials: Vec<_> = materials.into_iter().collect();
+            writeln!(code, "    (&{items:?}, &{materials:?}),")?;
+        }
+        code += "];\n";
         Ok(code)
     }
 

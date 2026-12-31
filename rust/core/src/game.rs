@@ -137,6 +137,8 @@ pub struct Player {
     pub opened: Option<Opened>,
     /// What the player had open, until it is stored.
     closed: Option<Opened>,
+    /// The anvil that the player has just worn out.
+    dents: Option<Pos>,
     pub has_new_window: bool,
     /// The sign that the player may write on, and whether it is about its front.
     pub(crate) writing: Option<(Pos, bool)>,
@@ -496,6 +498,7 @@ impl<'a, F: Flash> Game<'a, F> {
             life: 0,
             opened: None,
             closed: None,
+            dents: None,
             has_new_window: false,
             writing: None,
             has_new_sign: false,
@@ -674,7 +677,7 @@ impl<'a, F: Flash> Game<'a, F> {
         self.move_boats();
         let mut result = self.go_on_raining();
         for slot in 0..MAX_PLAYERS {
-            result = result.and(self.store_closed(slot));
+            result = result.and(self.store_closed(slot)).and(self.dent(slot));
         }
         result = result.and(self.sleep());
         result = result.and(self.let_fall()).and(self.burn());
@@ -914,6 +917,8 @@ impl<'a, F: Flash> Game<'a, F> {
             let inventory = &mut player.inventory;
             (self.containers).show(opened, |slot, stack| inventory.set_shelf(slot, stack));
         }
+        let level = player.experience.level;
+        player.inventory.levels = if creative { u16::MAX } else { level };
         self.with_inventory(slot, |inventory, thrown| {
             inventory.click(target, click, creative, thrown);
         });
@@ -926,9 +931,12 @@ impl<'a, F: Flash> Game<'a, F> {
         }
     }
 
-    /// Lets everyone hear it when a player took something out of a stonecutter or smithing table.
+    /// Lets everyone hear it when a player took something out of a table. An anvil also wants its
+    /// levels, and wears out.
     fn hear_work(&mut self, slot: usize) {
         const SMITHING_TABLE_USED: i32 = 1044;
+        const GRINDSTONE_USED: i32 = 1042;
+        const WEARS: u32 = 12; // percent
         let Some(player) = &mut self.players[slot] else {
             return;
         };
@@ -941,8 +949,40 @@ impl<'a, F: Flash> Game<'a, F> {
                 self.sound(None, SOUND_STONECUTTER_TAKE_RESULT, opened.at, 1.0, 1.0);
             }
             Kind::SmithingTable => self.event(None, SMITHING_TABLE_USED, opened.at, 0),
+            Kind::Grindstone => self.event(None, GRINDSTONE_USED, opened.at, 0),
+            Kind::Anvil => {
+                let paid = core::mem::take(&mut player.inventory.paid);
+                let creative = player.mode == Mode::Creative;
+                if !creative {
+                    let level = &mut player.experience.level;
+                    *level = level.saturating_sub(paid);
+                }
+                if !creative && self.random.below(100) < WEARS {
+                    player.dents = Some(opened.at);
+                } else {
+                    self.event(None, ANVIL_USED, opened.at, 0);
+                }
+            }
             _ => {}
         }
+    }
+
+    /// Wears out an anvil that a player has just used.
+    #[inline(never)]
+    fn dent(&mut self, slot: usize) -> Result<(), Failed> {
+        const ANVIL_BREAKS: i32 = 1029;
+        let player = self.players[slot].as_mut();
+        let Some(at) = player.and_then(|player| player.dents.take()) else {
+            return Ok(());
+        };
+        let state = self.world.block(at);
+        if !falling::is_anvil(state) {
+            return Ok(());
+        }
+        let worn = falling::worn(state);
+        let event = worn.map_or(ANVIL_BREAKS, |_| ANVIL_USED);
+        self.event(None, event, at, 0);
+        self.change(at, worn.unwrap_or(AIR))
     }
 
     /// Chooses what the open stonecutter makes.
@@ -1725,6 +1765,7 @@ impl<'a, F: Flash> Game<'a, F> {
 
 /// The group of sounds that blocks make. Players can choose how loud each group is.
 const FROM_BLOCKS: i32 = 4;
+const ANVIL_USED: i32 = 1030;
 
 /// Writes the packet that plays a sound.
 pub(crate) fn write_sound(

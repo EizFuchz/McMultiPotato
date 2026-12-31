@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, and potions are new.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones are new.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -28,7 +28,7 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 | Step | What it can use |
 |---|---|
-| Enchanting and anvils | Experience, and new windows. The effects touch much of what exists |
+| Enchanting | Experience, and a new window. Items have to remember what they can do, and the effects touch much of what exists |
 | Dropped items that survive a restart | The storage |
 
 **Better on the ESP32-S31:** redstone, hoppers, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
@@ -257,6 +257,22 @@ What is missing: animals and monsters don't glow. Wind charging, weaving, oozing
 | The original's own code reads everything that one player was sent in both | no mistakes |
 | Free on the stack at the deepest calls | 1.8 KB. Changes are planned in a function of their own now, which also made the firmware 5 KB smaller |
 | Size of the firmware | 1,197 of 1,280 KB: 10 KB more |
+
+**Anvils and grindstones repair things**, so levels are good for something now.
+
+- **An anvil** takes what a tool is made of, a quarter of its durability and one level for each piece, or a second one of the same kind for two levels. It gets damaged in 12% of all uses, and breaks after about 25.
+- **A grindstone** puts two of the same kind together. It is free, but less is left of them.
+
+What is missing: names, and that each repair costs more than the last one, because items can't remember either. Without enchantments, a grindstone gives no experience.
+
+| Check | Result |
+|---|---|
+| Four simulated players repair tools 184 times in a minute, on the PC | the right results and prices, and nothing for someone without levels |
+| The original's own code reads everything that one of them was sent | no mistakes |
+| Free on the stack at the deepest calls | 1.6 KB |
+| Size of the firmware | 1,199 of 1,280 KB: 2 KB more |
+
+**Fixed: the PC version sometimes closed a connection for no reason.** Windows can report that reading "is still in progress" when nothing has come yet. Boards don't have this problem.
 
 **Fixed: arrows could hang in the air above a player's head.** If an arrow bounced off a shield or off someone in creative mode, it could stay there until the player moved, and other arrows hurt without a sound or a push meanwhile. v0.7.0 and v0.7.1 have this mistake. Something that flies only hits whoever it comes to from outside now, as in the original.
 
@@ -1007,7 +1023,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,197 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,199 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

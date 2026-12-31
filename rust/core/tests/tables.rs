@@ -1,4 +1,4 @@
-//! Stonecutters and smithing tables.
+//! Stonecutters, smithing tables, anvils and grindstones.
 
 mod common;
 
@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 
 use common::{
     client::{Packet, Ram, TestClient, start},
-    site::{Site, click, find, put, updates},
+    site::{Site, click, find, look, put, updates},
 };
 use mc_core::{
     bytes::{Put, Reader},
-    crafting::cuts,
+    crafting::{Mended, cuts, mend, repair},
     generated::ids::{
         block,
         item::{self, *},
@@ -170,6 +170,191 @@ fn smithing_tables_make_netherite() {
     let left = [NETHERITE_UPGRADE_SMITHING_TEMPLATE, NETHERITE_INGOT];
     assert_eq!(left.map(|item| site.count(item)), [1, 2]);
     assert_eq!(site.count(DIAMOND_PICKAXE), 0);
+}
+
+fn used(item: u16, damage: u16) -> Stack {
+    let one = Stack::one(item);
+    Stack { damage, ..one }
+}
+
+fn grid(first: Stack, second: Stack) -> [Stack; 9] {
+    let mut grid = [Stack::default(); 9];
+    (grid[0], grid[1]) = (first, second);
+    grid
+}
+
+fn events(packets: &[Packet]) -> Vec<i32> {
+    let events = packets.iter().filter(|p| p.0 == clientbound::LEVEL_EVENT);
+    events.map(|p| Reader(&p.1).i32().unwrap()).collect()
+}
+
+/// An iron pickaxe breaks after 250 uses.
+#[test]
+fn anvils_know_what_mends() {
+    let ingots = |count| Stack::new(IRON_INGOT.into(), count);
+    let worn = |damage| used(IRON_PICKAXE, damage);
+    let mended = |damage, levels, used| {
+        Some(Mended {
+            result: worn(damage),
+            levels,
+            used,
+        })
+    };
+    let cases = [
+        // Each ingot is good for a quarter.
+        (worn(200), ingots(1), mended(138, 1, 1)),
+        (worn(200), ingots(2), mended(76, 2, 2)),
+        (worn(200), ingots(64), mended(0, 4, 4)),
+        (worn(10), ingots(64), mended(0, 1, 1)),
+        (worn(0), ingots(64), None),
+        (ingots(1), worn(200), None),
+        // Two together, and 12% more.
+        (worn(200), worn(100), mended(20, 2, 1)),
+        (worn(100), worn(200), mended(20, 2, 1)),
+        (worn(100), worn(0), mended(0, 2, 1)),
+        (worn(0), worn(100), None),
+        (worn(100), used(IRON_AXE, 100), None),
+        (worn(100), Stack::one(DIAMOND), None),
+        (worn(100), Stack::default(), None),
+        (Stack::default(), ingots(1), None),
+        (Stack::one(STICK), Stack::one(STICK), None),
+    ];
+    for (first, second, expected) in cases {
+        assert_eq!(mend(&grid(first, second)), expected, "{first:?} {second:?}");
+    }
+    let shield = mend(&grid(used(SHIELD, 300), Stack::one(BIRCH_PLANKS)));
+    assert_eq!(shield.unwrap().result.damage, 300 - 84);
+    // A grindstone only adds 5%.
+    assert_eq!(repair(&grid(worn(200), worn(100))), worn(38));
+}
+
+#[test]
+fn anvils_cost_levels() {
+    const RESULT: i16 = 2;
+    let mut site = Site::new();
+    let level = |site: &Site| {
+        site.game.borrow().players[0]
+            .as_ref()
+            .unwrap()
+            .experience
+            .level
+    };
+    let set = |site: &Site, slot: usize, stack: Stack, level: u16| {
+        let mut game = site.game.borrow_mut();
+        let player = game.players[0].as_mut().unwrap();
+        player.inventory.put(slot, stack);
+        player.experience.level = level;
+    };
+    set(&site, 36, used(IRON_PICKAXE, 200), 3);
+    site.give(37, IRON_INGOT, 6);
+    assert_eq!(open(&mut site, block::ANVIL), MENU_ANVIL);
+    for slot in [27, 28] {
+        click(&mut site.client, [1, 0], (3 + slot, 0, 1), &[], (0, 0));
+    }
+    let packets = site.client.wait(1);
+    assert_eq!(told(&packets, RESULT), Some((IRON_PICKAXE, 1)));
+    let data = packets
+        .iter()
+        .filter(|p| p.0 == clientbound::CONTAINER_SET_DATA);
+    let data: Vec<_> = data.map(|p| p.1.clone()).collect();
+    assert_eq!(data, [[1, 0, 0, 0, 4]], "four levels");
+    // Three levels are not enough, whichever way someone tries.
+    for (button, mode) in [(0, 0), (0, 1), (3, 2), (0, 4)] {
+        click(
+            &mut site.client,
+            [1, 0],
+            (RESULT, button, mode),
+            &[],
+            (0, 0),
+        );
+    }
+    site.client.read();
+    assert_eq!((level(&site), site.count(IRON_PICKAXE)), (3, 0));
+    site.game.borrow_mut().players[0]
+        .as_mut()
+        .unwrap()
+        .experience
+        .level = 10;
+    click(&mut site.client, [1, 0], (RESULT, 0, 1), &[], (0, 0));
+    let packets = site.client.wait(1);
+    assert_eq!(level(&site), 6);
+    assert_eq!(told(&packets, 0), Some((0, 0)));
+    assert_eq!(told(&packets, 1), Some((IRON_INGOT, 2)));
+    assert!(events(&packets).contains(&1030));
+    let slot = (9..45).find(|&slot| site.slot(slot).item == IRON_PICKAXE);
+    assert_eq!(site.slot(slot.unwrap()).damage, 0);
+    site.client
+        .write(serverbound::CONTAINER_CLOSE, |p| p.varint(1));
+    assert_eq!(site.count(IRON_INGOT), 2);
+
+    // It wears out after about 25 times.
+    const ANVILS: u32 = 12;
+    let anvil = site.beside(1, 1, 1);
+    let mut times = 0;
+    for _ in 0..ANVILS {
+        put(&site.game, anvil, block::ANVIL);
+        let mut seen = vec![block::ANVIL];
+        while *seen.last().unwrap() != block::AIR {
+            times += 1;
+            assert!(times < 1000);
+            set(&site, 36, used(IRON_PICKAXE, 200), 10);
+            set(&site, 37, Stack::one(IRON_INGOT), 10);
+            site.client.click(anvil, UP, [0.5, 1.0, 0.5]);
+            let packets = site.client.read();
+            let mut screen = find(&packets, clientbound::OPEN_SCREEN).unwrap();
+            let window = screen.varint().unwrap();
+            for slot in [3 + 27, 3 + 28, RESULT] {
+                click(&mut site.client, [window, 0], (slot, 0, 1), &[], (0, 0));
+            }
+            let packets = site.client.wait(2);
+            let state = look(&site.game, anvil);
+            let expected = if state == block::AIR { 1029 } else { 1030 };
+            assert!(events(&packets).contains(&expected));
+            if seen.last() != Some(&state) {
+                seen.push(state);
+            }
+            site.client
+                .write(serverbound::CONTAINER_CLOSE, |p| p.varint(window));
+            for slot in 9..45 {
+                site.give(slot, 0, 0);
+            }
+        }
+        let expected = [
+            block::ANVIL,
+            block::CHIPPED_ANVIL,
+            block::DAMAGED_ANVIL,
+            block::AIR,
+        ];
+        assert_eq!(seen, expected);
+    }
+    // By chance, it can be about 4 more or less.
+    assert!((13..37).contains(&(times / ANVILS)), "{times}");
+}
+
+#[test]
+fn grindstones_put_two_together() {
+    const RESULT: i16 = 2;
+    let mut site = Site::new();
+    for (slot, damage) in [(36, 200), (37, 100)] {
+        let mut game = site.game.borrow_mut();
+        let player = game.players[0].as_mut().unwrap();
+        player.inventory.put(slot, used(IRON_PICKAXE, damage));
+    }
+    site.give(38, STICK, 5);
+    assert_eq!(open(&mut site, block::GRINDSTONE), MENU_GRINDSTONE);
+    for slot in [29, 27, 28] {
+        click(&mut site.client, [1, 0], (3 + slot, 0, 1), &[], (0, 0));
+    }
+    let packets = site.client.read();
+    assert_eq!(site.count(STICK), 5, "sticks don't fit");
+    assert_eq!(told(&packets, RESULT), Some((IRON_PICKAXE, 1)));
+    click(&mut site.client, [1, 0], (RESULT, 0, 1), &[], (0, 0));
+    let packets = site.client.read();
+    assert!(events(&packets).contains(&1042));
+    assert_eq!(site.count(IRON_PICKAXE), 1);
+    let slot = (9..45).find(|&slot| site.slot(slot).item == IRON_PICKAXE);
+    assert_eq!(site.slot(slot.unwrap()).damage, 38);
+    assert_eq!(told(&packets, 0), Some((0, 0)));
 }
 
 /// Clients need a list of the recipes, and the server has to understand the same numbers.

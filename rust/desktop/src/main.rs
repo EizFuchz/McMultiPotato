@@ -90,6 +90,14 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
+/// Whether reading only failed because nothing has come yet.
+fn is_nothing(error: &io::Error) -> bool {
+    /// Windows sometimes says that it isn't done yet instead of that the time is over.
+    const PENDING: i32 = 997;
+    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+        || cfg!(windows) && error.raw_os_error() == Some(PENDING)
+}
+
 fn serve(
     mut stream: TcpStream,
     session: &mut Session,
@@ -115,7 +123,7 @@ fn serve(
             Ok(n) => session
                 .receive(&received[..n], &mut server.game())
                 .map_err(|_| io::Error::from(ErrorKind::InvalidData))?,
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(e) if is_nothing(&e) => {}
             Err(e) => return Err(e),
         }
         let now = server.begin.elapsed().as_millis() as u64;

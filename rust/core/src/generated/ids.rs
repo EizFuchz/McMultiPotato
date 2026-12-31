@@ -3418,6 +3418,8 @@ pub mod registry {
     pub const ENTITY_STRAY: i32 = 131;
     pub const ENTITY_TNT: i32 = 136;
     pub const ENTITY_ZOMBIE: i32 = 154;
+    pub const MENU_ANVIL: i32 = 8;
+    pub const MENU_GRINDSTONE: i32 = 15;
     pub const MENU_BLAST_FURNACE: i32 = 10;
     pub const MENU_BREWING_STAND: i32 = 11;
     pub const MENU_CHEST: i32 = 2;
