@@ -275,7 +275,7 @@ impl<F: Flash> World<'_, F> {
     }
 
     /// Finds everything that was changed in a cube. Where a lot has been built, reading the changes
-    /// takes longer than anything else, and just as long for a single block.
+    /// takes longer than anything else, and nearly as long for a single block.
     #[inline(never)]
     fn load_cube(&mut self, at: Pos) -> Result<(), Failed> {
         /// All but the lowest bits of the coordinates.
@@ -287,8 +287,9 @@ impl<F: Flash> World<'_, F> {
             return Ok(());
         }
         let wanted = position(at.x, at.y, at.z) & CUBE;
+        let heights = at.y & !3..=at.y | 3;
         self.edits
-            .for_each((at.x >> 4, at.z >> 4), |position, state| {
+            .for_each_at((at.x >> 4, at.z >> 4), heights, |position, state| {
                 if position & CUBE == wanted {
                     let block = (position >> 8 & 3) << 4 | (position >> 4 & 3) << 2 | position & 3;
                     if cube.get(block as usize).is_none() {

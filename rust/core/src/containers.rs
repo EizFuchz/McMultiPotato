@@ -557,7 +557,8 @@ impl Containers {
         self.furnaces[place] = None;
     }
 
-    /// Empties a block that was removed. Nobody may have it open any more.
+    /// Empties a block that was removed. Nobody may have it open any more, but what was in it does
+    /// not have to be stored yet.
     pub fn clear<F: Flash>(
         &mut self,
         edits: &mut Edits<F>,
@@ -570,6 +571,11 @@ impl Containers {
         {
             stacks[..FURNACE_SLOTS].copy_from_slice(&furnace.stacks);
             edits.store_numbers(BURNING, place * ENTRY, &[0])?;
+        }
+        let mut chests = self.chests.iter_mut().flatten();
+        if let Some(chest) = chests.find(|chest| chest.key == key) {
+            stacks = core::mem::replace(&mut chest.stacks, [Stack::default(); _]);
+            chest.is_new = false;
         }
         edits.forget(key)?;
         Ok(stacks)

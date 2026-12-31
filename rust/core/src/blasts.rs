@@ -134,16 +134,19 @@ impl Blast {
     fn look<F: Flash>(&mut self, world: &mut World<F>) -> Result<(), Failed> {
         let corner = self.corner();
         self.cells = [cell::UNKNOWN; _];
+        let heights = corner.y..=corner.y + SIDE - 1;
         for chunk in chunks(corner, [SIDE; 3]) {
-            world.edits.for_each(chunk, |position, state| {
-                let at = pos_of(chunk, position);
-                let offset = [at.x - corner.x, at.y - corner.y, at.z - corner.z];
-                if let Some(i) = Self::index(offset)
-                    && self.cells[i] == cell::UNKNOWN
-                {
-                    self.cells[i] = hold(state);
-                }
-            })?;
+            world
+                .edits
+                .for_each_at(chunk, heights.clone(), |position, state| {
+                    let at = pos_of(chunk, position);
+                    let offset = [at.x - corner.x, at.y - corner.y, at.z - corner.z];
+                    if let Some(i) = Self::index(offset)
+                        && self.cells[i] == cell::UNKNOWN
+                    {
+                        self.cells[i] = hold(state);
+                    }
+                })?;
         }
         world.columns = world.columns.wrapping_add(PILLAR * (SIDE * SIDE) as u32);
         // As far as a ray without anything in its way.
@@ -560,12 +563,14 @@ impl<F: Flash> Game<'_, F> {
             grid.set(at, number);
         };
         for chunk in grid.chunks() {
-            world.edits.for_each(chunk, |position, state| {
-                let at = pos_of(chunk, position);
-                if is_open(grid, at) {
-                    sort(grid, at, state);
-                }
-            })?;
+            world
+                .edits
+                .for_each_at(chunk, grid.heights(), |position, state| {
+                    let at = pos_of(chunk, position);
+                    if is_open(grid, at) {
+                        sort(grid, at, state);
+                    }
+                })?;
         }
         let Pos { x, y, z } = grid.corner;
         for (x, z) in (x..x + size[0]).flat_map(|x| (z..z + size[2]).map(move |z| (x, z))) {

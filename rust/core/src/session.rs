@@ -6,6 +6,7 @@
 use core::{
     fmt::{self, Write as _},
     net::IpAddr,
+    ops::RangeInclusive,
 };
 
 use crate::{
@@ -1061,7 +1062,7 @@ impl Play {
                 let (dx, dz) = (chunk_of(at[0]) - x, chunk_of(at[2]) - z);
                 dx.abs().max(dz.abs()) <= VIEW_DISTANCE
             };
-            self.others.send(self.slot, &game.players, is_visible, out);
+            self.others.send(self.slot, game.players, is_visible, out);
             let is_visible = |at: Pos| {
                 let (dx, dz) = ((at.x >> 4) - x, (at.z >> 4) - z);
                 dx.abs().max(dz.abs()) <= VIEW_DISTANCE
@@ -1685,17 +1686,20 @@ impl Changed {
         campfires: &Campfires,
         out: &mut Writer,
     ) -> Result<(), Failed> {
-        let mut positions = Positions::new(self.sections.trailing_zeros());
+        let section = self.sections.trailing_zeros();
+        let mut positions = Positions::new(section);
         let mut next: Option<(u32, u16)> = None;
-        world.edits.for_each(self.chunk, |position, state| {
-            if positions.insert(position)
-                && position >= first
-                && next.is_none_or(|next| position < next.0)
-                && has_contents(state)
-            {
-                next = Some((position, state));
-            }
-        })?;
+        world
+            .edits
+            .for_each_at(self.chunk, heights(section), |position, state| {
+                if positions.insert(position)
+                    && position >= first
+                    && next.is_none_or(|next| position < next.0)
+                    && has_contents(state)
+                {
+                    next = Some((position, state));
+                }
+            })?;
         let Some((position, state)) = next else {
             self.go_on();
             return Ok(());
@@ -1733,12 +1737,14 @@ impl Changed {
         let layer = |position: u32| position as usize % 4096 / 256;
         let mut counts = [0; 16];
         let mut has_things = false;
-        world.edits.for_each(self.chunk, |position, state| {
-            if positions.insert(position) {
-                counts[layer(position)] += 1;
-                has_things |= has_contents(state);
-            }
-        })?;
+        world
+            .edits
+            .for_each_at(self.chunk, heights(section), |position, state| {
+                if positions.insert(position) {
+                    counts[layer(position)] += 1;
+                    has_things |= has_contents(state);
+                }
+            })?;
         let mut end = first;
         let mut count = 0;
         while end < 16 && count + counts[end] <= most {
@@ -1756,14 +1762,19 @@ impl Changed {
                 let (x, z) = self.chunk;
                 p.i64(bits(x, 22) << 42 | bits(z, 22) << 20 | bits(y, 20));
                 p.varint((count * steps) as i32);
-                result = world.edits.for_each(self.chunk, |position, state| {
-                    if positions.insert(position) && (first..end).contains(&layer(position)) {
-                        let (x, z, y) = (position & 15, position >> 4 & 15, position >> 8 & 15);
-                        for &state in detour.iter().chain([&state]) {
-                            p.varint((u32::from(state) << 12 | x << 8 | z << 4 | y) as i32);
-                        }
-                    }
-                });
+                result =
+                    world
+                        .edits
+                        .for_each_at(self.chunk, heights(section), |position, state| {
+                            if positions.insert(position) && (first..end).contains(&layer(position))
+                            {
+                                let (x, z, y) =
+                                    (position & 15, position >> 4 & 15, position >> 8 & 15);
+                                for &state in detour.iter().chain([&state]) {
+                                    p.varint((u32::from(state) << 12 | x << 8 | z << 4 | y) as i32);
+                                }
+                            }
+                        });
             });
         }
         if end < 16 {
@@ -1808,6 +1819,12 @@ impl Positions {
         }
         is_new
     }
+}
+
+/// The layers of a section, counted from the bottom of the world.
+fn heights(section: u32) -> RangeInclusive<i32> {
+    let first = crate::terrain::MIN_Y + 16 * section as i32;
+    first..=first + 15
 }
 
 /// The chunk coordinate that contains block coordinate `position`.

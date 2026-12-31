@@ -195,10 +195,35 @@ pub struct Block {
     pub drops: Drops,
 }
 
+/// How many states share an entry in [`STARTS`].
+const GROUP: usize = 16;
+
+/// The number of the block that every 16th state belongs to. From there it is not far to the right
+/// one, and this is needed all the time.
+static STARTS: [u16; (crate::generated::ids::BLOCK_STATES as usize).div_ceil(GROUP)] = {
+    let mut starts = [0; _];
+    let (mut group, mut index) = (0, 0);
+    while group < starts.len() {
+        while index + 1 < BLOCKS.len() && BLOCKS[index + 1].first as usize <= group * GROUP {
+            index += 1;
+        }
+        starts[group] = index as u16;
+        group += 1;
+    }
+    starts
+};
+
 impl Block {
     /// The number of the block itself.
     pub fn index(state: u16) -> usize {
-        BLOCKS.partition_point(|block| block.first <= state) - 1
+        let mut index = usize::from(STARTS[usize::from(state) / GROUP]);
+        while BLOCKS
+            .get(index + 1)
+            .is_some_and(|next| next.first <= state)
+        {
+            index += 1;
+        }
+        index
     }
 
     pub fn of(state: u16) -> &'static Self {

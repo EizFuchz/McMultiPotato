@@ -6,6 +6,7 @@ use crate::{
     falling,
     game::Game,
     scaffolds::{BOXES, box_of, is_scaffolding, middle_of},
+    terrain::MIN_Y,
     world::pos_of,
 };
 
@@ -169,16 +170,19 @@ impl<F: Flash> Game<'_, F> {
         // The lowest ones that come next.
         const NONE: u32 = u32::MAX;
         let mut found = [NONE; AT_ONCE];
-        self.world.edits.for_each(chunk, |position, state| {
-            let last = found[AT_ONCE - 1];
-            if position < from || position >= last || !can_lose_support(state) {
-                return;
-            }
-            if let Err(i) = found.binary_search(&position) {
-                found.copy_within(i..AT_ONCE - 1, i + 1);
-                found[i] = position;
-            }
-        })?;
+        let higher = (from >> 8) as i32 + MIN_Y..=i32::MAX;
+        self.world
+            .edits
+            .for_each_at(chunk, higher, |position, state| {
+                let last = found[AT_ONCE - 1];
+                if position < from || position >= last || !can_lose_support(state) {
+                    return;
+                }
+                if let Err(i) = found.binary_search(&position) {
+                    found.copy_within(i..AT_ONCE - 1, i + 1);
+                    found[i] = position;
+                }
+            })?;
         let begin = self.world.effort();
         for position in found.into_iter().take_while(|&position| position != NONE) {
             let at = pos_of(chunk, position);

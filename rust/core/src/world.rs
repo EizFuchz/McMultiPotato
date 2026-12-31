@@ -1,5 +1,7 @@
 //! The generated world with everything that was built in it.
 
+use core::ops::RangeInclusive;
+
 use crate::{
     blocks::{Blocks, Pos, gives_shade, light},
     edits::{Chunk, Edits, Failed, Flash, place, position},
@@ -88,14 +90,15 @@ impl<'a, F: Flash> World<'a, F> {
         let mut grid = Grid::new(corner, size);
         let mut known = [0u32; Grid::WORDS];
         for chunk in grid.chunks() {
-            self.edits.for_each(chunk, |position, state| {
-                if let Some(i) = grid.index(pos_of(chunk, position))
-                    && known[i / 32] >> (i % 32) & 1 == 0
-                {
-                    known[i / 32] |= 1 << (i % 32);
-                    grid.put(i, number(state));
-                }
-            })?;
+            self.edits
+                .for_each_at(chunk, grid.heights(), |position, state| {
+                    if let Some(i) = grid.index(pos_of(chunk, position))
+                        && known[i / 32] >> (i % 32) & 1 == 0
+                    {
+                        known[i / 32] |= 1 << (i % 32);
+                        grid.put(i, number(state));
+                    }
+                })?;
         }
         self.columns = (self.columns).wrapping_add(PILLAR * size[0] as u32 * size[2] as u32);
         for x in corner.x..corner.x + size[0] {
@@ -124,6 +127,7 @@ impl<'a, F: Flash> World<'a, F> {
     ///
     /// Light from the sky only falls straight down here, and light from blocks also goes through
     /// walls.
+    #[inline(never)]
     pub fn is_lit(&mut self, at: Pos, needed: u8) -> Result<bool, Failed> {
         Ok(self.sees_sky(at)? || self.is_near_light(at, needed)?)
     }
@@ -133,11 +137,11 @@ impl<'a, F: Flash> World<'a, F> {
         self.columns = self.columns.wrapping_add(PILLAR);
         let mut known = [0u32; 384 / 32];
         let mut is_covered = false;
+        let higher = at.y.saturating_add(1)..=i32::MAX;
         self.edits
-            .for_each((at.x >> 4, at.z >> 4), |position, state| {
+            .for_each_at((at.x >> 4, at.z >> 4), higher, |position, state| {
                 let i = (position >> 8) as usize;
-                let above = position & 0xFF == ((at.z & 15) << 4 | at.x & 15) as u32
-                    && i as i32 + MIN_Y > at.y;
+                let above = position & 0xFF == ((at.z & 15) << 4 | at.x & 15) as u32;
                 if above && known[i / 32] >> (i % 32) & 1 == 0 {
                     known[i / 32] |= 1 << (i % 32);
                     is_covered |= gives_shade(state);
@@ -165,18 +169,21 @@ impl<'a, F: Flash> World<'a, F> {
             y: at.y,
             z: at.z - reach,
         };
+        let heights = at.y - reach..=at.y + reach;
         for chunk in chunks(corner, size) {
-            self.edits.for_each(chunk, |position, state| {
-                let found = pos_of(chunk, position);
-                let away = (found.x - at.x).abs() + (found.y - at.y).abs() + (found.z - at.z).abs();
-                if away <= reach
-                    && i32::from(light(state)) >= i32::from(needed) + away
-                    && count < lights.len()
-                {
-                    lights[count] = Some((found, state));
-                    count += 1;
-                }
-            })?;
+            self.edits
+                .for_each_at(chunk, heights.clone(), |position, state| {
+                    let found = pos_of(chunk, position);
+                    let away =
+                        (found.x - at.x).abs() + (found.y - at.y).abs() + (found.z - at.z).abs();
+                    if away <= reach
+                        && i32::from(light(state)) >= i32::from(needed) + away
+                        && count < lights.len()
+                    {
+                        lights[count] = Some((found, state));
+                        count += 1;
+                    }
+                })?;
         }
         // Some may have been removed since then.
         let mut lights = lights.into_iter().flatten();
@@ -225,9 +232,10 @@ impl<F: Flash> Blocks for World<'_, F> {
         let place = place_in_cube(wanted);
         let states = self.recent.cube(at);
         if states[place] == UNKNOWN {
+            let heights = at.y & !3..=at.y | 3;
             let found = self
                 .edits
-                .search((at.x >> 4, at.z >> 4), |position, state| {
+                .search((at.x >> 4, at.z >> 4), heights, |position, state| {
                     let other = &mut states[place_in_cube(position)];
                     if position & CUBE == wanted & CUBE && *other == UNKNOWN {
                         *other = state;
@@ -346,6 +354,10 @@ impl Grid {
                 Some((at, (low >> bit & 1 | (high >> bit & 1) << 1) as u8))
             })
         })
+    }
+
+    pub(crate) fn heights(&self) -> RangeInclusive<i32> {
+        self.corner.y..=self.corner.y + self.size[1] - 1
     }
 
     pub fn chunks(&self) -> impl Iterator<Item = Chunk> + use<> {

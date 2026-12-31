@@ -13,12 +13,12 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_backtrace as _;
 use esp_hal::{clock::CpuClock, rtc_cntl::Rwdt, timer::timg::TimerGroup};
 use firmware::{
-    chunks, names, restart, settings,
+    chunks, flash_speed, names, restart, settings,
     status::{self, write_all},
     storage::{self, WorldFlash},
     update, wifi,
 };
-use log::info;
+use log::{info, warn};
 use mc_core::{
     cache::{Cached, Memory},
     edits::{Edits, Index},
@@ -62,8 +62,13 @@ impl Buffers {
 #[esp_rtos::main]
 async fn main(spawner: Spawner) {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    // SAFETY: Interrupts and the second core are only used further below.
+    let is_fast = unsafe { flash_speed::double() };
     let watchdog = restart::if_it_hangs(peripherals.RTC_TIMER);
     esp_log::init_uart!(peripherals);
+    if !is_fast {
+        warn!("The flash chip stays at 40 MHz");
+    }
     const HEAP_BYTES: usize =
         esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE - chunks::RECLAIMED_BYTES;
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: HEAP_BYTES);

@@ -5,7 +5,6 @@
 
 use crate::edits::{Failed, Flash, PAGE_BYTES, PAGE_WORDS, SECTOR_BYTES};
 
-/// Every page can only be in one place, so a chunk with more pages than this still benefits.
 const PLACES: usize = 32;
 const NONE: u32 = u32::MAX;
 
@@ -14,6 +13,11 @@ pub struct Memory {
     pages: [[u32; PAGE_WORDS]; PLACES],
     /// Where in flash the pages are from.
     offsets: [u32; PLACES],
+    /// When they were used last. The one that has not been used for longest makes room for a new
+    /// one.
+    used: [u32; PLACES],
+    /// Counts how often a page was used.
+    now: u32,
 }
 
 impl Memory {
@@ -21,7 +25,38 @@ impl Memory {
         Self {
             pages: [[0; _]; _],
             offsets: [NONE; _],
+            used: [0; _],
+            now: 0,
         }
+    }
+
+    // These are plain loops, because the compiler turns iterators into slow function calls here.
+    fn find(&self, offset: u32) -> Option<usize> {
+        let mut place = 0;
+        while place < PLACES {
+            if self.offsets[place] == offset {
+                return Some(place);
+            }
+            place += 1;
+        }
+        None
+    }
+
+    /// The place that is free, or that has not been used for longest.
+    fn oldest(&self) -> usize {
+        let (mut oldest, mut most) = (0, 0);
+        let mut place = 0;
+        while place < PLACES {
+            if self.offsets[place] == NONE {
+                return place;
+            }
+            let age = self.now.wrapping_sub(self.used[place]);
+            if age > most {
+                (oldest, most) = (place, age);
+            }
+            place += 1;
+        }
+        oldest
     }
 }
 
@@ -38,10 +73,6 @@ pub struct Cached<'a, F> {
     memory: &'a mut Memory,
 }
 
-fn place(offset: u32) -> usize {
-    (offset / PAGE_BYTES) as usize % PLACES
-}
-
 impl<'a, F: Flash> Cached<'a, F> {
     pub fn new(flash: F, memory: &'a mut Memory) -> Self {
         memory.offsets = [NONE; _];
@@ -54,23 +85,36 @@ impl<F: Flash> Flash for Cached<'_, F> {
         if words.len() != PAGE_WORDS || !offset.is_multiple_of(PAGE_BYTES) {
             return self.flash.read(offset, words);
         }
-        let place = place(offset);
-        let page = &mut self.memory.pages[place];
-        if self.memory.offsets[place] != offset {
-            self.memory.offsets[place] = NONE; // in case this fails halfway
-            self.flash.read(offset, page)?;
-            self.memory.offsets[place] = offset;
-        }
-        words.copy_from_slice(page);
+        let place = match self.memory.find(offset) {
+            Some(place) => place,
+            None => {
+                let place = self.memory.oldest();
+                self.memory.offsets[place] = NONE; // in case this fails halfway
+                self.flash.read(offset, &mut self.memory.pages[place])?;
+                self.memory.offsets[place] = offset;
+                place
+            }
+        };
+        self.memory.now = self.memory.now.wrapping_add(1);
+        self.memory.used[place] = self.memory.now;
+        words.copy_from_slice(&self.memory.pages[place]);
         Ok(())
     }
 
     fn write(&mut self, offset: u32, words: &[u32]) -> Result<(), Failed> {
-        let page = offset / PAGE_BYTES * PAGE_BYTES;
-        if self.memory.offsets[place(page)] == page {
-            self.memory.offsets[place(page)] = NONE;
+        let start = offset / PAGE_BYTES * PAGE_BYTES;
+        let place = self.memory.find(start);
+        let result = self.flash.write(offset, words);
+        if let Some(place) = place {
+            // The page is likely to be needed again soon, so it changes here in the same way.
+            let page = &mut self.memory.pages[place];
+            let changed = page.iter_mut().skip((offset - start) as usize / 4);
+            changed.zip(words).for_each(|(old, new)| *old &= new);
+            if result.is_err() {
+                self.memory.offsets[place] = NONE; // nobody knows what was written
+            }
         }
-        self.flash.write(offset, words)
+        result
     }
 
     fn erase_sector(&mut self, offset: u32) -> Result<(), Failed> {

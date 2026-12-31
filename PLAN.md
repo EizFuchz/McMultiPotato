@@ -17,7 +17,8 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **Next:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels come next.
+- **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
@@ -36,6 +37,31 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
 
+### v0.8.0: faster, and experience (in progress)
+
+Not released. Board 1 runs it.
+
+**The server got about twice as fast where a lot was built and blown up.** Each stored page can hold changes at any height of its chunk, so looking up one block meant reading up to 40 pages. A profiler showed where the rest of the time went: the second core looks thousands of times per second at what the first one is doing. It is not part of the firmware.
+
+- **The flash chip runs at 80 instead of 40 MHz.** The program is read from there while it runs, so everything gets faster. This was thought to need a new bootloader over USB. But the program can switch by itself at the start (`flash_speed.rs`). It compares 72 KB before and after, four times, and goes back to 40 MHz if a single bit is different. This takes 37 ms.
+- **The server remembers at which heights each page has changes** (one bit for every 4 layers, one byte for each page). Most lookups only need a few layers now, and leave out the other pages.
+- **The cache keeps the 32 pages that were used last**, and stays right when a page gets another change. Before, a change threw its page out.
+- **Packing the pages of a chunk took 45 ms**, nearly all of it for moving data in memory: the chip's own function moves single bytes if the source and the target overlap. Now a plain loop does that.
+- **Finding the block that a state belongs to** starts in a table instead of searching through all 1,286 blocks.
+- **Some iterators became plain loops.** The compiler is told to save space, so it does not merge them into one loop, and each step costs several function calls.
+- **The memory for the new index** comes from work that needs a lot of the stack and can wait: what is in an open chest is stored one tick after the chest is gone.
+
+| Measured on board 1, whose world was much changed | v0.7.1 | now |
+|---|---|---|
+| Looking up a few layers of a chunk with 35 pages | 1.6 ms | 0.26 ms |
+| 27 TNT, three times: 99% of all ticks are late by at most | 49 to 51 ms | 23 ms |
+| 27 TNT, three times: the latest tick | 97 to 155 ms | 40 ms |
+| Reading a page of the world from flash | 41 µs | 28 µs |
+| Free on the stack at the deepest calls | 2.7 KB | 3.2 KB |
+| Size of the firmware | 1,083 KB | 1,092 KB |
+
+**Not tried:** four data lines for the flash chip instead of two. That needs a permanent setting in the chip, which is different for each manufacturer.
+
 ### v0.7.1: an installer
 
 Released on 2026-12-31. The server itself is the same as in v0.7.0.
@@ -46,7 +72,7 @@ Released on 2026-12-31. The server itself is the same as in v0.7.0.
 - **Firmware built with an `sdkconfig` still contains its own settings** and uses those. It also stores them, so that a published version can follow.
 - **`slot` in the status tells which program slot is running.** An update that worked always changes it, so the installer and `wifi-bench` notice when the bootloader went back to the version before.
 - **Files are named after the Minecraft version**, such as `multipotato-v0.8.0-mc26.3.bin`. The installer asks for the Minecraft version if there are several.
-- **Boards with v0.7.0 or older have no stored settings.** Their next update has to be built with `sdkconfig` and their own update key. A published version would not find the network, and without the new bootloader it would take USB to get the board back. Of our boards, only board 2 still has to take this step.
+- **Boards with v0.7.0 or older have no stored settings.** Their next update has to be built with `sdkconfig` and their own update key. A published version would not find the network, and without the new bootloader it would take USB to get the board back. All our boards have done this step.
 - **Most ports serve one connection at a time.** Asking for the status twice in a row was refused in 21 of 40 tries, which stopped updates over Wi-Fi. The installer and `wifi-bench` now try again for up to 2 seconds.
 - **GitHub builds everything** (`.github/workflows/build.yml`). A tag `v*` adds the files to its release. Pushing to `milestone-*` or `mc-*` replaces the files of the pre-release `dev`, one for each Minecraft version. The licences of all libraries come along. Code for 26.4.1 on a branch `mc-26.4.1` would be offered next to 26.3.
 
@@ -123,7 +149,7 @@ Crossbows, tipped and spectral arrows are still missing, and arrows don't ring b
 | Two simulated players who shoot at each other and throw everything for 40 seconds on the board | 99% of ticks at most 11 ms late, the latest 21 ms, and the original game's code reads all packets |
 | A cube of 27 TNT with two simulated players on the board, three times | all explode, 99% of ticks at most 40 ms late, and the original game's code reads all packets |
 | The same with the installer's version, in a nearly empty world | no tick more than 34 ms late |
-| The same where a lot was blown up and rebuilt before, three times | 99% of ticks at most 51 ms late, the latest 155 ms. **Still to be improved:** looking up blocks takes longer there |
+| The same where a lot was blown up and rebuilt before, three times | 99% of ticks at most 51 ms late, the latest 155 ms. Looking up blocks takes longer there. v0.8.0 improves that |
 | A cube of 64 TNT | all explode, in 21 seconds |
 | Size of the firmware | 1,079 of 1,280 KB: 11 KB more for beds, 7 for bows, 9 for TNT |
 | Deepest calls on the first core | need 14.8 of the 17.6 KB of stack |
@@ -496,7 +522,7 @@ What made the difference, starting from 54 kB/s with frequent timeouts:
 
 The ESP-IDF version of the test was about 20% faster than Rust before step 3 and has not been compared since.
 
-**Not tried:** another Wi-Fi channel (the network uses channel 6), and 80 MHz flash, which needs a flash with BOOT held.
+**Not tried:** another Wi-Fi channel (the network uses channel 6), and 80 MHz flash. v0.8.0 has it.
 
 ### Milestone 2 results (2026-12-30)
 
@@ -587,7 +613,7 @@ Measured with two simulated players on the second board.
 - **Wi-Fi speed did not suffer:** 1,039 kB/s with 1 stream, 2,078 with 4, and 366 receiving.
 - **Stacks have space left.** At most 8 of 19 KB are used on the first core, and 6 of 12 KB on the second.
 
-**Not tried:** 8 players (the stretch goal), which needs smaller network buffers for each of them, and 80 MHz flash, which needs a flash with BOOT held.
+**Not tried:** 8 players (the stretch goal), which needs smaller network buffers for each of them, and 80 MHz flash. v0.8.0 has it.
 
 ## Goal
 

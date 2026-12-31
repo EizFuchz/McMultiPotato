@@ -118,6 +118,8 @@ pub struct Player {
     pub life: u8,
     /// The block that is open, and whether the client doesn't know that yet.
     pub opened: Option<Opened>,
+    /// What the player had open, until it is stored.
+    closed: Option<Opened>,
     pub has_new_window: bool,
     /// The sign that the player may write on, and whether it is about its front.
     pub(crate) writing: Option<(Pos, bool)>,
@@ -250,6 +252,7 @@ impl Player {
 /// The largest parts of a game. They need a place of their own from the beginning, because the stack
 /// of a small board has no space for them, not even for a moment.
 pub struct Parts {
+    players: [Option<Player>; MAX_PLAYERS],
     news: News,
     pile: Pile,
     containers: Containers,
@@ -266,6 +269,7 @@ pub struct Parts {
 impl Parts {
     pub const fn new() -> Self {
         Self {
+            players: [const { None }; _],
             news: News::new(),
             pile: Pile::new(),
             containers: Containers::new(),
@@ -291,7 +295,7 @@ pub struct Game<'a, F> {
     pub world: World<'a, F>,
     /// Where players appear: the block at their feet.
     pub spawn: (i32, i32, i32),
-    pub players: [Option<Player>; MAX_PLAYERS],
+    pub players: &'a mut [Option<Player>; MAX_PLAYERS],
     pub news: &'a mut News,
     pub pile: &'a mut Pile,
     pub falling: FallingBlocks,
@@ -322,6 +326,7 @@ impl<'a, F: Flash> Game<'a, F> {
     /// The `parts` must be new.
     pub fn new(seed: u32, edits: Edits<'a, F>, parts: &'a mut Parts) -> Self {
         let Parts {
+            players,
             news,
             pile,
             containers,
@@ -343,7 +348,7 @@ impl<'a, F: Flash> Game<'a, F> {
         Self {
             spawn: world.terrain.spawn(),
             world,
-            players: [const { None }; MAX_PLAYERS],
+            players,
             news,
             pile,
             falling: FallingBlocks::new(),
@@ -428,6 +433,7 @@ impl<'a, F: Flash> Game<'a, F> {
             gone: false,
             life: 0,
             opened: None,
+            closed: None,
             has_new_window: false,
             writing: None,
             has_new_sign: false,
@@ -510,6 +516,7 @@ impl<'a, F: Flash> Game<'a, F> {
     /// may have moved from one to the other.
     #[inline(never)]
     pub(crate) fn save(&mut self, slot: usize) -> Result<(), Failed> {
+        self.store_closed(slot)?;
         let Some(player) = &self.players[slot] else {
             return Ok(());
         };
@@ -590,7 +597,11 @@ impl<'a, F: Flash> Game<'a, F> {
             self.tell_time();
         }
         self.pile.tick(&mut self.world);
-        let mut result = self.sleep();
+        let mut result = Ok(());
+        for slot in 0..MAX_PLAYERS {
+            result = result.and(self.store_closed(slot));
+        }
+        result = result.and(self.sleep());
         result = result.and(self.let_fall()).and(self.burn());
         result = result.and(self.cook()).and(self.go_on());
         result = result.and(self.flow());
@@ -714,18 +725,38 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Closes a player's window, and stores what was in it.
     pub fn close(&mut self, slot: usize) -> Result<(), Failed> {
+        self.shut(slot);
+        self.store_closed(slot)
+    }
+
+    /// Closes a player's window. What was in it is stored in the next tick, because that needs a
+    /// lot of the stack, and this can happen deep inside of other work.
+    pub(crate) fn shut(&mut self, slot: usize) {
         self.with_inventory(slot, |inventory, thrown| inventory.close(thrown));
         let player = self.players[slot].as_mut();
         let Some(opened) = player.and_then(|player| player.opened.take()) else {
-            return Ok(());
+            return;
         };
         if opened.kind == Kind::CraftingTable {
-            return Ok(());
+            return;
         }
         self.move_lid(&opened, false);
+        if let Some(player) = &mut self.players[slot] {
+            player.closed = Some(opened);
+        }
+    }
+
+    /// Stores what a player had open, and the player as well, because items may have moved from one
+    /// to the other.
+    #[inline(never)]
+    fn store_closed(&mut self, slot: usize) -> Result<(), Failed> {
+        let player = self.players[slot].as_mut();
+        let Some(opened) = player.and_then(|player| player.closed.take()) else {
+            return Ok(());
+        };
         let edits = &mut self.world.edits;
         let others = self.players.iter().flatten();
-        let others = others.filter_map(|player| player.opened.as_ref());
+        let others = others.flat_map(|player| player.opened.iter().chain(&player.closed));
         let result = self.containers.close(edits, &opened, others);
         match &self.players[slot] {
             Some(player) => result.and(player.save(edits)),
@@ -854,11 +885,10 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Lets the contents of a block fall out that was removed.
     fn spill(&mut self, at: Pos) -> Result<(), Failed> {
-        let mut result = Ok(());
         for slot in 0..MAX_PLAYERS {
             let opened = self.players[slot].as_ref().and_then(|p| p.opened);
             if opened.is_some_and(|opened| opened.blocks().any(|block| block == at)) {
-                result = result.and(self.close(slot));
+                self.shut(slot);
             }
         }
         for stack in self.containers.clear(&mut self.world.edits, at)? {
@@ -866,7 +896,7 @@ impl<'a, F: Flash> Game<'a, F> {
                 self.drop_from(at, stack);
             }
         }
-        result
+        Ok(())
     }
 
     /// Lets one tick pass for sand and the like.

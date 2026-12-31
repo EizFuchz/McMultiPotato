@@ -2,12 +2,15 @@
 //!
 //! The flash is divided into pages of 256 bytes, and each page belongs to one chunk. A change is
 //! stored by writing 4 bytes to the next free place in its chunk's newest page, which needs no
-//! erasing. RAM only holds lists of which pages belong together.
+//! erasing. RAM only holds lists of which pages belong together, and roughly which heights each of
+//! them is about.
 //!
 //! The pages of a chunk are numbered, and a change in a higher page beats one in a lower page.
 //! Copies made to regain space keep to that order, so it does no harm if a power cut leaves both the
 //! copy and the original. A change counts once a separate bit has been cleared, which flash does
 //! completely or not at all.
+
+use core::ops::{Range, RangeInclusive};
 
 use crate::terrain::MIN_Y;
 
@@ -30,6 +33,8 @@ const BLANK: u32 = u32::MAX;
 /// Positions in a chunk, and the space for block states that this leaves in 32 bits.
 const POSITIONS: u32 = 24 * 4096;
 const STATES: u32 = u32::MAX / POSITIONS;
+/// What a change can be.
+const ANY: Range<u32> = 0..POSITIONS * STATES;
 const _: () = assert!(crate::generated::ids::BLOCK_STATES <= STATES);
 
 /// The most numbers that [`Edits::store_numbers`] can keep in one chunk.
@@ -73,9 +78,12 @@ pub struct Index {
     free: Pages,
     /// Pages in the lists. What is neither free nor live is waste.
     live: Pages,
+    /// At which heights a page has changes. Without this, looking up one block would mean reading
+    /// all pages of its chunk, and there are dozens where a lot was built.
+    bands: [Bands; MAX_PAGES],
 }
 
-const LISTS: usize = 2048;
+const LISTS: usize = 1024;
 /// A link holds a page number in its lowest bits, and above it 3 bits of the chunk's hash, which
 /// save most of the needless comparisons.
 const PAGE_BITS: u32 = 13;
@@ -88,6 +96,7 @@ impl Index {
             links: [END; _],
             free: Pages::new(),
             live: Pages::new(),
+            bands: [Bands(0); _],
         }
     }
 }
@@ -129,17 +138,71 @@ impl Pages {
     }
 }
 
+/// Heights in a chunk, one bit for each 4 layers. Those that are 32 layers apart share one.
+#[derive(Clone, Copy)]
+struct Bands(u8);
+
+impl Bands {
+    const ALL: Self = Self(u8::MAX);
+    /// Turns the number of a position into that of its 4 layers.
+    const SHIFT: u32 = 10;
+
+    /// Those of a range of positions, which must not be empty.
+    fn of(positions: &Range<u32>) -> Self {
+        let first = positions.start >> Self::SHIFT;
+        let last = (positions.end - 1) >> Self::SHIFT;
+        match last - first {
+            more @ 0..7 => Self((((2u32 << more) - 1) as u8).rotate_left(first % 8)),
+            _ => Self::ALL,
+        }
+    }
+
+    /// Those of some changes.
+    fn of_changes(words: &[u32]) -> Self {
+        Self(words.iter().fold(0, |bands, word| {
+            bands | 1 << ((word / STATES) >> Self::SHIFT & 7)
+        }))
+    }
+
+    /// Adds what is right above and below.
+    fn and_beside(self) -> Self {
+        Self(self.0 | self.0.rotate_left(1) | self.0.rotate_right(1))
+    }
+
+    /// Whether a page with changes at some heights matters for whoever looks for these.
+    fn want(self, page: Self) -> bool {
+        self.0 & page.0 != 0 || self.0 == u8::MAX // even if it is empty
+    }
+}
+
 /// Goes through the pages of one chunk, from the newest to the oldest.
 struct Walk {
     chunk: Chunk,
+    /// Pages without changes at these heights are left out.
+    bands: Bands,
     /// The link to follow next.
     next: usize,
+    /// The page that was found last.
+    words: Page,
 }
 
 impl Walk {
     fn new(chunk: Chunk) -> Self {
-        let next = hash(chunk) as usize % LISTS;
-        Self { chunk, next }
+        Self::at(chunk, Bands::ALL)
+    }
+
+    fn at(chunk: Chunk, bands: Bands) -> Self {
+        Self {
+            chunk,
+            bands,
+            next: hash(chunk) as usize % LISTS,
+            words: [0; _],
+        }
+    }
+
+    /// The number in the header of the page that was found last.
+    fn number(&self) -> u32 {
+        self.words[2]
     }
 }
 
@@ -148,13 +211,6 @@ struct Found {
     page: u16,
     /// The link that leads to it.
     link: usize,
-    words: Page,
-}
-
-impl Found {
-    fn number(&self) -> u32 {
-        self.words[2]
-    }
 }
 
 /// The changes of several pages, without outdated ones, sorted by position.
@@ -176,9 +232,13 @@ impl<const SIZE: usize> Batch<SIZE> {
     /// Adds a change, unless there is a newer one at the same position. The newest come first.
     fn add(&mut self, word: u32) {
         if let Err(i) = self.find(word) {
-            self.words.copy_within(i..self.len, i + 1);
-            self.words[i] = word;
             self.len += 1;
+            // Not with `copy_within`, because the ESP32 moves single bytes for that, which took
+            // most of the time.
+            let mut next = word;
+            for place in &mut self.words[i..self.len] {
+                next = core::mem::replace(place, next);
+            }
         }
     }
     fn remove(&mut self, word: u32) {
@@ -268,14 +328,41 @@ fn chunk_of(words: &[u32], seed: u32) -> Option<Chunk> {
     (header(chunk, words[2], seed) == words[..4]).then_some(chunk)
 }
 
-/// The changes on a page as they are stored, the newest first.
-fn changes(page: &Page) -> impl Iterator<Item = u32> {
-    let used = !(u64::from(page[USED]) | u64::from(page[USED + 1]) << 32);
-    (0..PLACES)
-        .rev()
-        .filter(move |i| used >> i & 1 != 0)
-        .map(|i| page[HEADER_WORDS + i])
-        .filter(|&word| word < POSITIONS * STATES)
+/// Calls `act` with the changes on a page as they are stored, the newest first.
+fn each_change(page: &Page, mut act: impl FnMut(u32)) {
+    find_change(page, &ANY, |word| {
+        act(word);
+        false
+    });
+}
+
+/// Goes through those changes on a page that are in a range, the newest first, until `is_it`
+/// returns true. Returns whether it did.
+///
+/// This runs for thousands of changes in some ticks, so it is as plain as possible: comparing is
+/// much faster than taking a change apart, and iterators become slow function calls because the
+/// compiler is told to save space.
+#[inline(always)]
+fn find_change(page: &Page, range: &Range<u32>, mut is_it: impl FnMut(u32) -> bool) -> bool {
+    let (start, count) = (range.start, range.end - range.start);
+    let mut place = PLACES;
+    while place > 0 {
+        place -= 1;
+        let word = page[HEADER_WORDS + place];
+        if word.wrapping_sub(start) < count
+            && page[USED + place / 32] >> (place % 32) & 1 == 0
+            && is_it(word)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The numbers of all positions at some heights.
+fn positions(heights: RangeInclusive<i32>) -> Range<u32> {
+    let layer = |y: i32| (y.saturating_sub(MIN_Y)).clamp(0, 384) as u32;
+    layer(*heights.start()) << 8..layer(heights.end().saturating_add(1)) << 8
 }
 
 /// The first place on a page that can take a change.
@@ -350,11 +437,16 @@ impl<'a, F: Flash> Edits<'a, F> {
                 let mut link = walk.next;
                 while let Some(other) = edits.next(&mut walk)? {
                     link = other.link;
-                    if other.number() <= words[2] {
+                    if walk.number() <= words[2] {
                         break;
                     }
                     link = link_after(other.page);
                 }
+                let mut bands = 0;
+                each_change(&edits.read(page)?, |word| {
+                    bands |= Bands::of_changes(&[word]).0
+                });
+                edits.index.bands[usize::from(page)] = Bands(bands);
                 edits.insert(page, link, chunk);
                 edits.cursor = page;
             }
@@ -370,13 +462,19 @@ impl<'a, F: Flash> Edits<'a, F> {
     /// The state of a block, if it was changed.
     pub fn get(&mut self, x: i32, y: i32, z: i32) -> Result<Option<u16>, Failed> {
         let wanted = position(x, y, z);
-        let mut walk = Walk::new((x >> 4, z >> 4));
-        while let Some(found) = self.next(&mut walk)? {
-            if let Some(word) = changes(&found.words).find(|word| word / STATES == wanted) {
-                return Ok(Some((word % STATES) as u16));
+        let mut walk = Walk::at((x >> 4, z >> 4), Bands::of(&(wanted..wanted + 1)));
+        let range = wanted * STATES..(wanted + 1) * STATES;
+        let mut state = None;
+        while self.next(&mut walk)?.is_some() {
+            let found = find_change(&walk.words, &range, |word| {
+                state = Some((word - range.start) as u16);
+                true
+            });
+            if found {
+                break;
             }
         }
-        Ok(None)
+        Ok(state)
     }
 
     /// The chunk that a page belongs to, if it is in use.
@@ -398,29 +496,29 @@ impl<'a, F: Flash> Edits<'a, F> {
     /// Looks up everything about the changes on a page at once, which takes far less time than one
     /// after the other.
     pub fn review(&mut self, chunk: Chunk, page: u16, stored: &Stored) -> Result<Review, Failed> {
-        const LAYER: u32 = 256;
+        const LAYER: u32 = 256 * STATES;
         const NONE: usize = 0xFF;
         let hash = |position: u32| ((position ^ position >> 8) & 0xFF) as usize;
         // The places with the same hash, as lists that start in `first`.
         let mut first = [NONE as u8; 256];
         let mut next = [NONE as u8; PLACES];
+        let (mut lowest, mut highest) = (u32::MAX, 0);
         for (place, next) in next.iter_mut().enumerate() {
             if let Some((position, _)) = stored.change(place) {
                 *next = core::mem::replace(&mut first[hash(position)], place as u8);
+                (lowest, highest) = (lowest.min(position), highest.max(position));
             }
         }
-        let places = |position: u32| {
+        // Calls `found` with all places that have the position of a change.
+        let places = |word: u32, found: &mut dyn FnMut(usize)| {
+            let position = word / STATES;
             let mut place = usize::from(first[hash(position)]);
-            core::iter::from_fn(move || {
-                while place != NONE {
-                    let now = place;
-                    place = next[now].into();
-                    if stored.change(now).is_some_and(|(p, _)| p == position) {
-                        return Some(now);
-                    }
+            while place != NONE {
+                if stored.0[HEADER_WORDS + place].wrapping_sub(position * STATES) < STATES {
+                    found(place);
                 }
-                None
-            })
+                place = next[place].into();
+            }
         };
 
         let mut review = Review {
@@ -429,43 +527,68 @@ impl<'a, F: Flash> Edits<'a, F> {
             below: [None; _],
         };
         let mut found = 0u64;
-        let mut walk = Walk::new(chunk);
+        let own = self.index.bands[usize::from(page)];
+        let mut walk = Walk::at(chunk, own.and_beside());
+        // Everything that is not right above, below or at one of the changes.
+        let near = lowest.saturating_mul(STATES).saturating_sub(LAYER)
+            ..((highest + 1) * STATES + LAYER).min(ANY.end);
         while let Some(other) = self.next(&mut walk)? {
-            let there = Stored(other.words);
-            for place in (0..PLACES).rev() {
-                let Some((position, state)) = there.change(place) else {
-                    continue;
-                };
-                for i in places(position) {
-                    if found >> i & 1 == 0 && (other.page, place) == (page, i) {
+            find_change(&walk.words, &near, |word| {
+                let state = Some((word % STATES) as u16);
+                // If the page has several at the same position, the newest comes first.
+                let mut is_first = other.page == page;
+                places(word, &mut |i| {
+                    let is_new = found >> i & 1 == 0;
+                    if is_first && is_new && stored.0[HEADER_WORDS + i] == word {
                         review.newest |= 1 << i;
                     }
+                    is_first = false;
                     found |= 1 << i;
-                }
-                for i in places(position.wrapping_sub(LAYER)) {
-                    review.above[i].get_or_insert(state);
-                }
-                for i in places(position + LAYER) {
-                    review.below[i].get_or_insert(state);
-                }
-            }
+                });
+                places(word.wrapping_sub(LAYER), &mut |i| {
+                    review.above[i] = review.above[i].or(state);
+                });
+                places(word + LAYER, &mut |i| {
+                    review.below[i] = review.below[i].or(state);
+                });
+                false
+            });
         }
         Ok(review)
     }
 
-    /// Goes through the changes in a chunk like [`Edits::for_each`], but stops after the page with
-    /// a change for which `is_wanted` returns true. Returns whether there was one.
+    /// Goes through the changes in a chunk like [`Edits::for_each_at`], but stops after the page
+    /// with a change for which `is_wanted` returns true. Returns whether there was one.
     pub fn search(
         &mut self,
         chunk: Chunk,
+        heights: RangeInclusive<i32>,
         mut is_wanted: impl FnMut(u32, u16) -> bool,
     ) -> Result<bool, Failed> {
-        let mut walk = Walk::new(chunk);
-        while let Some(page) = self.next(&mut walk)? {
+        self.look_through(chunk, positions(heights), &mut is_wanted)
+    }
+
+    /// Goes through the changes in a range of positions, up to the end of the page with the first
+    /// one for which `is_wanted` returns true. This exists only once, because the compiler would
+    /// make a copy for each caller otherwise.
+    #[inline(never)]
+    fn look_through(
+        &mut self,
+        chunk: Chunk,
+        positions: Range<u32>,
+        is_wanted: &mut dyn FnMut(u32, u16) -> bool,
+    ) -> Result<bool, Failed> {
+        if positions.is_empty() {
+            return Ok(false);
+        }
+        let mut walk = Walk::at(chunk, Bands::of(&positions));
+        let range = positions.start * STATES..positions.end * STATES;
+        while self.next(&mut walk)?.is_some() {
             let mut found = false;
-            for word in changes(&page.words) {
+            find_change(&walk.words, &range, |word| {
                 found |= is_wanted(word / STATES, (word % STATES) as u16);
-            }
+                false
+            });
             if found {
                 return Ok(true);
             }
@@ -475,15 +598,22 @@ impl<'a, F: Flash> Edits<'a, F> {
 
     /// Calls `found` with the position and state of every change in a chunk, the newest first.
     /// Only the first one for each position counts.
-    pub fn for_each(
+    pub fn for_each(&mut self, chunk: Chunk, found: impl FnMut(u32, u16)) -> Result<(), Failed> {
+        self.for_each_at(chunk, MIN_Y..=MIN_Y + 383, found)
+    }
+
+    /// The same for the changes at some heights. That takes far less time than all of them.
+    pub fn for_each_at(
         &mut self,
         chunk: Chunk,
+        heights: RangeInclusive<i32>,
         mut found: impl FnMut(u32, u16),
     ) -> Result<(), Failed> {
-        let mut walk = Walk::new(chunk);
-        while let Some(page) = self.next(&mut walk)? {
-            changes(&page.words).for_each(|word| found(word / STATES, (word % STATES) as u16));
-        }
+        let mut found = |position, state| {
+            found(position, state);
+            false
+        };
+        self.look_through(chunk, positions(heights), &mut found)?;
         Ok(())
     }
 
@@ -500,10 +630,11 @@ impl<'a, F: Flash> Edits<'a, F> {
     /// Stores several changes, in one go as far as they fit on the same page.
     fn put(&mut self, chunk: Chunk, mut words: &[u32]) -> Result<(), Failed> {
         while !words.is_empty() {
-            let space = self.newest(chunk)?.and_then(|newest| {
-                let place = blank_place(&newest.words)?;
+            let mut walk = Walk::new(chunk);
+            let space = self.next(&mut walk)?.and_then(|newest| {
+                let place = blank_place(&walk.words)?;
                 let blank = |word: &&u32| **word == BLANK;
-                let places = newest.words[HEADER_WORDS + place..].iter();
+                let places = walk.words[HEADER_WORDS + place..].iter();
                 Some((newest.page, place, places.take_while(blank).count()))
             });
             let (page, place, space) = match space {
@@ -512,6 +643,7 @@ impl<'a, F: Flash> Edits<'a, F> {
             };
             let (now, later) = words.split_at(words.len().min(space));
             let at = |word: usize| offset(page) + word as u32 * 4;
+            self.index.bands[usize::from(page)].0 |= Bands::of_changes(now).0;
             self.flash.write(at(HEADER_WORDS + place), now)?;
             // Only now do the changes count.
             let used = !(((1u64 << now.len()) - 1) << place);
@@ -534,10 +666,13 @@ impl<'a, F: Flash> Edits<'a, F> {
         let page = self.allocate()?;
         self.steps = (self.steps + 32).min(1024);
         // Making space can move the chunk's pages, so look at them only now.
-        let number = self.newest(chunk)?.map_or(0, |newest| newest.number() + 1);
+        let mut walk = Walk::new(chunk);
+        let newest = self.next(&mut walk)?;
+        let number = newest.map_or(0, |_| walk.number() + 1);
         self.index.free.remove(page);
         let header = header(chunk, number, self.seed);
         self.flash.write(offset(page), &header)?;
+        self.index.bands[usize::from(page)] = Bands(0);
         self.insert(page, Walk::new(chunk).next, chunk);
         self.grown.get_or_insert((chunk, 0));
         Ok(page)
@@ -642,10 +777,7 @@ impl<'a, F: Flash> Edits<'a, F> {
         Ok(words)
     }
 
-    fn newest(&mut self, chunk: Chunk) -> Result<Option<Found>, Failed> {
-        self.next(&mut Walk::new(chunk))
-    }
-
+    /// Reads the next page into the walk itself, because copying it takes a while.
     fn next(&mut self, walk: &mut Walk) -> Result<Option<Found>, Failed> {
         let hash = hash(walk.chunk);
         loop {
@@ -656,10 +788,12 @@ impl<'a, F: Flash> Edits<'a, F> {
             }
             let page = page_of(target);
             walk.next = link_after(page);
-            if target == link_to(page, hash) {
-                let words = self.read(page)?;
-                if chunk_of(&words, self.seed) == Some(walk.chunk) {
-                    return Ok(Some(Found { page, link, words }));
+            if target == link_to(page, hash) && walk.bands.want(self.index.bands[usize::from(page)])
+            {
+                self.reads = self.reads.wrapping_add(1);
+                self.flash.read(offset(page), &mut walk.words)?;
+                if chunk_of(&walk.words, self.seed) == Some(walk.chunk) {
+                    return Ok(Some(Found { page, link }));
                 }
             }
         }
@@ -763,19 +897,19 @@ impl<'a, F: Flash> Edits<'a, F> {
             return Err(Failed::Broken); // it was fine before
         };
         let mut batch = Batch::<PLACES>::new();
-        changes(&words).for_each(|word| batch.add(word));
+        each_change(&words, |word| batch.add(word));
         let mut walk = Walk::new(chunk);
         let mut is_newest = true;
         while let Some(found) = self.next(&mut walk)? {
             if found.page != page {
-                changes(&found.words).for_each(|word| batch.remove(word));
+                each_change(&walk.words, |word| batch.remove(word));
                 is_newest = false;
                 continue;
             }
             let mut link = found.link;
             if batch.len > 0 {
                 // The newest page may get more changes, so its copy has to beat the original.
-                let number = found.number() + u32::from(is_newest);
+                let number = walk.number() + u32::from(is_newest);
                 link =
                     link_after(self.write_page(chunk, number, &batch.words[..batch.len], link)?);
             }
@@ -802,6 +936,7 @@ impl<'a, F: Flash> Edits<'a, F> {
         let used = !((1u64 << changes.len()) - 1);
         let used = [used as u32, (used >> 32) as u32];
         self.flash.write(offset(page) + USED as u32 * 4, &used)?;
+        self.index.bands[usize::from(page)] = Bands::of_changes(changes);
         self.insert(page, link, chunk);
         Ok(page)
     }
@@ -866,14 +1001,14 @@ impl<'a, F: Flash> Edits<'a, F> {
 
         let mut batch = Batch::<{ BATCH * PLACES }>::new();
         for &page in pages {
-            changes(&self.read(page)?).for_each(|word| batch.add(word));
+            each_change(&self.read(page)?, |word| batch.add(word));
         }
         // What newer pages have replaced is outdated too.
         let mut walk = Walk::new(chunk);
         let first = loop {
             match self.next(&mut walk)? {
                 Some(found) if pages.first() == Some(&found.page) => break found,
-                Some(newer) => changes(&newer.words).for_each(|word| batch.remove(word)),
+                Some(_) => each_change(&walk.words, |word| batch.remove(word)),
                 None => return Ok(no_gain),
             }
         };
@@ -886,7 +1021,7 @@ impl<'a, F: Flash> Edits<'a, F> {
         // The copies are all at different positions, so one number is enough. It beats all the
         // originals except for the first, which has nothing that contradicts the copies.
         for part in batch.words[..batch.len].chunks(PLACES) {
-            self.write_page(chunk, first.number(), part, first.link)?;
+            self.write_page(chunk, walk.number(), part, first.link)?;
         }
         let mut link = first.link;
         while self.index.links[link] != END {

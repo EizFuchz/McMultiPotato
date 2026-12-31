@@ -23,7 +23,7 @@ use crate::status::{self, write_all};
 
 /// While one chunk is being sent, the next one can already be worked out for someone else.
 const BUFFERS: usize = 2;
-const STACK_BYTES: usize = 8 * 1024;
+const STACK_BYTES: usize = 7 * 1024;
 
 type Buffer = [u8; SEND_BUFFER];
 

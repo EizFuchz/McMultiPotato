@@ -129,18 +129,21 @@ fn is_outside(i: usize) -> bool {
 
 fn load<F: Flash>(cells: &mut Cells, corner: Pos, world: &mut World<F>) -> Result<(), Failed> {
     *cells = [cell::NATURAL; _];
+    let heights = corner.y..=corner.y + SIZE[1] - 1;
     for chunk in chunks(corner, SIZE) {
-        world.edits.for_each(chunk, |position, state| {
-            let at = pos_of(chunk, position);
-            let offset = [at.x - corner.x, at.y - corner.y, at.z - corner.z];
-            if (0..3).all(|i| (0..SIZE[i]).contains(&offset[i])) {
-                let [x, y, z] = offset.map(|c| c as usize);
-                let cell = &mut cells[y * LAYER + z * SIDE + x];
-                if *cell == cell::NATURAL {
-                    *cell = look(state);
+        world
+            .edits
+            .for_each_at(chunk, heights.clone(), |position, state| {
+                let at = pos_of(chunk, position);
+                let offset = [at.x - corner.x, at.y - corner.y, at.z - corner.z];
+                if (0..3).all(|i| (0..SIZE[i]).contains(&offset[i])) {
+                    let [x, y, z] = offset.map(|c| c as usize);
+                    let cell = &mut cells[y * LAYER + z * SIDE + x];
+                    if *cell == cell::NATURAL {
+                        *cell = look(state);
+                    }
                 }
-            }
-        })?;
+            })?;
     }
     Ok(())
 }

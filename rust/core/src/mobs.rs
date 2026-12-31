@@ -821,7 +821,7 @@ mod event {
 impl<F: Flash> Game<'_, F> {
     fn people(&self) -> People {
         let mut people = [None; MAX_PLAYERS];
-        for (slot, (person, player)) in people.iter_mut().zip(&self.players).enumerate() {
+        for (slot, (person, player)) in people.iter_mut().zip(self.players.iter()).enumerate() {
             let player = player.as_ref().filter(|player| player.death.is_none());
             *person = player.map(|player| {
                 let item = |other| player.inventory.get(player.inventory.hand(other)).item;

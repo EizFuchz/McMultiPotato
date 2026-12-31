@@ -358,10 +358,17 @@ impl<F: Flash> Game<'_, F> {
 
     #[inline(never)]
     fn die(&mut self, slot: usize, cause: Cause) {
-        const MEMORY: u32 = 100;
         self.stop_digging(slot);
         // The next one who changes something there reports what goes wrong.
-        let _ = self.get_up(slot).and(self.close(slot));
+        let _ = self.get_up(slot);
+        self.shut(slot);
+        self.fall_dead(slot, cause);
+    }
+
+    /// On its own, because getting up before this needs a lot of the stack already.
+    #[inline(never)]
+    fn fall_dead(&mut self, slot: usize, cause: Cause) {
+        const MEMORY: u32 = 100;
         let Some(player) = &mut self.players[slot] else {
             return;
         };

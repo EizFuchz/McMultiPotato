@@ -450,6 +450,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// Lets a crop or stem get riper if it is lucky, or a ripe stem grow a fruit. With
     /// `is_certain`, it needs no luck.
+    #[inline(never)]
     fn ripen(&mut self, at: Pos, state: u16, is_certain: bool) -> Result<(), Failed> {
         const ALL: u32 = 1 << 16;
         let block = Block::of(state);
@@ -496,6 +497,7 @@ impl<F: Flash> Game<'_, F> {
     ///
     /// In the original game they count to 16 for that. Here it is only from 0 to 8 to the next
     /// block, with a chance of one in eight each, which needs fewer changes to be stored.
+    #[inline(never)]
     fn grow_up(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
         const HALF: u8 = 8;
         const HIGHEST: i32 = 3;
@@ -536,6 +538,7 @@ impl<F: Flash> Game<'_, F> {
         Draft::new(&mut self.world).can_grow(at, plant)
     }
 
+    #[inline(never)]
     fn water_or_dry(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
         const WET: u8 = 7;
         let block = Block::of(state);
@@ -561,6 +564,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Whether there is water within 4 blocks of farmland, on the same level or one higher.
+    #[inline(never)]
     fn is_near_water(&mut self, at: Pos) -> Result<bool, Failed> {
         const REACH: i32 = 4;
         for water in self.growth.water.into_iter().flatten() {
@@ -591,6 +595,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Lets grass spread to a block of dirt, if there is some around.
+    #[inline(never)]
     fn overgrow(&mut self, at: Pos, above: u16) -> Result<(), Failed> {
         const KINDS: [u16; 2] = [GRASS_BLOCK, MYCELIUM];
         const AROUND: [i32; 3] = [3, 5, 3];
@@ -656,7 +661,13 @@ impl<F: Flash> Game<'_, F> {
         if block.get(sapling, Property::Stage) == Some(0) {
             return self.change(at, block.with(sapling, Property::Stage, 1));
         }
-        let plan = plan_tree(block.default, at, &mut self.world, &mut self.random)?;
+        self.plant_tree(at, block)
+    }
+
+    /// On its own, because it needs a lot of the stack.
+    #[inline(never)]
+    fn plant_tree(&mut self, at: Pos, sapling: &Block) -> Result<(), Failed> {
+        let plan = plan_tree(sapling.default, at, &mut self.world, &mut self.random)?;
         if let Some((plan, states)) = plan {
             self.world.fill(&plan, &states)?;
             self.show_all(&plan, &states);

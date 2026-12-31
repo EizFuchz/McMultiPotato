@@ -230,6 +230,72 @@ fn a_review_finds_the_newest_changes_and_their_neighbours() {
     }
 }
 
+/// Looking at some heights finds the same as looking at everything, but reads less.
+#[test]
+fn some_heights_need_fewer_reads() {
+    const SECTORS: usize = 64;
+    const CHUNK: (i32, i32) = (3, -2);
+    let chip = new_chip(SECTORS, u32::MAX);
+    let mut index = Index::new();
+    let mut edits = Edits::open(chip.clone(), SECTORS as u16, 1, &mut index).unwrap();
+    let (mut model, mut random) = (BTreeMap::new(), Random(21));
+    // A tower that grows from the bottom to the top of the world, with some changes elsewhere.
+    for layer in 0..384 {
+        for i in 0..30 {
+            let is_elsewhere = i == 0 && layer % 4 == 0;
+            let layer = if is_elsewhere {
+                random.next(384)
+            } else {
+                layer
+            };
+            let position = layer * 256 + random.next(256);
+            let state = random.next(BLOCK_STATES) as u16;
+            edits.set_at(CHUNK, position, state).unwrap();
+            model.insert(position, state);
+        }
+        edits.tidy_up().unwrap();
+    }
+    let (_, pages) = edits.usage();
+    let mut index = Index::new();
+    let again = Edits::open(chip.clone(), SECTORS as u16, 1, &mut index).unwrap();
+    for mut edits in [edits, again] {
+        let used = edits.usage().0;
+        assert!(used > 150 && used < pages);
+        let mut narrow = (0, 0);
+        for _ in 0..500 {
+            let low = random.next(500) as i32 - 130;
+            let high = low + [0, 3, 12, 40][random.next(4) as usize];
+            let is_there = |position: u32| (low..=high).contains(&((position >> 8) as i32 - 64));
+            let before = edits.reads;
+            let mut found = BTreeMap::new();
+            let note = |position, state| {
+                assert!(is_there(position));
+                found.entry(position).or_insert(state);
+            };
+            edits.for_each_at(CHUNK, low..=high, note).unwrap();
+            let reads = edits.reads - before;
+            if high - low < 4 {
+                (narrow.0, narrow.1) = (narrow.0 + reads, narrow.1 + used);
+            }
+            let expected = model.iter().filter(|(position, _)| is_there(**position));
+            assert!(found.iter().eq(expected));
+            if let Some((&wanted, &state)) = found.first_key_value() {
+                let mut newest = None;
+                let look = |position, state| {
+                    if position == wanted {
+                        newest.get_or_insert(state);
+                    }
+                    position == wanted
+                };
+                assert_eq!(edits.search(CHUNK, low..=high, look), Ok(true));
+                assert_eq!(newest, Some(state));
+            }
+        }
+        println!("{} of {} pages read for up to 4 layers", narrow.0, narrow.1);
+        assert!(narrow.0 < narrow.1 / 3);
+    }
+}
+
 #[test]
 fn a_full_world_keeps_what_it_has() {
     let chip = new_chip(6, u32::MAX);
@@ -335,7 +401,7 @@ fn chunks_that_change_a_lot_stay_fast() {
             if i % 50 == 0 {
                 edits.tidy_up().unwrap();
                 let before = chip.0.borrow().reads;
-                assert_eq!(edits.get(x, 5, z), Ok(None));
+                edits.for_each((x >> 4, z >> 4), |_, _| {}).unwrap();
                 most_reads = most_reads.max(chip.0.borrow().reads - before);
             }
         }

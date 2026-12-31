@@ -419,7 +419,8 @@ impl<F: Flash> World<'_, F> {
             let chunk = (at.x >> 4, at.z >> 4);
             let area = &mut self.area;
             // The newest changes come first. If they can't be read, it looks as if there were none.
-            let _ = self.edits.for_each(chunk, |position, state| {
+            let heights = area.corner.y..=area.corner.y + Area::SIZE[1] - 1;
+            let _ = self.edits.for_each_at(chunk, heights, |position, state| {
                 if let Some(i) = area.index(crate::world::pos_of(chunk, position))
                     && area.cells[i] == cell::UNKNOWN
                 {
