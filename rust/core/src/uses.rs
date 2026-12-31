@@ -28,6 +28,7 @@ use crate::{
     inventory::{SLOTS, Stack},
     items::{Change, Food, Item, Way},
     loose::Loose,
+    tnt::is_tnt,
     view,
 };
 
@@ -197,6 +198,12 @@ impl<F: Flash> Game<'_, F> {
                 self.change(at, new)?;
                 self.play_note(at);
             }
+            TNT if matches!(item, FLINT_AND_STEEL | FIRE_CHARGE) => {
+                let by = self.players[slot].as_ref().map_or(0, |p| p.id as u16);
+                if self.light_tnt(at, by)? {
+                    self.use_lighter(slot, hand, item);
+                }
+            }
             PUMPKIN if item == SHEARS => self.carve(slot, hand, click)?,
             COMPOSTER => return self.use_composter(slot, hand, item, at),
             CAULDRON | WATER_CAULDRON | LAVA_CAULDRON | POWDER_SNOW_CAULDRON => {
@@ -284,6 +291,7 @@ impl<F: Flash> Game<'_, F> {
                         // Nobody has to remember this, so it is not stored.
                         self.show(at, block.with(state, Property::Powered, TRUE));
                         self.sound(Some(slot), sounds[0], at, 1.0, 1.0);
+                        self.send_signal(at);
                     }
                 } else {
                     return Ok(false);
@@ -500,14 +508,20 @@ impl<F: Flash> Game<'_, F> {
         }
         self.change(at, block.with(state, Property::Lit, TRUE))?;
         let pitch = self.any_pitch();
-        if item == FIRE_CHARGE {
-            self.sound(None, SOUND_FIRECHARGE_USE, at, 1.0, pitch);
-            self.consume(slot, hand, 0);
-        } else {
-            self.sound(Some(slot), SOUND_FLINTANDSTEEL_USE, at, 1.0, pitch);
-            self.wear_held(slot, hand);
+        match item {
+            FIRE_CHARGE => self.sound(None, SOUND_FIRECHARGE_USE, at, 1.0, pitch),
+            _ => self.sound(Some(slot), SOUND_FLINTANDSTEEL_USE, at, 1.0, pitch),
         }
+        self.use_lighter(slot, hand, item);
         Ok(())
+    }
+
+    /// Wears out a lighter, or uses up a fire charge.
+    fn use_lighter(&mut self, slot: usize, hand: usize, item: u16) {
+        match item {
+            FIRE_CHARGE => self.consume(slot, hand, 0),
+            _ => self.wear_held(slot, hand),
+        }
     }
 
     /// Cuts a face into a pumpkin.
@@ -800,6 +814,8 @@ impl<F: Flash> Game<'_, F> {
             } else if let Some((sounds, _)) = button(block) {
                 self.show(at, state);
                 self.sound(None, sounds[1], at, 1.0, 1.0);
+            } else if is_tnt(state) {
+                result = result.and(self.light_waiting(at));
             }
         }
         result = result.and(self.settle_scaffolding());

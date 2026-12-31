@@ -409,7 +409,7 @@ fn items_drift_with_the_current() {
     let place = |site: &Site| {
         let game = site.game.borrow();
         let item = game.pile.items().iter().flatten().next();
-        item.expect("it is still there").at
+        item.expect("it is still there").spot.exact()
     };
     let floor = f64::from(site.floor.1) + 1.0;
     let begin = above(site.beside(1, 0, 0));
@@ -455,7 +455,8 @@ fn items_float_in_still_water() {
     site.client.skip(200);
     let game = site.game.borrow();
     let item = game.pile.items().iter().flatten().next().unwrap();
-    let height = item.at[1] - bottom[1];
+    let at = item.spot.exact();
+    let height = at[1] - bottom[1];
     assert!((1.65..1.9).contains(&height), "{height}");
-    assert_eq!((item.at[0], item.at[2]), (bottom[0], bottom[2]));
+    assert_eq!((at[0], at[2]), (bottom[0], bottom[2]));
 }

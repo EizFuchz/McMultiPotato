@@ -313,16 +313,39 @@ impl Grid {
         (self.index(at)).map_or(0, |i| bit(i, 0) | bit(i, 1) << 1)
     }
 
+    pub(crate) fn has(&self, at: Pos) -> bool {
+        self.index(at).is_some()
+    }
+
+    /// Makes 0 of all numbers but 1.
+    pub(crate) fn keep_first(&mut self) {
+        let [low, high] = &mut self.planes;
+        for (low, high) in low.iter_mut().zip(high) {
+            *low &= !*high;
+            *high = 0;
+        }
+    }
+
     /// Every block with another number than 0.
     pub fn iter(&self) -> impl Iterator<Item = (Pos, u8)> {
-        let ([sx, sy, sz], corner) = (self.size, self.corner);
-        let all = (0..(sx * sy * sz).min(Self::MOST)).map(move |i| Pos {
-            x: corner.x + i % sx,
-            y: corner.y + i / sx / sz,
-            z: corner.z + i / sx % sz,
-        });
-        all.map(|at| (at, self.get(at)))
-            .filter(|(_, number)| *number > 0)
+        let ([sx, _, sz], corner) = (self.size, self.corner);
+        let [low, high] = &self.planes;
+        let words = (0..).zip(low.iter().zip(high));
+        // Most words are 0, and working out a place takes time.
+        words.flat_map(move |(word, (&low, &high))| {
+            let mut left = low | high;
+            core::iter::from_fn(move || {
+                let bit = (left > 0).then(|| left.trailing_zeros())?;
+                left &= left - 1;
+                let i = word * 32 + bit as i32;
+                let at = Pos {
+                    x: corner.x + i % sx,
+                    y: corner.y + i / sx / sz,
+                    z: corner.z + i / sx % sz,
+                };
+                Some((at, (low >> bit & 1 | (high >> bit & 1) << 1) as u8))
+            })
+        })
     }
 
     pub fn chunks(&self) -> impl Iterator<Item = Chunk> + use<> {

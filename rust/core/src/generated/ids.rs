@@ -3300,6 +3300,7 @@ pub mod registry {
     pub const ENTITY_SKELETON: i32 = 118;
     pub const ENTITY_SNOWBALL: i32 = 123;
     pub const ENTITY_SPIDER: i32 = 127;
+    pub const ENTITY_TNT: i32 = 136;
     pub const ENTITY_ZOMBIE: i32 = 154;
     pub const MENU_BLAST_FURNACE: i32 = 10;
     pub const MENU_CHEST: i32 = 2;
@@ -3397,6 +3398,7 @@ pub mod registry {
     pub const SOUND_SKELETON_SHOOT: i32 = 1495;
     pub const SOUND_SNOWBALL_THROW: i32 = 1571;
     pub const SOUND_SPIDER_AMBIENT: i32 = 1582;
+    pub const SOUND_TNT_PRIMED: i32 = 1627;
     pub const SOUND_ZOMBIE_AMBIENT: i32 = 1873;
     pub const SOUND_AXE_SCRAPE: i32 = 89;
     pub const SOUND_AXE_STRIP: i32 = 88;

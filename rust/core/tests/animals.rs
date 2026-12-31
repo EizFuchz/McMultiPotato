@@ -56,7 +56,7 @@ fn animals(game: &SharedGame) -> Vec<Mob> {
 fn lying(site: &Site, item: u16) -> u32 {
     let game = site.game.borrow();
     let items = game.pile.items().iter().flatten();
-    let own = items.filter(|i| i.stack.item == item && i.at[1] > 150.0);
+    let own = items.filter(|i| i.stack.item == item && i.spot.cell.y > 150);
     own.map(|i| u32::from(i.stack.count)).sum()
 }
 

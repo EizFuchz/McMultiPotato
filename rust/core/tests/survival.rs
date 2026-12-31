@@ -19,6 +19,7 @@ use mc_core::{
     },
     inventory::Stack,
     items::Item,
+    walking::Spot,
 };
 
 const ABORT: i32 = 2;
@@ -210,7 +211,11 @@ fn others_see_cracks_and_items() {
     site.client.wait(20);
     let lying = pile(&site);
     assert_eq!(lying.len(), 1);
-    assert!((lying[0].at[1] - 201.0).abs() < 1e-9, "{:?}", lying[0].at);
+    assert!(
+        (lying[0].spot.exact()[1] - 201.0).abs() < 1e-9,
+        "{:?}",
+        lying[0].spot
+    );
     let (x, y, z) = at;
     other.stand(above((x, y - 1, z)), 0.0, 0.0);
     other.now = site.client.now + 50;
@@ -233,11 +238,11 @@ fn others_see_cracks_and_items() {
     let torches = pile(&site);
     assert_eq!(torches.len(), 1, "{torches:?}");
     assert_eq!(torches[0].stack.count, 5);
-    let floor = torches[0].at.map(|c| c.floor() as i32);
+    let floor = torches[0].spot.exact().map(|c| c.floor() as i32);
     site.client.command("gamemode creative");
     site.client.dig((floor[0], floor[1] - 1, floor[2]));
     site.client.wait(30);
-    assert!(pile(&site)[0].at[1] < 190.0);
+    assert!(pile(&site)[0].spot.exact()[1] < 190.0);
 }
 
 #[test]
@@ -826,7 +831,7 @@ fn falling_blocks_land_where_they_can() {
         site.game
             .borrow_mut()
             .pile
-            .collect(&above(floor), |_| Stack::default());
+            .collect(&Spot::new(above(floor)), |_| Stack::default());
         (look(&site.game, low), items)
     };
     use block::*;

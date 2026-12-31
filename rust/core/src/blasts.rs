@@ -5,20 +5,23 @@
 //! everyone nearby is hurt right away, and the blocks disappear over the next few ticks.
 
 use crate::{
-    blocks::{Block, Blocks, Draft, Pos, Property, is_sign, is_wet},
+    blocks::{Block, Blocks, Draft, Need, Pos, Property, Rule, flags, is_sign, is_wet},
     body::Cause,
     bytes::Put,
     campfires::is_campfire,
     containers::Kind,
     edits::{Failed, Flash},
-    fighting::{Foe, Impact, Target},
+    falling::is_loose,
+    fighting::{Foe, Impact, Target, Who},
     game::Game,
     generated::ids::{block::*, packet::play::clientbound::EXPLODE, registry::*},
     inventory::Stack,
+    items::Item,
     math::{Turn, floor, root},
     mining,
     mobs::Mob,
     sight,
+    tnt::{self, is_tnt},
     walking::{Size, Spot},
     world::{Grid, PILLAR, World, chunks, pos_of},
 };
@@ -27,18 +30,38 @@ use crate::{
 const REACH: i32 = 6;
 const SIDE: i32 = 2 * REACH + 1;
 pub(crate) const CELLS: usize = (SIDE * SIDE * SIDE) as usize;
-
-/// The strength of a creeper's explosion. More than 4 would reach further than [`REACH`].
+/// The strength of a creeper's explosion. That of TNT is 4, and more would reach further than
+/// [`REACH`].
 pub(crate) const CREEPER: f32 = 3.0;
 
-/// What is known about a block: 0 for air, and more the more of a ray it holds.
+/// What is known about a block: 0 for air, or 1 more than the place of its resistance in
+/// [`RESISTANCES`]. Two other bits tell more.
 mod cell {
     pub const AIR: u8 = 0;
-    pub const STRONGEST: u8 = 127;
-    pub const UNKNOWN: u8 = 255;
-    /// This bit means that the block breaks.
+    pub const UNKNOWN: u8 = 30;
+    /// It stops all rays.
+    pub const STRONGEST: u8 = 31;
+    pub const LEVEL: u8 = 31;
+    /// It doesn't care about what is beside it.
+    pub const QUIET: u8 = 32;
+    /// It breaks.
     pub const BROKEN: u8 = 128;
 }
+
+/// How much of an explosion blocks can hold, in tenths. What holds more never breaks.
+const RESISTANCES: [u8; 25] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 14, 15, 18, 20, 25, 28, 30, 35, 40, 42, 48, 50, 60, 90, 100,
+];
+/// How much power each of them takes from a ray at each step.
+const LOSSES: [f32; RESISTANCES.len()] = {
+    let mut losses = [0.0; RESISTANCES.len()];
+    let mut i = 0;
+    while i < losses.len() {
+        losses[i] = (RESISTANCES[i] as f32 / 10.0 + 0.3) * 0.3;
+        i += 1;
+    }
+    losses
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -59,6 +82,8 @@ pub struct Blast {
     step: Step,
     middle: Spot,
     strength: f32,
+    /// The number of the entity that is to blame, or 0.
+    pub(crate) by: u16,
     cells: [u8; CELLS],
 }
 
@@ -68,6 +93,7 @@ impl Blast {
             step: Step::Rest,
             middle: Spot::on(Pos { x: 0, y: 0, z: 0 }),
             strength: 0.0,
+            by: 0,
             cells: [cell::AIR; _],
         }
     }
@@ -120,8 +146,14 @@ impl Blast {
             })?;
         }
         world.columns = world.columns.wrapping_add(PILLAR * (SIDE * SIDE) as u32);
+        // As far as a ray without anything in its way.
+        let far = self.strength * (1.3 * 0.3 / 0.225);
         for x in 0..SIDE {
             for z in 0..SIDE {
+                let away = (x - REACH).pow(2) + (z - REACH).pow(2);
+                if away as f32 > far * far {
+                    continue; // unknown blocks stop rays
+                }
                 let pillar = world.terrain.pillar(corner.x + x, corner.z + z);
                 for y in 0..SIDE {
                     let at = Pos {
@@ -163,13 +195,12 @@ impl Blast {
             let Some(i) = Self::index(at.map(|c| c as i32)) else {
                 return;
             };
-            let known = self.cells[i] & !cell::BROKEN;
-            if known != cell::AIR {
-                let resistance = f32::from(known - 1) / 10.0;
-                power -= (resistance + 0.3) * 0.3;
-                if known == cell::STRONGEST {
+            let level = self.cells[i] & cell::LEVEL;
+            if level != cell::AIR {
+                let Some(loss) = LOSSES.get(usize::from(level) - 1) else {
                     return;
-                }
+                };
+                power -= loss;
                 if power > 0.0 {
                     self.cells[i] |= cell::BROKEN;
                 }
@@ -185,8 +216,13 @@ impl Blast {
         self.cells[i] & cell::BROKEN != 0
     }
 
-    /// Whether anything beside a broken block is still there.
-    fn is_at_edge(&self, i: usize) -> bool {
+    /// Whether a block breaks beside something that stays. The second answer is whether that could
+    /// react.
+    fn is_at_edge(&self, i: usize) -> (bool, bool) {
+        let (at_edge, reacts) = (true, true);
+        if !self.is_broken(i) {
+            return (false, false);
+        }
         let (i, side) = (i as i32, SIDE);
         let [x, y, z] = [i % side, i / side / side, i / side % side];
         let around = [
@@ -197,9 +233,25 @@ impl Blast {
             [x, y, z + 1],
             [x, y, z - 1],
         ];
-        around.into_iter().any(|at| {
-            Self::index(at).is_none_or(|i| !self.is_broken(i) && self.cells[i] != cell::AIR)
-        })
+        let known = around.map(|at| Self::index(at).map_or(cell::UNKNOWN, |i| self.cells[i]));
+        let mut stays = known
+            .into_iter()
+            .filter(|known| known & cell::BROKEN == 0 && known & cell::LEVEL != cell::AIR);
+        match stays.next() {
+            None => (!at_edge, !reacts),
+            Some(first) => {
+                let is_loud = |known: u8| known & cell::QUIET == 0;
+                (at_edge, is_loud(first) || stays.any(is_loud))
+            }
+        }
+    }
+
+    /// The first layer from some other one on in which something breaks.
+    fn next_layer(&self, from: usize) -> Option<usize> {
+        const LAYER: usize = (SIDE * SIDE) as usize;
+        let mut layers = self.cells.chunks(LAYER).enumerate().skip(from);
+        let breaks = |layer: &[u8]| layer.iter().any(|known| known & cell::BROKEN != 0);
+        layers.find(|(_, layer)| breaks(layer)).map(|(y, _)| y)
     }
 }
 
@@ -209,16 +261,35 @@ impl Default for Blast {
     }
 }
 
-/// How much of a ray a block holds.
+fn is_air(state: u16) -> bool {
+    matches!(state, AIR | CAVE_AIR | VOID_AIR)
+}
+
+/// What an explosion has to know about a block.
 fn hold(state: u16) -> u8 {
-    if matches!(state, AIR | CAVE_AIR | VOID_AIR) {
+    if is_air(state) {
         return cell::AIR;
     }
-    match Block::of(state).resistance {
-        _ if is_wet(state) => cell::STRONGEST,
-        resistance => (resistance.saturating_add(1)).min(cell::STRONGEST),
-    }
+    let block = Block::of(state);
+    let place = RESISTANCES.iter().position(|&r| r >= block.resistance);
+    let level = match place {
+        Some(place) if !is_wet(state) => place as u8 + 1,
+        _ => cell::STRONGEST,
+    };
+    level | if is_quiet(block) { cell::QUIET } else { 0 }
 }
+
+/// Whether nothing happens to a block when the one beside it disappears.
+fn is_quiet(block: &Block) -> bool {
+    let is_whole = block.has(flags::OPAQUE) && block.rule == Rule::Plain;
+    let has_one_look = || (block.properties.iter()).all(|info| info.0 == Property::Axis);
+    is_whole && block.need == Need::Nothing && has_one_look() && !is_loose(block.default)
+}
+
+/// What happens to a broken block: it just disappears, it needs more, or there was nothing.
+const PLAIN: u8 = 1;
+const SPECIAL: u8 = 2;
+const GONE: u8 = 3;
 
 /// Items that pop out of a hole, the same ones together.
 struct Loot {
@@ -229,9 +300,13 @@ impl Loot {
     const MOST: u8 = 16;
 
     fn add(&mut self, at: Pos, stack: Stack) {
-        let place = self.stacks.iter_mut().find(|(other, _)| {
-            other.is_empty() || other.is_like(stack) && other.count + stack.count <= Self::MOST
-        });
+        let fits = |other: &Stack, most| other.is_like(stack) && other.count + stack.count <= most;
+        let mut stacks = self.stacks.iter();
+        let place = stacks.position(|(other, _)| other.is_empty() || fits(other, Self::MOST));
+        // Without more space, the stacks become larger than in the original.
+        let most = Item::of(stack.item).most;
+        let place = place.or_else(|| self.stacks.iter().position(|(other, _)| fits(other, most)));
+        let place = place.map(|place| &mut self.stacks[place]);
         // What has no space is lost, like most of it.
         if let Some((other, place)) = place {
             if other.is_empty() {
@@ -252,6 +327,7 @@ impl<F: Flash> Game<'_, F> {
         self.blast.step = Step::Look;
         self.blast.middle = middle;
         self.blast.strength = strength;
+        self.blast.by = foe.id as u16;
         self.news.publish(None, |p| {
             p.varint(EXPLODE);
             middle.exact().iter().for_each(|&c| p.f64(c));
@@ -274,6 +350,7 @@ impl<F: Flash> Game<'_, F> {
         for target in Target::all() {
             result = result.and(self.blow(target, strength, foe));
         }
+        self.blow_things(&middle, strength);
         result
     }
 
@@ -284,7 +361,9 @@ impl<F: Flash> Game<'_, F> {
             return Ok(());
         };
         let away = root(foe.at.square_to(&spot)) / reach;
-        if away > 1.0 || self.id_of(target) == Some(foe.id) {
+        // Only monsters are gone, but not players who lit TNT.
+        let is_gone = matches!(foe.who, Who::Monster(_)) && self.id_of(target) == Some(foe.id);
+        if away > 1.0 || is_gone {
             return Ok(());
         }
         let seen = self.share_in_sight(&foe.at, &spot, size);
@@ -323,7 +402,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// How much of someone an explosion reaches without a block in between.
-    fn share_in_sight(&mut self, from: &Spot, feet: &Spot, size: Size) -> f32 {
+    pub(crate) fn share_in_sight(&mut self, from: &Spot, feet: &Spot, size: Size) -> f32 {
         let across = 1.0 / (4.0 * size.half + 1.0);
         let up = 1.0 / (2.0 * size.height + 1.0);
         let count = |step: f32| floor(1.0 / step);
@@ -355,7 +434,7 @@ impl<F: Flash> Game<'_, F> {
         const RAYS: u16 = 16 * 16 * 16;
         const RAYS_AT_ONCE: u16 = RAYS / 2;
         /// As many as fit into a [`Grid`].
-        const LAYERS: u8 = 6;
+        const LAYERS: usize = 6;
         let step = self.blast.step;
         let mut result = Ok(());
         self.blast.step = match step {
@@ -377,14 +456,14 @@ impl<F: Flash> Game<'_, F> {
                     next => Step::Rays(next),
                 }
             }
-            Step::Clear(first) => {
-                let last = (first + LAYERS).min(SIDE as u8);
-                result = self.clear_layers(first.into(), last.into());
-                match i32::from(last) {
-                    SIDE => Step::Settle(0),
-                    _ => Step::Clear(last),
+            Step::Clear(first) => match self.blast.next_layer(first.into()) {
+                None => Step::Settle(0),
+                Some(first) => {
+                    let last = (first + LAYERS).min(SIDE as usize);
+                    result = self.clear_layers(first as i32, last as i32);
+                    Step::Clear(last as u8)
                 }
-            }
+            },
             Step::Settle(first) => match self.settle_from(first.into()) {
                 Ok(Some(next)) => Step::Settle(next as u16),
                 Ok(None) => Step::Rest,
@@ -409,46 +488,97 @@ impl<F: Flash> Game<'_, F> {
         let mut loot = Loot {
             stacks: [(Stack::default(), corner); _],
         };
+        self.sort_out(&mut grid, &mut loot)?;
         let mut result = Ok(());
-        let layer = (SIDE * SIDE) as usize;
-        for i in first as usize * layer..last as usize * layer {
-            if !self.blast.is_broken(i) {
-                continue;
-            }
+        for i in (first * SIDE * SIDE) as usize..(last * SIDE * SIDE) as usize {
             let at = self.blast.at(i);
-            let state = self.world.block(at);
-            if hold(state) == cell::AIR {
+            if grid.get(at) != SPECIAL {
                 continue;
             }
-            // About as much gets lost as in the original.
-            let survives = self.random.below(100) as f32 * self.blast.strength < 100.0;
-            if survives {
-                mining::leftovers(state, 0, &mut self.random, |stack| loot.add(at, stack));
-            }
-            let has_partner = [Property::Tall, Property::Part, Property::Chest];
-            let has_partner = has_partner.map(|p| Block::of(state).get(state, p).is_some());
-            if has_partner.contains(&true) || Self::holds_things(state) {
+            let state = self.world.block(at);
+            if is_tnt(state) {
+                if self.kindle(at) {
+                    grid.set(at, PLAIN);
+                } else if !self.later.is_waiting(at) {
+                    self.later.wait(at, self.ticks);
+                }
+            } else if !is_air(state) {
                 let mut draft = Draft::new(&mut self.world);
                 draft.remove(at);
                 let changes = draft.finish();
                 self.drop_all(&changes, Some(at), 0);
                 result = result.and(self.apply(&changes));
-            } else {
-                grid.set(at, 1);
             }
         }
+        grid.keep_first();
         self.world.fill(&grid, &[AIR])?;
         self.show_all(&grid, &[AIR]);
-        for (at, _) in grid.iter() {
-            self.pile.wake(at);
-            self.mobs.wake(at);
-        }
+        self.pile.wake_around(grid.corner, grid.size);
+        self.mobs.wake_around(grid.corner, grid.size);
         for (stack, at) in loot.stacks {
             if !stack.is_empty() {
                 self.drop_from(at, stack);
             }
         }
         result
+    }
+
+    /// Finds out which of the broken blocks in a box just disappear, and which need more. This goes
+    /// through all changes in these chunks once, because looking up each block takes much longer.
+    #[inline(never)]
+    fn sort_out(&mut self, grid: &mut Grid, loot: &mut Loot) -> Result<(), Failed> {
+        let Self {
+            world,
+            blast,
+            random,
+            ..
+        } = self;
+        // About as much gets lost as in the original, which is nothing for TNT.
+        let keeps_all = blast.strength >= tnt::STRENGTH;
+        let (corner, size) = (blast.corner(), grid.size);
+        let is_open = |grid: &Grid, at: Pos| {
+            let i = Blast::index([at.x - corner.x, at.y - corner.y, at.z - corner.z]);
+            i.is_some_and(|i| blast.is_broken(i)) && grid.has(at) && grid.get(at) == 0
+        };
+        let mut sort = |grid: &mut Grid, at: Pos, state: u16| {
+            let has_partner = [Property::Tall, Property::Part, Property::Chest];
+            let block = Block::of(state);
+            let number = match () {
+                _ if is_air(state) => GONE,
+                _ if is_tnt(state) => SPECIAL,
+                _ => {
+                    if keeps_all || random.below(100) as f32 * blast.strength < 100.0 {
+                        mining::leftovers(state, 0, random, |stack| loot.add(at, stack));
+                    }
+                    let is_simple = !has_partner.into_iter().any(|p| block.knows(p));
+                    match is_simple && !Self::holds_things(state) {
+                        true => PLAIN,
+                        false => SPECIAL,
+                    }
+                }
+            };
+            grid.set(at, number);
+        };
+        for chunk in grid.chunks() {
+            world.edits.for_each(chunk, |position, state| {
+                let at = pos_of(chunk, position);
+                if is_open(grid, at) {
+                    sort(grid, at, state);
+                }
+            })?;
+        }
+        let Pos { x, y, z } = grid.corner;
+        for (x, z) in (x..x + size[0]).flat_map(|x| (z..z + size[2]).map(move |z| (x, z))) {
+            let mut pillar = None;
+            for y in y..y + size[1] {
+                let at = Pos { x, y, z };
+                if is_open(grid, at) {
+                    let pillar = pillar.get_or_insert_with(|| world.terrain.pillar(x, z));
+                    sort(grid, at, pillar.block(y));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Lets things fall, flow and break around the hole, as far as there is time in this tick.
@@ -459,15 +589,19 @@ impl<F: Flash> Game<'_, F> {
         const EFFORT: u32 = 300;
         let begin = self.world.effort();
         for i in first..CELLS {
-            if !self.blast.is_broken(i) || !self.blast.is_at_edge(i) {
+            let (at_edge, reacts) = self.blast.is_at_edge(i);
+            if !at_edge {
                 continue;
             }
             if self.world.effort().wrapping_sub(begin) > EFFORT {
                 return Ok(Some(i));
             }
             let at = self.blast.at(i);
-            let state = self.world.block(at);
             self.reveal_ores(at)?;
+            if !reacts {
+                continue;
+            }
+            let state = self.world.block(at);
             let mut draft = Draft::new(&mut self.world);
             draft.put(at, state);
             let changes = draft.finish();
@@ -502,6 +636,33 @@ mod tests {
             blast.ray(number, 0.5);
         }
         (0..CELLS).filter(|&i| blast.is_broken(i)).count()
+    }
+
+    #[test]
+    fn every_resistance_is_known() {
+        for block in &crate::generated::blocks::BLOCKS {
+            let strongest = block.resistance > 100;
+            assert!(strongest || RESISTANCES.contains(&block.resistance));
+        }
+        assert!(RESISTANCES.len() < cell::UNKNOWN.into());
+        let is_quiet = |state| hold(state) & cell::QUIET != 0;
+        assert!(
+            [STONE, DIRT, OAK_PLANKS, OAK_LOG, TERRACOTTA]
+                .into_iter()
+                .all(is_quiet)
+        );
+        let others = [
+            SAND,
+            GRAVEL,
+            WATER,
+            GRASS_BLOCK,
+            OAK_FENCE,
+            TORCH,
+            OAK_LEAVES,
+            TNT,
+            WHITE_CONCRETE_POWDER,
+        ];
+        assert!(!others.into_iter().any(is_quiet));
     }
 
     #[test]

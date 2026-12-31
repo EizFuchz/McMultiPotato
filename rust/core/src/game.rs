@@ -32,8 +32,8 @@ use crate::{
     places::{self, Condition, Place},
     shots::Shots,
     terrain::Terrain,
-    view,
-    walking::Ground,
+    tnt, view,
+    walking::{Ground, Spot},
     world::World,
 };
 
@@ -479,8 +479,10 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Does small tasks that can wait. Call this every 500 ms.
     pub fn tidy_up(&mut self) -> Result<(), Failed> {
-        // That takes long, and so does water that flows.
-        if self.flow.is_idle() || self.rounds.is_multiple_of(4) {
+        // That takes long, and so do explosions and water that flows. Explosions are over soon, but
+        // water can flow for a long time.
+        let explodes = !self.blast.is_over() || self.shots.has_tnt();
+        if !explodes && (self.flow.is_idle() || self.rounds.is_multiple_of(4)) {
             self.world.edits.tidy_up()?;
         }
         // Players leave without a word when the power goes out, so they are stored now and then.
@@ -591,9 +593,14 @@ impl<'a, F: Flash> Game<'a, F> {
         let mut result = self.sleep();
         result = result.and(self.let_fall()).and(self.burn());
         result = result.and(self.cook()).and(self.go_on());
-        result = result.and(self.flow()).and(self.grow());
-        result = result.and(self.live_on()).and(self.fly_shots());
+        result = result.and(self.flow());
+        if self.blast.is_over() {
+            result = result.and(self.grow()); // plants make up for it later
+        }
+        // First the explosion that is going on. The next one hurts everyone in the same tick, and
+        // only looks at the blocks in the one after that, because both take long.
         result = result.and(self.go_on_exploding());
+        result = result.and(self.live_on()).and(self.fly_shots());
         for slot in 0..MAX_PLAYERS {
             let Some(player) = &mut self.players[slot] else {
                 continue;
@@ -615,7 +622,7 @@ impl<'a, F: Flash> Game<'a, F> {
             }
             let news = &mut self.news;
             let Player { inventory, id, .. } = player;
-            self.pile.collect(&player.at, |item| {
+            self.pile.collect(&Spot::new(player.at), |item| {
                 let mut left = item.stack;
                 inventory.add(&mut left);
                 let taken = item.stack.count - left.count;
@@ -967,12 +974,20 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Lets blocks around a change fall if they have nothing below them now.
     fn loosen(&mut self, changed: Pos) {
+        let below = changed.next(Direction::Down);
+        if tnt::is_tnt(self.world.block(below)) {
+            self.check_signal(below);
+        }
+        self.send_signal(changed);
         let mut has_scaffolding = false;
         let sides = Direction::ALL.into_iter().skip(1); // all but the one below
         for at in [changed]
             .into_iter()
             .chain(sides.map(|side| changed.next(side)))
         {
+            if tnt::is_tnt(self.world.block(at)) {
+                self.check_signal(at);
+            }
             if self.has_to_fall(at) && !self.falling.add(at) {
                 self.later.look_through((at.x >> 4, at.z >> 4));
             }

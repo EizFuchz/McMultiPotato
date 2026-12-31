@@ -2,7 +2,7 @@
 
 use crate::{
     blocks::Pos,
-    body::MAX_HEALTH,
+    body::{MAX_HEALTH, pos},
     bytes::{Put, Writer},
     falling::{Falling, FallingBlocks, MAX_FALLING},
     game::{MAX_PLAYERS, Player, pack},
@@ -11,7 +11,7 @@ use crate::{
         packet::play::clientbound::*,
         registry::{
             ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL, ENTITY_FALLING_BLOCK, ENTITY_ITEM,
-            ENTITY_PLAYER, ENTITY_SNOWBALL,
+            ENTITY_PLAYER, ENTITY_SNOWBALL, ENTITY_TNT,
         },
     },
     herds::{Climate, Species},
@@ -290,13 +290,17 @@ impl Items {
     pub fn send(&mut self, player: &[f64; 3], pile: &Pile, out: &mut Writer) {
         /// More than any of the items below needs.
         const SPACE: usize = 160;
-        const DISTANCE: f64 = 64.0;
+        const DISTANCE: u32 = 64;
+        let player = pos(*player);
         for (known, item) in self.known.iter_mut().zip(pile.items()) {
             if out.space() < SPACE {
                 return; // the rest follows next time
             }
-            let near = |i: usize, item: &Loose| (item.at[i] - player[i]).abs() < DISTANCE;
-            let item = item.as_ref().filter(|i| near(0, i) && near(2, i));
+            let is_near = |item: &&Loose| {
+                let at = item.spot.cell;
+                at.x.abs_diff(player.x).max(at.z.abs_diff(player.z)) < DISTANCE
+            };
+            let item = item.as_ref().filter(is_near);
             let number = item.map_or(0, |item| item.id as u16);
             if known.0 != number && known.0 != 0 {
                 disappear(known.0, out);
@@ -312,7 +316,7 @@ impl Items {
                     p.varint(ENTITY_POSITION_SYNC);
                     p.varint(item.id);
                     p.varint(0); // directly
-                    item.at.iter().for_each(|&c| p.f64(c));
+                    item.spot.exact().iter().for_each(|&c| p.f64(c));
                     p.f32(0.0);
                     p.f32(0.0);
                     p.bool(true); // on the ground
@@ -408,6 +412,7 @@ impl KnownShots {
                     Kind::Snowball => ENTITY_SNOWBALL,
                     Kind::Egg(_) => ENTITY_EGG,
                     Kind::Pearl => ENTITY_ENDER_PEARL,
+                    Kind::Tnt(_) => ENTITY_TNT,
                 };
                 add_entity(id, kind, &at, shot.speed, directions, by, out);
             } else {
@@ -437,6 +442,19 @@ impl KnownShots {
                     p.bool(shot.critical);
                     p.put(&STUCK);
                     p.bool(shot.stuck);
+                    p.u8(0xFF); // the end
+                });
+            }
+            if let Kind::Tnt(fuse) = shot.kind
+                && is_new
+            {
+                let left = u16::from(fuse).saturating_sub(shot.age).max(1);
+                out.packet(true, |p| {
+                    const FUSE: [u8; 2] = [8, 1];
+                    p.varint(SET_ENTITY_DATA);
+                    p.varint(id);
+                    p.put(&FUSE);
+                    p.varint(left.into());
                     p.u8(0xFF); // the end
                 });
             }
@@ -591,7 +609,8 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
 }
 
 fn appear(item: &Loose, out: &mut Writer) {
-    add_entity(item.id, ENTITY_ITEM, &item.at, item.speed, [0; 3], 0, out);
+    let at = item.spot.exact();
+    add_entity(item.id, ENTITY_ITEM, &at, item.speed, [0; 3], 0, out);
 }
 
 /// Tells the client which item an entity is.

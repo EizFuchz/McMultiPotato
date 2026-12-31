@@ -17,7 +17,7 @@ use crate::{
         species_in,
     },
     inventory::Stack,
-    loose::Loose,
+    loose::{Loose, is_beside},
     math::{Turn, root},
     monsters::{HOSTILE, Hunt, MAX_MONSTERS, Pack},
     walking::{Drive, Footing, Matter, Motion, Progress, Route, Search, Size, Spot, floor},
@@ -768,10 +768,13 @@ impl Mobs {
 
     /// Lets animals move again whose surroundings have changed.
     pub fn wake(&mut self, changed: Pos) {
+        self.wake_around(changed, [1; 3]);
+    }
+
+    /// The same for a box in which many blocks have changed.
+    pub(crate) fn wake_around(&mut self, corner: Pos, size: [i32; 3]) {
         for mob in self.list.iter_mut().flatten() {
-            let at = mob.motion.spot.cell;
-            let beside = |a: i32, b: i32| (a - b).abs() <= 1;
-            if beside(at.x, changed.x) && beside(at.z, changed.z) && (at.y - changed.y).abs() <= 2 {
+            if is_beside(mob.motion.spot.cell, corner, size, 2) {
                 mob.motion.on_ground = false;
                 mob.is_safe = false;
             }

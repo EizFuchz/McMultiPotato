@@ -430,7 +430,7 @@ impl Motion {
                 self.speed[1] += PADDLE;
             }
             self.push(FORCE * push, drive.way);
-            let blocked = self.travel(world, size);
+            let blocked = self.travel(world, size, true);
             self.speed = self.speed.map(|speed| speed * drag);
             self.speed[1] -= if fluid.is_lava {
                 GRAVITY / 4.0
@@ -468,7 +468,7 @@ impl Motion {
             self.fallen = 0.0;
         }
         let height = self.height();
-        self.blocked = self.travel(world, size);
+        self.blocked = self.travel(world, size, true);
         if is_climbing && self.blocked {
             const UP: f32 = 0.2;
             self.speed[1] = UP;
@@ -550,11 +550,38 @@ impl Motion {
         self.is_free(world, size, [ahead(x, dx), y + dy + STEP, ahead(z, dz)])
     }
 
+    /// Moves something for one tick that has no legs, such as TNT.
+    pub(crate) fn tumble<F: Flash>(&mut self, world: &mut World<F>, size: Size) {
+        const GRAVITY: f32 = 0.04;
+        const DRAG: f32 = 0.98;
+        const FRICTION: f32 = 0.7;
+        const PULL: f32 = 0.014;
+        const LAVA_PULL: f32 = 0.007 / 3.0;
+        self.speed[1] -= GRAVITY;
+        self.travel(world, size, false);
+        let slower = if self.on_ground {
+            FRICTION * DRAG
+        } else {
+            DRAG
+        };
+        self.speed = [
+            self.speed[0] * slower,
+            self.speed[1] * DRAG,
+            self.speed[2] * slower,
+        ];
+        if let Some(fluid) = self.fluid(world) {
+            let pull = if fluid.is_lava { LAVA_PULL } else { PULL };
+            for (speed, way) in self.speed.iter_mut().zip(fluid.pull) {
+                *speed += way * pull;
+            }
+        }
+    }
+
     /// Moves by the current speed, as far as nothing is in the way. Returns whether a wall was.
-    fn travel<F: Flash>(&mut self, world: &mut World<F>, size: Size) -> bool {
+    fn travel<F: Flash>(&mut self, world: &mut World<F>, size: Size, has_legs: bool) -> bool {
         let was_on_ground = self.on_ground;
         self.rise_or_fall(world, size);
-        let steps = was_on_ground || self.on_ground;
+        let steps = has_legs && (was_on_ground || self.on_ground);
         // The faster direction comes last.
         let axes = match self.speed[0].abs() < self.speed[2].abs() {
             true => [0, 2],

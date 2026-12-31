@@ -51,6 +51,7 @@ pub mod shots;
 mod sight;
 pub mod signs;
 pub mod terrain;
+pub mod tnt;
 mod uses;
 pub mod varint;
 mod view;

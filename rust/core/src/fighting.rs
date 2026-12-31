@@ -37,6 +37,8 @@ pub enum Who {
     Monster(Species),
     /// An arrow from someone who isn't there any more.
     Arrow,
+    /// The same for TNT, or if nobody lit it.
+    Tnt,
 }
 
 impl Who {
@@ -45,6 +47,7 @@ impl Who {
             Self::Player(name) => Word::Name(name.as_str()),
             Self::Monster(species) => Word::Entity(species.name()),
             Self::Arrow => Word::Entity("arrow"),
+            Self::Tnt => Word::Entity("tnt"),
         }
     }
 }
@@ -88,7 +91,7 @@ impl Death {
     pub fn tell(&self, name: &Name, p: &mut Writer) {
         let is_direct = matches!(self.cause, Cause::Player | Cause::Monster | Cause::Arrow);
         let ending = match self.by {
-            Some(_) if !is_direct => ".player",
+            Some(who) if !is_direct && who != Who::Tnt => ".player",
             _ => "",
         };
         let name = Word::Name(name.as_str());

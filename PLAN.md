@@ -25,7 +25,6 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 | Step | What it can use |
 |---|---|
-| TNT | Explosions, falling blocks |
 | Experience and levels | Items that lie around. Enchanting needs it later |
 | Leaves decay without a tree | Growing plants. Needs the distance to the next log |
 | Stonecutter and smithing table: 351 and 12 recipes | Windows and recipes |
@@ -58,6 +57,30 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 Crossbows, tipped and spectral arrows are still missing, and arrows don't ring bells or press buttons yet.
 
+**TNT:**
+
+- **Flint and steel or a fire charge light it.** So do redstone torches, blocks of redstone, levers and buttons next to it, also through a whole block. That is the first thing a signal does here. Redstone dust and pressure plates still do nothing.
+- **It hops, falls, and explodes after 4 seconds**, also in the water, where it hurts but breaks nothing. All broken blocks leave their items behind, unlike with creepers.
+- **Explosions light more TNT**, throw what burns or flies, and destroy items that lie around. Creepers do that now too.
+- Whoever lit it is to blame, for players and for monsters.
+- At most 12 burn at the same time (`MAX_TNT`), and the rest waits for its turn. There is one explosion at a time, so a cube of 27 takes about 9 seconds. The original is faster.
+- What burns is gone after a restart. Fire and burning arrows don't exist yet, so they don't light it.
+
+**Explosions take less time**, because one of TNT breaks far more blocks than one of a creeper:
+
+| Step | Before | Now |
+|---|---|---|
+| Taking away the broken blocks, for 6 layers | 51 ms | 20 ms |
+| of that: waking items and animals around | 16.5 ms | 0.2 ms |
+| of that: finding out what the blocks are | 15 ms | 7 ms |
+| of that: showing the hole | 9 ms | 1.6 ms |
+| The longest tick with 27 TNT | 57 ms | 32 ms |
+
+- **Each stored page is read once** instead of looking up block after block.
+- **Blocks that never react are skipped**, such as stone and planks, when things around the hole fall, flow and break.
+- **An explosion hurts everyone in one tick and looks at the blocks in the next one**, because both take long.
+- Plants and tidying up the world storage wait until it is over.
+
 **Two mistakes of all earlier versions are fixed:**
 
 - **The time of day could be wrong after a restart**, once a world was played for more than 36 minutes. The storage can't hold numbers that large, and the time was stored as if it could.
@@ -68,8 +91,10 @@ Crossbows, tipped and spectral arrows are still missing, and arrows don't ring b
 | Two simulated players who sleep for three nights on the board, die and come back | in bed 19 ms after the click at most, no problems |
 | Everything they received, read by the original game's code | no errors |
 | Two simulated players who shoot at each other and throw everything for 40 seconds on the board | 99% of ticks at most 11 ms late, the latest 21 ms, and the original game's code reads all packets |
-| Size of the firmware | 11 KB more for beds, 7 more for bows |
-| Deepest calls on the first core | need 14.7 of the 17.4 KB of stack |
+| A cube of 27 TNT with two simulated players on the board, three times | all explode, 99% of ticks at most 40 ms late, and the original game's code reads all packets |
+| A cube of 64 TNT | all explode, in 21 seconds |
+| Size of the firmware | 1,079 of 1,280 KB: 11 KB more for beds, 7 for bows, 9 for TNT |
+| Deepest calls on the first core | need 14.8 of the 17.6 KB of stack |
 
 **The compiler copies fewer functions into their callers** (`-inline-threshold=25` instead of 225, in `rust/firmware/.cargo/config.toml`), and crash messages contain no file names and lines anymore. The firmware shrank by 175 KB and is about as fast as before. Every setting was measured twice on the board, in the same empty world: two players who build at random, four players at night with 16 more monsters, and two players who fly.
 

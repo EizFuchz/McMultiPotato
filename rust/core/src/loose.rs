@@ -5,9 +5,10 @@
 
 use crate::{
     blocks::{Block, Blocks, Pos, flags},
-    body::pos,
     flowing::current,
     inventory::Stack,
+    math::floor,
+    walking::Spot,
 };
 
 /// When there are more, the oldest ones disappear.
@@ -16,7 +17,7 @@ pub const MAX_LOOSE: usize = 64;
 const LIFETIME: u16 = 6000;
 /// As long as an item moves, the clients get its place after this many ticks.
 const CORRECTED: u16 = 20;
-const HEIGHT: f64 = 0.25;
+const HEIGHT: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Loose {
@@ -25,7 +26,7 @@ pub struct Loose {
     /// Counts up with each change the clients have to know about.
     pub revision: u8,
     pub stack: Stack,
-    pub at: [f64; 3],
+    pub spot: Spot,
     /// Blocks per tick.
     pub speed: [f32; 3],
     /// In ticks.
@@ -41,7 +42,7 @@ impl Loose {
             id,
             revision: 0,
             stack,
-            at,
+            spot: Spot::new(at),
             speed,
             age: 0,
             delay,
@@ -54,11 +55,15 @@ impl Loose {
     }
 
     /// Whether a player who stands somewhere reaches it.
-    pub fn is_near(&self, player: &[f64; 3]) -> bool {
-        const HALF: f64 = HEIGHT / 2.0;
-        let beside = |i: usize| (self.at[i] - player[i]).abs() < 1.3 + HALF;
-        let height = self.at[1] - player[1];
-        beside(0) && beside(2) && height > -0.5 - 2.0 * HALF && height < 1.8 + 0.5
+    pub fn is_near(&self, player: &Spot) -> bool {
+        const HALF: f32 = HEIGHT / 2.0;
+        // Most are further away, and whole numbers are faster.
+        if self.spot.cell.x.abs_diff(player.cell.x) > 2 {
+            return false;
+        }
+        let [x, y, z] = player.to(&self.spot);
+        let is_beside = x.abs().max(z.abs()) < 1.3 + HALF;
+        is_beside && y > -0.5 - 2.0 * HALF && y < 1.8 + 0.5
     }
 
     /// Moves it for one tick. Returns whether it came to rest.
@@ -66,12 +71,9 @@ impl Loose {
         const GRAVITY: f32 = 0.04;
         const DRAG: f32 = 0.98;
         const FRICTION: f32 = 0.6 * DRAG;
-        let start = self.at;
-        let mut depth = 0.0;
-        let current = current(world, pos(self.at));
-        if let Some(current) = &current {
-            depth = (f64::from(pos(self.at).y) - self.at[1]) as f32 + current.height;
-        }
+        let start = self.spot;
+        let current = current(world, self.spot.cell);
+        let depth = (current.as_ref()).map_or(0.0, |current| current.height - self.spot.part[1]);
         match current {
             Some(current) if depth > 0.0 => {
                 let (most, slower): (f32, f32) = if current.is_lava {
@@ -100,47 +102,69 @@ impl Loose {
             _ => self.speed[1] -= GRAVITY,
         }
 
-        let mut is_solid = |at: [f64; 3]| Block::of(world.block(pos(at))).has(flags::SOLID);
+        // Whether something is in the way at some distance.
+        let mut is_solid = |spot: &Spot, way: [f32; 3]| {
+            let mut place = *spot;
+            for (part, way) in place.part.iter_mut().zip(way) {
+                *part += way;
+            }
+            place.settle();
+            Block::of(world.block(place.cell)).has(flags::SOLID)
+        };
         for i in [0, 2] {
-            let mut next = self.at;
-            next[i] += f64::from(self.speed[i]);
-            if self.speed[i] != 0.0 && is_solid([next[0], next[1] + 0.1, next[2]]) {
+            let mut way = [0.0, 0.1, 0.0];
+            way[i] = self.speed[i];
+            if self.speed[i] == 0.0 {
+                continue;
+            }
+            if is_solid(&self.spot, way) {
                 self.speed[i] = 0.0;
             } else {
-                self.at = next;
+                self.spot.part[i] += self.speed[i];
+                self.spot.settle();
             }
         }
-        let next = self.at[1] + f64::from(self.speed[1]);
+        let height = self.spot.part[1];
+        let next = height + self.speed[1];
         let mut landed = false;
         if self.speed[1] <= 0.0 {
             // All the blocks on the way down, in case it is fast.
-            let (from, to) = (pos(self.at).y, pos([0.0, next, 0.0]).y);
-            let floor = (to..=from).rev().find(|&y| {
-                let top = f64::from(y) + 1.0;
-                top <= self.at[1] + 0.001 && is_solid([self.at[0], f64::from(y), self.at[2]])
+            let ground = (floor(next)..=0).rev().map(|y| y as f32).find(|&y| {
+                let middle = y + 0.5 - height;
+                y + 1.0 <= height + 0.001 && is_solid(&self.spot, [0.0, middle, 0.0])
             });
-            if let Some(y) = floor
-                && next <= f64::from(y) + 1.0
+            if let Some(y) = ground
+                && next <= y + 1.0
             {
-                self.at[1] = f64::from(y) + 1.0;
+                self.spot.part[1] = y + 1.0;
                 self.speed[1] = 0.0;
                 landed = true;
             }
-        } else if is_solid([self.at[0], next + HEIGHT, self.at[2]]) {
+        } else if is_solid(&self.spot, [0.0, self.speed[1] + HEIGHT, 0.0]) {
             self.speed[1] = 0.0;
             landed = true; // there is a block above it in the water
         }
         if !landed {
-            self.at[1] = next;
+            self.spot.part[1] = next;
         }
+        self.spot.settle();
         let slower = if landed { FRICTION } else { DRAG };
         self.speed = self.speed.map(|speed| speed * slower);
         // In the water it goes up and down a little for ever, but nobody has to know that.
         let floats = depth > 0.0 && depth < 0.2 && self.speed[1].abs() < 0.05;
-        let is_still =
-            |i: usize| (self.at[i] - start[i]).abs() < 0.001 && self.speed[i].abs() < 0.01;
+        let moved = start.to(&self.spot);
+        let is_still = |i: usize| moved[i].abs() < 0.001 && self.speed[i].abs() < 0.01;
         (landed || floats) && is_still(0) && is_still(2)
     }
+}
+
+/// Whether a place is in a box or next to it, and at most some blocks above or below it.
+pub(crate) fn is_beside(at: Pos, corner: Pos, size: [i32; 3], height: i32) -> bool {
+    let is_near =
+        |c: i32, first: i32, size: i32, more: i32| (first - more..first + size + more).contains(&c);
+    is_near(at.x, corner.x, size[0], 1)
+        && is_near(at.y, corner.y, size[1], height)
+        && is_near(at.z, corner.z, size[2], 1)
 }
 
 /// All the items on the ground.
@@ -174,6 +198,10 @@ impl Pile {
         *place.expect("there are some places") = Some(item);
     }
 
+    pub(crate) fn remove(&mut self, place: usize) {
+        self.items[place] = None;
+    }
+
     /// Lets one tick pass.
     pub fn tick(&mut self, world: &mut impl Blocks) {
         for i in 0..MAX_LOOSE {
@@ -182,7 +210,7 @@ impl Pile {
             };
             item.age += 1;
             item.delay = item.delay.saturating_sub(1);
-            if item.age >= LIFETIME || item.at[1] < f64::from(crate::terrain::MIN_Y - 64) {
+            if item.age >= LIFETIME || item.spot.cell.y < crate::terrain::MIN_Y - 64 {
                 self.items[i] = None;
                 continue;
             }
@@ -208,12 +236,12 @@ impl Pile {
         let others = self.items.iter_mut().enumerate();
         let other = others.filter(|&(i, _)| i != new).find_map(|(_, other)| {
             let other = other.as_mut()?;
-            let near = |i: usize| (other.at[i] - item.at[i]).abs() < 0.75;
+            let is_near = other.spot.to(&item.spot).iter().all(|c| c.abs() < 0.75);
             let mut both = other.stack;
             both.count = both.count.checked_add(item.stack.count)?;
             let fits = both.count <= crate::items::Item::of(both.item).most;
             let same = other.stack.of(1) == item.stack.of(1);
-            (other.resting && same && fits && (0..3).all(near)).then_some((other, both))
+            (other.resting && same && fits && is_near).then_some((other, both))
         });
         if let Some((other, both)) = other {
             other.stack = both;
@@ -225,17 +253,20 @@ impl Pile {
 
     /// Lets items move again whose surroundings have changed.
     pub fn wake(&mut self, changed: Pos) {
+        self.wake_around(changed, [1; 3]);
+    }
+
+    /// The same for a box in which many blocks have changed.
+    pub(crate) fn wake_around(&mut self, corner: Pos, size: [i32; 3]) {
         for item in self.items.iter_mut().flatten() {
-            let at = pos(item.at);
-            let beside = |a: i32, b: i32| (a - b).abs() <= 1;
-            if beside(at.x, changed.x) && beside(at.y, changed.y) && beside(at.z, changed.z) {
+            if item.resting && is_beside(item.spot.cell, corner, size, 1) {
                 item.resting = false;
             }
         }
     }
 
     /// Calls `take` with every item that a player reaches. It returns what is left of the item.
-    pub fn collect(&mut self, player: &[f64; 3], mut take: impl FnMut(&Loose) -> Stack) {
+    pub fn collect(&mut self, player: &Spot, mut take: impl FnMut(&Loose) -> Stack) {
         for place in &mut self.items {
             if let Some(item) = place
                 && item.can_be_taken()

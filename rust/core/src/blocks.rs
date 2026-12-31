@@ -1625,7 +1625,7 @@ fn without(state: u16) -> u16 {
 }
 
 /// The side at which a block holds on to another one, if it has to.
-fn support(state: u16) -> Option<Direction> {
+pub(crate) fn support(state: u16) -> Option<Direction> {
     let block = Block::of(state);
     let get = |property| block.get(state, property);
     let behind = block.facing(state).map(Direction::opposite);

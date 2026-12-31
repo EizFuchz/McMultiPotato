@@ -1,4 +1,5 @@
 //! Arrows, snowballs, eggs and ender pearls: how they fly, what they hit, and what happens then.
+//! TNT that burns is with them. See [`tnt`](crate::tnt).
 
 use crate::{
     blocks::Pos,
@@ -23,6 +24,8 @@ use crate::{
 
 /// When there are more, the oldest ones disappear.
 pub const MAX_SHOTS: usize = 16;
+/// More TNT doesn't start to burn until some of it has exploded.
+const MAX_TNT: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -31,6 +34,8 @@ pub enum Kind {
     /// The chickens in it look like those of this climate.
     Egg(Climate),
     Pearl,
+    /// TNT that explodes after this many ticks.
+    Tnt(u8),
 }
 
 /// Who can pick up an arrow that is stuck.
@@ -61,7 +66,7 @@ pub struct Shot {
     /// Whether it is far enough away from whoever shot it to hit them too.
     has_left: bool,
     /// Ticks since it was shot or got stuck.
-    age: u16,
+    pub(crate) age: u16,
     pub stuck: bool,
     /// Counts up when something happens to it that clients can't foresee.
     pub revision: u8,
@@ -112,9 +117,36 @@ impl Shots {
         &self.0
     }
 
+    /// How much TNT burns.
+    fn tnt(&self) -> usize {
+        let shots = self.0.iter().flatten();
+        let tnt = shots.filter(|shot| matches!(shot.kind, Kind::Tnt(_)));
+        tnt.count()
+    }
+
+    pub(crate) fn has_tnt(&self) -> bool {
+        self.tnt() > 0
+    }
+
+    pub(crate) fn has_space_for_tnt(&self) -> bool {
+        self.tnt() < MAX_TNT
+    }
+
+    /// Makes one faster.
+    pub(crate) fn push(&mut self, place: usize, by: [f32; 3]) {
+        if let Some(shot) = &mut self.0[place] {
+            for (speed, by) in shot.speed.iter_mut().zip(by) {
+                *speed += by;
+            }
+            shot.revision = shot.revision.wrapping_add(1);
+        }
+    }
+
     fn add(&mut self, shot: Shot) {
+        const { assert!(MAX_TNT < MAX_SHOTS) };
         let value = |shot: &Option<Shot>| match shot {
             None => 0,
+            Some(shot) if matches!(shot.kind, Kind::Tnt(_)) => u32::MAX,
             Some(shot) if shot.stuck => 1 + u32::from(u16::MAX - shot.age),
             Some(shot) => 1 << 16 | u32::from(u16::MAX - shot.age),
         };
@@ -198,6 +230,9 @@ impl<F: Flash> Game<'_, F> {
         /// How far it stays outside of a block.
         const OUT: f32 = 0.05;
         shot.age += 1;
+        if let Kind::Tnt(fuse) = shot.kind {
+            return self.burn_tnt(shot, fuse);
+        }
         if shot.stuck {
             if shot.age.is_multiple_of(CHECKED) && !self.is_held(&shot.spot) {
                 shot.stuck = false;
@@ -379,7 +414,7 @@ impl<F: Flash> Game<'_, F> {
             }
         }
         match shot.kind {
-            Kind::Arrow => {}
+            Kind::Arrow | Kind::Tnt(_) => {}
             Kind::Pearl => self.follow(shot),
             Kind::Snowball => self.tell(shot.id, BREAKS),
             Kind::Egg(climate) => {
