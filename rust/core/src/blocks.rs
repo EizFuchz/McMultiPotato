@@ -6,7 +6,7 @@
 use crate::{
     falling::hardened,
     generated::{
-        blocks::{BLOCKS, HOLDS, ITEMS, LIGHTS, SIDE_KINDS, SIDES as SIDE_LISTS},
+        blocks::{BLOCKS, BURNING, HOLDS, ITEMS, LIGHTS, SIDE_KINDS, SIDES as SIDE_LISTS},
         ids::block::*,
     },
     items::{Change, Way},
@@ -59,6 +59,8 @@ pub mod flags {
     pub const SIGN: u32 = 524288;
     /// Rain doesn't get through. See [`stops_rain`](super::stops_rain).
     pub const ROOF: u32 = 1048576;
+    /// Lava can light it. That is not the same as what [`burning`](super::burning) tells.
+    pub const CATCHES: u32 = 2097152;
 }
 
 /// How the direction of a new block is found.
@@ -77,6 +79,8 @@ pub enum Rule {
     /// It connects to others like itself, and has rules of its own about what holds it.
     Chorus,
     Fence,
+    /// It covers what burns beside it, if there is nothing below.
+    Fire,
     Gate,
     HangingSign,
     Hopper,
@@ -189,6 +193,8 @@ pub struct Block {
     pub soil: u8,
     /// Which groups of plants it holds, as an index of [`HOLDS`].
     pub holds: u8,
+    /// How well it burns, as an index of [`BURNING`].
+    pub burning: u8,
     pub properties: &'static [PropertyInfo],
     /// In hundredths. [`NONE`] means that players can't break it.
     pub hardness: u16,
@@ -938,6 +944,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
             }
             Rule::Plain => state = block.with(state, Rotation, turn(click.yaw)),
             Rule::Scaffolding => state = self.scaffolding(at, state),
+            Rule::Fire => state = self.fire(at, state),
             Rule::Wire => state = self.wire(at, state, false),
             Rule::Chorus | Rule::Fence | Rule::Mushroom | Rule::Pane => {}
             Rule::Tripwire | Rule::Wall | Rule::WoodenFence => {}
@@ -1247,6 +1254,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
         let block = Block::of(state);
         match block.rule {
             Rule::Vine => return self.held_vines(at, state) == state,
+            Rule::Fire => return self.fire(at, state) != AIR,
             Rule::Scaffolding => {
                 let state = self.scaffolding(at, state);
                 return block.get(state, Property::Distance) != Some(7);
@@ -1310,6 +1318,31 @@ impl<'a, W: Blocks> Draft<'a, W> {
                 let is_ice = matches!(other_block.default, ICE | PACKED_ICE | BLUE_ICE);
                 is_ice || is_source(other)
             }
+        }
+    }
+
+    /// How fire looks beside its neighbours, or air if none of them keeps it.
+    fn fire(&mut self, at: Pos, mut state: u16) -> u16 {
+        let block = Block::of(state);
+        let below = self.block(at.next(Down));
+        let stands = is_firm(below, Up) || burning(below).0 > 0;
+        let mut is_kept = stands;
+        for side in [North, East, South, West, Up] {
+            let covers = !stands && burning(self.block(at.next(side))).0 > 0;
+            state = block.with(state, side.property(), u8::from(!covers));
+            is_kept |= covers;
+        }
+        if is_kept { state } else { AIR }
+    }
+
+    /// Lights a fire. Leaves no changes if nothing keeps it there.
+    pub fn light(&mut self, at: Pos) {
+        let state = match self.block(at.next(Down)) {
+            SOUL_SAND | SOUL_SOIL => SOUL_FIRE,
+            _ => self.fire(at, FIRE),
+        };
+        if state != AIR {
+            self.put(at, state);
         }
     }
 
@@ -1439,6 +1472,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
         }
         match block.rule {
             Rule::Vine => self.held_vines(at, state),
+            Rule::Fire => self.fire(at, state),
             Rule::Stairs => {
                 let shape = self.stairs_shape(at, state, block);
                 block.with(state, Property::Stairs, shape)
@@ -1775,6 +1809,20 @@ fn sides_of(state: u16) -> u16 {
 /// Whether a side of a block is firm everywhere, so that anything can be attached to it.
 pub(crate) fn is_firm(state: u16, side: Direction) -> bool {
     sides_of(state) >> side as u8 & 1 != 0
+}
+
+/// How easily fire spreads to a block, and how fast it burns down. Both are 0 if it doesn't burn.
+pub fn burning(state: u16) -> (u8, u8) {
+    let block = Block::of(state);
+    match block.burning {
+        0 => (0, 0),
+        _ if block.get(state, Property::Waterlogged) == Some(TRUE) => (0, 0),
+        kind => BURNING[usize::from(kind)],
+    }
+}
+
+pub(crate) fn is_fire(state: u16) -> bool {
+    matches!(Block::of(state).default, FIRE | SOUL_FIRE)
 }
 
 /// How bright a block is, from 0 to 15.

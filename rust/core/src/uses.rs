@@ -9,6 +9,7 @@ use crate::{
     bytes::Put,
     campfires::{self, is_campfire},
     edits::{Failed, Flash},
+    fire::EXTINGUISHED,
     game::{Game, Mode, pack, write_sound},
     generated::{
         blocks::COMBINED,
@@ -226,7 +227,6 @@ impl<F: Flash> Game<'_, F> {
                 self.pick(at, Stack::new(GLOW_BERRIES.into(), 1), new, sound)?;
             }
             _ if is_campfire(state) => {
-                const EXTINGUISHED: i32 = 1009;
                 if campfires::cooked(item).is_some() {
                     if self.put_on_campfire(at, item)? {
                         self.consume(slot, hand, 0);
@@ -322,7 +322,7 @@ impl<F: Flash> Game<'_, F> {
                 }
                 return Ok(());
             }
-            FLINT_AND_STEEL | FIRE_CHARGE => return self.light(slot, hand, item, at),
+            FLINT_AND_STEEL | FIRE_CHARGE => return self.light(slot, hand, item, click),
             WATER_BUCKET | LAVA_BUCKET => return self.pour(slot, hand, item, click),
             _ => {}
         }
@@ -468,7 +468,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// A random number from 0.8 to 1.2, as the pitch of a sound.
-    fn any_pitch(&mut self) -> f32 {
+    pub(crate) fn any_pitch(&mut self) -> f32 {
         0.8 + self.random.up_to(0.4)
     }
 
@@ -499,26 +499,23 @@ impl<F: Flash> Game<'_, F> {
         self.change(at, Block::of(state).with(state, Property::Lit, FALSE))
     }
 
-    /// Lights candles or a campfire.
-    fn light(&mut self, slot: usize, hand: usize, item: u16, at: Pos) -> Result<(), Failed> {
+    /// Lights candles or a campfire, or a fire beside anything else.
+    fn light(&mut self, slot: usize, hand: usize, item: u16, click: &Click) -> Result<(), Failed> {
+        let at = click.at;
         let state = self.world.block(at);
         let block = Block::of(state);
         let burns = is_candle(block) || is_candle_cake(block) || is_campfire(state);
         if !burns || is_lit(state) || block.get(state, Property::Waterlogged) == Some(TRUE) {
-            return Ok(());
+            return self.light_fire(slot, hand, item, at.next(click.face));
         }
         self.change(at, block.with(state, Property::Lit, TRUE))?;
-        let pitch = self.any_pitch();
-        match item {
-            FIRE_CHARGE => self.sound(None, SOUND_FIRECHARGE_USE, at, 1.0, pitch),
-            _ => self.sound(Some(slot), SOUND_FLINTANDSTEEL_USE, at, 1.0, pitch),
-        }
+        self.hear_lighter(slot, item, at);
         self.use_lighter(slot, hand, item);
         Ok(())
     }
 
     /// Wears out a lighter, or uses up a fire charge.
-    fn use_lighter(&mut self, slot: usize, hand: usize, item: u16) {
+    pub(crate) fn use_lighter(&mut self, slot: usize, hand: usize, item: u16) {
         match item {
             FIRE_CHARGE => self.consume(slot, hand, 0),
             _ => self.wear_held(slot, hand),

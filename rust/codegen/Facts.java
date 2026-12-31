@@ -21,6 +21,7 @@ import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FireBlock;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.SpreadingSnowyBlock;
 import net.minecraft.world.level.block.SupportType;
@@ -44,11 +45,14 @@ public class Facts {
         StringJoiner heights = new StringJoiner(",\n"), conductors = new StringJoiner(",\n");
         StringJoiner resistances = new StringJoiner(",\n");
         StringJoiner supports = new StringJoiner(",\n"), shades = new StringJoiner(",\n"), fluids = new StringJoiner(",\n");
-        StringJoiner instruments = new StringJoiner(",\n"), signals = new StringJoiner(",\n"), roofs = new StringJoiner(",\n");
+        StringJoiner instruments = new StringJoiner(",\n"), burning = new StringJoiner(",\n"), caught = new StringJoiner(",\n"), signals = new StringJoiner(",\n"), roofs = new StringJoiner(",\n");
         for (var block : BuiltInRegistries.BLOCK) {
             var name = BuiltInRegistries.BLOCK.getKey(block);
             var state = block.defaultBlockState();
             instruments.add("\"" + name + "\": \"" + state.instrument().getSerializedName() + "\"");
+            var odds = burningOf(block);
+            if (!odds.equals("0, 0")) burning.add("\"" + name + "\": [" + odds + "]");
+            if (state.ignitedByLava()) caught.add("\"" + name + "\"");
             if (state.isSignalSource()) signals.add("\"" + name + "\"");
             hardness.add("\"" + name + "\": " + block.defaultDestroyTime());
             resistances.add("\"" + name + "\": " + block.getExplosionResistance());
@@ -73,11 +77,23 @@ public class Facts {
             waxed.add("\"" + BuiltInRegistries.BLOCK.getKey(from) + "\": \"" + BuiltInRegistries.BLOCK.getKey(to) + "\""));
         out.println("{\"hardness\": {\n" + hardness + "},\n\"resistances\": {\n" + resistances + "},\n\"heights\": {\n" + heights + "},\n\"needs_tool\": [\n" + tools
             + "],\n\"conductors\": [\n" + conductors + "],\n\"crafting_leftovers\": {\n" + leftovers
-            + "},\n\"roofs\": [\n" + roofs + "],\n\"shades\": [\n" + shades + "],\n\"instruments\": {\n" + instruments + "},\n\"signals\": [\n" + signals + "],\n\"waxed\": {\n" + waxed
+            + "},\n\"roofs\": [\n" + roofs + "],\n\"catches\": [\n" + caught + "],\n\"burning\": {\n" + burning + "},\n\"shades\": [\n" + shades + "],\n\"instruments\": {\n" + instruments + "},\n\"signals\": [\n" + signals + "],\n\"waxed\": {\n" + waxed
             + "},\n\"fluids\": {\n" + fluids + "},\n\"supports\": {\n" + supports + "},\n\"lights\": [\n" + lights()
             + "],\n\"sides\": [" + sides() + "]}");
         out.close();
         System.exit(0);
+    }
+
+    /** How easily fire spreads to a block, and how fast it burns down. */
+    static String burningOf(Block block) throws Exception {
+        var odds = new StringJoiner(", ");
+        for (var name : new String[] {"igniteOdds", "burnOdds"}) {
+            var field = FireBlock.class.getDeclaredField(name);
+            field.setAccessible(true);
+            var known = ((Map<?, ?>) field.get(Blocks.FIRE)).get(block);
+            odds.add(known == null ? "0" : known.toString());
+        }
+        return odds.toString();
     }
 
     /** What a block can stand on depends on tags, which are only there after loading the data. */

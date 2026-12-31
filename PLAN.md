@@ -33,7 +33,7 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
-### v0.8.0: faster, experience, effects, weather, fishing, boats and more (in progress)
+### v0.8.0: faster, experience, effects, weather, fishing, boats, fire and more (in progress)
 
 Not released. Board 1 runs it.
 
@@ -137,7 +137,7 @@ What is missing: armour trims, because items can't remember a pattern yet.
 - **Lightning** strikes about every 17 seconds somewhere around each group of players, and hurts whoever is there. It prefers those who stand outside. Creepers that it hits explode twice as strongly.
 - **It costs no writes to the flash**, except when it changes: what is stored is the time when the next change comes.
 
-What is missing: snow that piles up and water that freezes, because every column would be a stored change. Lightning rods do nothing, and lightning lights no fires, because they would never go out here.
+What is missing: snow that piles up and water that freezes, because every column would be a stored change. Lightning rods do nothing.
 
 | Check | Result |
 |---|---|
@@ -195,6 +195,17 @@ What is missing: boats with chests, animals and monsters in boats, arrows that h
 | Size of the firmware | 1,171 of 1,280 KB: 15 KB more |
 
 **The stack was too small for this at first.** Five of the deepest calls are shorter now: getting hurt in bed, grass that grows, water that washes blocks away, getting out of bed, and lava next to water. The last one could have been too deep already, in rare cases. Now the lava becomes stone in the next tick.
+
+**Fire** burns, spreads and goes out (`rust/core/src/fire.rs`), with the chances of the original game. Until now, flint and steel only lit candles, campfires and TNT.
+
+- **Flint and steel, fire charges, lightning and lava light it.** On soul sand and soul soil it is blue and never goes out.
+- **It burns what burns in the original**, as fast as there, and jumps to other things up to 4 blocks above it. Wool, leaves and plants burn best, logs last long. TNT explodes.
+- **It goes out** after a while if there is nothing to burn, in the rain, or if someone hits it. On netherrack and magma it stays.
+- **At most 24 fires spread at the same time** (`MAX_FIRES`). The others just burn until it is their turn, also after a restart. So a big fire is slower than in the original, but it doesn't hold up the game.
+- **It stops spreading when three quarters of the storage are full**, because everything that burns down is a stored change.
+- **Existing worlds are safe at first**, because nobody could light a fire in them. But from now on, lava next to wood can start one.
+
+In simulated forests, fires went out by themselves after 2 to 7 minutes and 200 to 530 blocks.
 
 **Fixed: food on a campfire could change the time of day.** Campfires and the clock were stored in the same place, so after a restart it could be another day, or the food was gone. v0.6.1 to v0.7.1 have this mistake. All of these places are now in one list (`kept` in `rust/core/src/edits.rs`), so that it can't happen again. Food that lies on a campfire during the update is lost.
 
@@ -256,7 +267,7 @@ Crossbows, tipped and spectral arrows are still missing, and arrows don't ring b
 - **Explosions light more TNT**, throw what burns or flies, and destroy items that lie around. Creepers do that now too.
 - Whoever lit it is to blame, for players and for monsters.
 - At most 12 burn at the same time (`MAX_TNT`), and the rest waits for its turn. There is one explosion at a time, so a cube of 27 takes about 9 seconds. The original is faster.
-- What burns is gone after a restart. Fire and burning arrows don't exist yet, so they don't light it.
+- What burns is gone after a restart. Burning arrows don't exist yet, so they don't light it.
 
 **Explosions take less time**, because one of TNT breaks far more blocks than one of a creeper:
 
@@ -322,7 +333,7 @@ Released on 2026-12-31. Tried with a real client on the board, and tested with s
 - **Scaffolding collapses completely,** with everything on it, and leaves all of its items behind.
 - **Any amount of sand can fall.** In v0.6.0, once 24 blocks were about to fall at the same moment, each waited for the others, and nothing fell anymore until the next restart.
 
-Fire itself is still missing: flint and steel only light what is made for it.
+Fire itself was still missing: flint and steel only lit what is made for it.
 
 **Placing blocks** is now almost the same as in the original game. Its own code placed all 1,141 items that are blocks, in 1,800 ways each: 2,022,400 of 2.05 million placements are the same, 27,804 more than in v0.6.0. A second comparison puts random blocks around the place and also looks at what happens to these. There, 135,746 of 135,887 placements are the same, apart from the random age of some plants. For that, the exact shape of the sides of all blocks is in a table of 2.5 KB. Scaffolding, chorus plants, kelp, bamboo, redstone dust, note blocks, heads, hanging signs and more have the original rules now.
 
@@ -469,7 +480,7 @@ Works with a real 26.3 client on the board. Also tested with the original game's
 - **Lava and water** turn into obsidian, cobblestone and stone, and concrete powder hardens. Plants, torches and the like are washed away and drop their items.
 - **Items drift** with the current and float.
 
-What is missing: basalt, bubble columns, and lava that sets things on fire. When a lot flows at once, it gets slower instead of holding up the game.
+What is missing: basalt and bubble columns. When a lot flows at once, it gets slower instead of holding up the game.
 
 | Check | Result |
 |---|---|
@@ -943,7 +954,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,171 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,178 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

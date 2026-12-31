@@ -32,6 +32,7 @@ pub mod effects;
 pub mod experience;
 pub mod falling;
 pub mod fighting;
+pub mod fire;
 pub mod fishing;
 pub mod flowing;
 pub mod game;

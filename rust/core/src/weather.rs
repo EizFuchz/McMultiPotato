@@ -353,11 +353,11 @@ impl<F: Flash> Game<'_, F> {
         if !self.rains_on(target)? {
             return Ok(());
         }
-        self.strike_at(target)
+        self.strike_at(target)?;
+        self.light_around(target)
     }
 
-    /// Lets lightning strike, and hurts everyone there. The original also lights a few fires, but
-    /// they would never go out here.
+    /// Lets lightning strike, which hurts everyone there and lights a few fires.
     #[inline(never)]
     fn strike_at(&mut self, at: Pos) -> Result<(), Failed> {
         const HARM: f32 = 5.0;

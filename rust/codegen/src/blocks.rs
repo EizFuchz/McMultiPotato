@@ -230,6 +230,7 @@ pub fn blocks(
     let mut lists: Vec<Vec<usize>> = Vec::new();
     const LISTS: usize = 256;
     let mut with_contents: Vec<(u64, u64)> = Vec::new();
+    let mut burning = vec![(0, 0)];
     for (number, name) in names.iter().enumerate() {
         let block = &report[format!("minecraft:{name}")];
         let states = block["states"].as_array().ok_or("a block has no states")?;
@@ -314,6 +315,8 @@ pub fn blocks(
             "Tripwire"
         } else if name == "scaffolding" {
             "Scaffolding"
+        } else if name == "fire" {
+            "Fire"
         } else if name == "hopper" {
             "Hopper"
         } else if part("sign") || part("banner") {
@@ -374,6 +377,7 @@ pub fn blocks(
         flag("OPAQUE", survival.is_opaque(name));
         flag("SHADE", survival.gives_shade(name));
         flag("ROOF", survival.is_listed("roofs", name));
+        flag("CATCHES", survival.is_listed("catches", name));
         flag("SIGNAL", survival.is_listed("signals", name));
         flag("LIQUID", ["water", "lava"].contains(&name));
         flag("SIGN", name.ends_with("_sign"));
@@ -438,6 +442,12 @@ pub fn blocks(
                 soils.push(needed);
             }
         }
+        let odds = survival.burning(name);
+        let fire = burning.iter().position(|known| *known == odds);
+        let fire = fire.unwrap_or(burning.len());
+        if fire == burning.len() {
+            burning.push(odds);
+        }
         let one_of = |names: &str| names.split_whitespace().any(|n| n == name);
         let need = if part("carpet") {
             "Anything"
@@ -482,7 +492,7 @@ pub fn blocks(
         };
         writeln!(
             rows,
-            "    Block {{ first: {first}, default: {default}, wall: {wall}, rule: Rule::{rule}, need: Need::{need}, flags: {flags}, instrument: {instrument}, height: {height}, sides: {sides}, soil: {soil}, holds: HOLDS{number}, properties: P{schema}, {breaking} }}, // {name}"
+            "    Block {{ first: {first}, default: {default}, wall: {wall}, rule: Rule::{rule}, need: Need::{need}, flags: {flags}, instrument: {instrument}, height: {height}, sides: {sides}, soil: {soil}, holds: HOLDS{number}, burning: {fire}, properties: P{schema}, {breaking} }}, // {name}"
         )?;
     }
     println!("blocks that face the player: {}", fronts.join(" "));
@@ -571,6 +581,11 @@ pub fn blocks(
         "/// Which groups of plants a block can hold, one bit each.\n#[rustfmt::skip]\npub static HOLDS: [u32; {}] = [{}];\n",
         holds.len(),
         holds.join(", ")
+    )?;
+    writeln!(
+        code,
+        "/// How easily blocks catch fire, and how fast they burn down.\n#[rustfmt::skip]\npub static BURNING: [(u8, u8); {}] = {burning:?};\n",
+        burning.len(),
     )?;
     let lights = survival.lights()?;
     writeln!(

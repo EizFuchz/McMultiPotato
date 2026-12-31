@@ -97,6 +97,8 @@ fn has_turns(state: u16) -> bool {
         GRASS_BLOCK,
         MYCELIUM,
         DIRT,
+        FIRE,
+        LAVA,
     ];
     ripe_age(block).is_some()
         || is_loose_leaf(state)
@@ -430,6 +432,11 @@ impl<F: Flash> Game<'_, F> {
             }
             SUGAR_CANE | CACTUS if self.random.below(8) == 0 => self.grow_up(at, state),
             FARMLAND => self.water_or_dry(at, state),
+            FIRE => {
+                self.fires.find(at, &mut self.random);
+                Ok(())
+            }
+            LAVA => self.light_beside_lava(at),
             GRASS_BLOCK | MYCELIUM => match smothers(self.above(at, above)) {
                 true => self.change(at, DIRT),
                 false => Ok(()),

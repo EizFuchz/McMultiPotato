@@ -454,6 +454,13 @@ impl<'a> Survival<'a> {
             .any(|name| *name == format!("minecraft:{block}"))
     }
 
+    /// How easily fire spreads to a block, and how fast it burns down.
+    pub fn burning(&self, block: &str) -> (u64, u64) {
+        let odds = &self.facts["burning"][format!("minecraft:{block}")];
+        let odd = |i: usize| odds[i].as_u64().unwrap_or(0);
+        (odd(0), odd(1))
+    }
+
     /// How a block gets along with water and lava: the sides that let them through, one bit for
     /// each, whether it can be waterlogged, and whether they wash it away.
     pub fn fluids(&self, block: &str) -> Result<(u64, bool, bool)> {

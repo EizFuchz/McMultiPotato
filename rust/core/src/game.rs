@@ -19,6 +19,7 @@ use crate::{
     experience::{Experience, Orbs},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
     fighting::{Death, Stance},
+    fire::{EXTINGUISHED, Fires},
     fishing::Line,
     flowing::{Area, Flow},
     generated::ids::{
@@ -297,6 +298,7 @@ pub struct Parts {
     boats: Boats,
     blast: Blast,
     campfires: Campfires,
+    fires: Fires,
     later: Later,
 }
 
@@ -316,6 +318,7 @@ impl Parts {
             boats: Boats::new(),
             blast: Blast::new(),
             campfires: Campfires::new(),
+            fires: Fires::new(),
             later: Later::new(),
         }
     }
@@ -350,6 +353,7 @@ pub struct Game<'a, F> {
     pub(crate) growth: Growth,
     pub flow: &'a mut Flow,
     pub campfires: &'a mut Campfires,
+    pub(crate) fires: &'a mut Fires,
     pub(crate) later: &'a mut Later,
     pub(crate) sleepers: Sleepers,
     pub(crate) bolt: Option<Bolt>,
@@ -378,6 +382,7 @@ impl<'a, F: Flash> Game<'a, F> {
             boats,
             blast,
             campfires,
+            fires,
             later,
         } = parts;
         let terrain = Terrain::new(seed);
@@ -407,6 +412,7 @@ impl<'a, F: Flash> Game<'a, F> {
             growth: Growth::new(),
             flow,
             campfires,
+            fires,
             later,
             sleepers: Sleepers::default(),
             bolt: None,
@@ -673,6 +679,7 @@ impl<'a, F: Flash> Game<'a, F> {
         result = result.and(self.sleep());
         result = result.and(self.let_fall()).and(self.burn());
         result = result.and(self.cook()).and(self.go_on());
+        result = result.and(self.go_on_burning());
         result = result.and(self.flow());
         if self.blast.is_over() {
             let settled = self.settle_leaves();
@@ -1384,7 +1391,10 @@ impl<'a, F: Flash> Game<'a, F> {
         draft.remove(at);
         let changes = draft.finish();
         const BLOCK_BREAKS: i32 = 2001;
-        self.event(Some(slot), BLOCK_BREAKS, at, state.into());
+        match blocks::is_fire(state) {
+            true => self.event(None, EXTINGUISHED, at, 0),
+            false => self.event(Some(slot), BLOCK_BREAKS, at, state.into()),
+        }
         if !survival {
             return self.apply(&changes);
         }
