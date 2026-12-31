@@ -17,7 +17,7 @@ use mc_core::{
         packet::play::{clientbound, serverbound},
         registry::*,
     },
-    inventory::Stack,
+    inventory::{CURSOR, RESULT, Stack},
 };
 
 const UP: i32 = 1;
@@ -355,6 +355,126 @@ fn grindstones_put_two_together() {
     let slot = (9..45).find(|&slot| site.slot(slot).item == IRON_PICKAXE);
     assert_eq!(site.slot(slot.unwrap()).damage, 38);
     assert_eq!(told(&packets, 0), Some((0, 0)));
+}
+
+/// Whatever someone clicks, nothing comes out of nowhere.
+#[test]
+fn random_clicks_never_make_more() {
+    const OTHER_HAND: usize = 45;
+    const ROUNDS: usize = 8;
+    let many = |item: u16, count| Stack::new(item.into(), count);
+    let tools = [200, 100, 220, 30].map(|damage| used(IRON_PICKAXE, damage));
+    let repairs = [&tools[..], &[many(IRON_INGOT, 7), many(IRON_INGOT, 1)]].concat();
+    let refines = [
+        many(NETHERITE_UPGRADE_SMITHING_TEMPLATE, 5),
+        used(DIAMOND_PICKAXE, 50),
+        used(DIAMOND_PICKAXE, 0),
+        many(NETHERITE_INGOT, 6),
+        many(DIRT, 9),
+    ];
+    let brews = [
+        Stack::water_bottle(),
+        used(SPLASH_POTION, 5),
+        used(POTION, 5),
+        many(BLAZE_POWDER, 9),
+        many(NETHER_WART, 3),
+        many(GLASS_BOTTLE, 3),
+    ];
+    let cooks = [
+        many(RAW_IRON, 9),
+        many(COAL, 3),
+        many(BUCKET, 3),
+        many(LAVA_BUCKET, 1),
+    ];
+    let kinds = [
+        (block::ANVIL, 3, &repairs[..], Some(1030)),
+        (block::GRINDSTONE, 3, &repairs, Some(1042)),
+        (block::SMITHING_TABLE, 4, &refines, Some(1044)),
+        (block::BREWING_STAND, 5, &brews, None),
+        (block::FURNACE, 3, &cooks, None),
+    ];
+    let mut state = 1u32;
+    let mut random = |below: u32| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) % below
+    };
+    for (kind, own, items, event) in kinds {
+        let mut made = 0;
+        for _ in 0..ROUNDS {
+            let mut site = Site::new();
+            {
+                let mut game = site.game.borrow_mut();
+                let player = game.players[0].as_mut().unwrap();
+                player.experience.level = 9;
+                for (i, stack) in items.iter().enumerate() {
+                    player.inventory.put(36 + i, *stack);
+                }
+            }
+            open(&mut site, kind);
+            let count = |site: &Site| {
+                let game = site.game.borrow();
+                let inventory = &game.players[0].as_ref().unwrap().inventory;
+                let slots = 0..inventory.window.slots();
+                let places = slots.filter_map(|slot| inventory.window.place(slot));
+                // The result isn't there yet.
+                let places = places.filter(|&place| place != RESULT);
+                let rest = [OTHER_HAND, CURSOR];
+                let held = places.chain(rest).map(|place| inventory.get(place));
+                let lies = game.pile.items().iter().flatten().map(|item| item.stack);
+                let mut all = BTreeMap::new();
+                for stack in held.chain(lies).filter(|stack| !stack.is_empty()) {
+                    // Repairing and refining may change the tools.
+                    let item = match stack.item {
+                        NETHERITE_PICKAXE => DIAMOND_PICKAXE,
+                        item => item,
+                    };
+                    *all.entry(item).or_insert(0) += u32::from(stack.count);
+                }
+                all
+            };
+            let mut before = count(&site);
+            for turn in 0..300 {
+                if turn % 30 == 0 {
+                    // Chance alone rarely puts the right things together.
+                    for slot in 0..9 {
+                        let slot = (own + 27 + slot) as i16;
+                        click(&mut site.client, [1, 0], (slot, 0, 1), &[], (0, 0));
+                    }
+                }
+                // Mostly the block's own slots, and the hotbar with the things for them.
+                let slot = match random(9) {
+                    0 => -999,
+                    1 => random(own + 36) as i16,
+                    2..5 => (own + 27 + random(9)) as i16,
+                    5 | 6 => own as i16 - 1,
+                    _ => random(own) as i16,
+                };
+                let (button, mode) = match random(8) {
+                    0 | 1 => (random(2) as u8, 0),
+                    2..5 => (0, 1),
+                    5 => ([0, 1, 5, 8, 40][random(5) as usize], 2),
+                    6 => (random(2) as u8, 4),
+                    _ => (0, 6),
+                };
+                click(&mut site.client, [1, 0], (slot, button, mode), &[], (0, 0));
+                if random(20) == 0 {
+                    // Drags something over a few slots.
+                    for (slot, step) in [(-999, 0), (0, 1), (1, 1), (2, 1), (-999, 2)] {
+                        click(&mut site.client, [1, 0], (slot, step, 5), &[], (0, 0));
+                    }
+                }
+                let after = count(&site);
+                for (item, count) in &after {
+                    let had = before.get(item).copied().unwrap_or_default();
+                    assert!(*count <= had, "{kind}: {had} of {item}, then {count}");
+                }
+                before = after;
+                let events = events(&site.client.wait(1));
+                made += events.iter().filter(|&&id| Some(id) == event).count();
+            }
+        }
+        assert!(event.is_none() || made > 0, "{kind}");
+    }
 }
 
 /// Clients need a list of the recipes, and the server has to understand the same numbers.
