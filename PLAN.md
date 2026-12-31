@@ -16,6 +16,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Animals, fighting and monsters are released as v0.6.0** (2026-12-31). All of it works with a real 26.3 client on the board, except that fights between real players still have to be tried. See below.
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
+- **Unreleased:** an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from Linux, but still has to be tried on Windows with a board, see below.
 - **Next:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -43,15 +44,19 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 - **Firmware built with an `sdkconfig` still contains its own settings** and uses those. It also stores them, so that a published version can follow.
 - **`slot` in the status tells which program slot is running.** An update that worked always changes it, so the installer and `wifi-bench` notice when the bootloader went back to the version before.
 - **Files are named after the Minecraft version**, such as `multipotato-v0.8.0-mc26.3.bin`. The installer asks for the Minecraft version if there are several.
-- **GitHub builds everything** (`.github/workflows/build.yml`). A tag `v*` adds the files to its release. Pushing to `milestone-*` or `mc-*` replaces the files of the pre-release `dev`, one for each Minecraft version. The licences of all libraries come along. A branch `mc-26.4.1` would be enough to offer that version.
+- **The boards from before have no stored settings yet.** Their next update has to be built with `sdkconfig` and their own update key. A published version would not find the network, and without the new bootloader it would take USB to get the board back.
+- **Most ports serve one connection at a time.** Asking for the status twice in a row was refused in 21 of 40 tries, which stopped updates over Wi-Fi. The installer and `wifi-bench` now try again for up to 2 seconds.
+- **GitHub builds everything** (`.github/workflows/build.yml`). A tag `v*` adds the files to its release. Pushing to `milestone-*` or `mc-*` replaces the files of the pre-release `dev`, one for each Minecraft version. The licences of all libraries come along. Code for 26.4.1 on a branch `mc-26.4.1` would be offered next to 26.3.
 
 | Tried on the board, from the Linux PC | Result |
 |---|---|
 | A board without our partition table | set up, world storage erased, server answers |
 | Wrong Wi-Fi password, then the right one | explained after about 20 seconds, then connected within 10 |
 | Update over Wi-Fi: good, crashing, with another key | kept; went back and reported; refused |
+| The published installer, with the version it downloads from `dev`, over USB and Wi-Fi | installed, world and settings kept, server answers |
+| Size of the firmware | 1,084 of 1,280 KB: 5 KB more than v0.7.0 |
 
-**Not tried:** the installer on Windows with a board, and downloading a published version, because there is none yet.
+**Not tried:** the installer on Windows with a board. It builds there, and its tests pass.
 
 ### v0.7.0: sleep, bows and TNT
 
@@ -732,7 +737,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,052 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,084 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 
