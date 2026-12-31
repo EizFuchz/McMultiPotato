@@ -16,6 +16,51 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Animals, fighting and monsters are released as v0.6.0** (2026-12-31). All of it works with a real 26.3 client on the board, except that fights between real players still have to be tried. See below.
 - **Next:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
+### What still fits on the current board
+
+Researched on 2026-12-31. None of this is built yet. One player can test all of it alone.
+
+**There is more room than expected.** So far everything is compiled for speed. The same code with other settings, on the board, with four players who fight 16 monsters:
+
+| Compiler setting | Size of 1,280 KB | Working out a chunk | 99% of ticks late at most | Deepest calls |
+|---|---|---|---|---|
+| `opt-level = 3`, as it is now | 1,244 KB | 3.6 ms | 48 ms | 15.8 KB |
+| `opt-level = 2` | 1,149 KB | 3.7 ms | 50 ms | 12.8 KB |
+| `opt-level = "s"` | 980 KB | 4.2 ms | 56 ms | 15.7 KB |
+
+Level 2 frees 95 KB, and nothing gets noticeably slower. For comparison: all monsters together took 38 KB. Everything in `rust/core` also works for the ESP32-S31 later.
+
+**Placement mistakes.** The original game's own code placed all 1,141 items that are blocks, in 1,800 ways each. 1,994,596 placements are the same here. These differ:
+
+- Straw beds, decorated pots, calibrated sculk sensors and crafters can face the wrong way, and hanging signs can too when the player looks diagonally.
+- Heads can't hang below a block.
+- Kelp grows without water, and chorus plants and scaffolding stay anywhere. Bamboo doesn't start as a shoot.
+- Redstone dust has the wrong shape, and note blocks have the wrong instrument. Leaves don't know how far the next log is.
+
+**Small things that a click should do**, as the list of all blocks and items of the original game shows:
+
+- Eat cake, put flowers into pots, carve pumpkins with shears, and put lily pads on water.
+- Light candles and campfires, and put them out. Cook on campfires.
+- Press buttons, ring bells, and tune and play note blocks.
+- Turn plants into bone meal in a composter, fill and empty cauldrons, and wax copper or scrape it.
+- Write on signs. That needs storage for the text.
+
+**Larger steps that build on what is there:**
+
+| Step | What it can use |
+|---|---|
+| Sleep, and wake up at the bed after dying | Day and night, stored places |
+| Bows for players, snowballs, eggs, ender pearls | Arrows of skeletons |
+| TNT | Explosions, falling blocks |
+| Experience and levels | Items that lie around. Enchanting needs it later |
+| Leaves decay without a tree | Growing plants. Needs the distance to the next log |
+| Stonecutter and smithing table: 351 and 12 recipes | Windows and recipes |
+| Sugar cane, pumpkins, berries and more in the generated world | The landscape itself stays the same |
+| Husks and strays in deserts and snow | Zombies and skeletons |
+| Dropped items that survive a restart | The storage |
+
+**Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
+
 ### Things without support, after v0.6.0
 
 Not released yet, and still to be tried with a real client. Tested with simulated players on the PC and on the board.
@@ -68,7 +113,7 @@ Two constants limit how many there are, and a bigger board can raise them: 16 mo
 - **Looking for players is rationed.** Monsters look at players nearby every 4 ticks, and at others every 12. After looking for a way, they wait for at least half a second.
 - **The memory for finished chunks moved** to where the bootloader was, which left 8 KB more for the monsters and for the stack.
 - **A packet can be readable and still be wrong.** The server showed blows of zombies and spiders with a packet that 26.3 only accepts for players, because its numbers have a new meaning there. The client then leaves with a protocol error. Critical hits had an old number too, so nobody saw them. The check with the original game's code only read the packets. It now also applies what the client demands of these, and finds the mistake in the old version.
-- **The firmware is almost as large as it can be.** A table for checksums took 16 KB and is now 64 bytes long. The remaining 39 KB are not enough for many more steps of this size on this board.
+- **The firmware is almost as large as it can be.** A table for checksums took 16 KB and is now 64 bytes long. With the settings so far, 39 KB remain. Other compiler settings make more room, see above.
 
 ### Fighting
 
