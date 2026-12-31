@@ -526,16 +526,24 @@ impl<F: Flash> Game<'_, F> {
     #[inline(never)]
     fn light(&mut self, slot: usize, hand: usize, item: u16, click: &Click) -> Result<(), Failed> {
         let at = click.at;
+        if !self.light_up(at)? {
+            return self.light_fire(slot, hand, item, at.next(click.face));
+        }
+        self.hear_lighter(slot, item, at);
+        self.use_lighter(slot, hand, item);
+        Ok(())
+    }
+
+    /// Lights a candle or a campfire. Returns false if there is nothing like that.
+    pub(crate) fn light_up(&mut self, at: Pos) -> Result<bool, Failed> {
         let state = self.world.block(at);
         let block = Block::of(state);
         let burns = is_candle(block) || is_candle_cake(block) || is_campfire(state);
         if !burns || is_lit(state) || block.get(state, Property::Waterlogged) == Some(TRUE) {
-            return self.light_fire(slot, hand, item, at.next(click.face));
+            return Ok(false);
         }
         self.change(at, block.with(state, Property::Lit, TRUE))?;
-        self.hear_lighter(slot, item, at);
-        self.use_lighter(slot, hand, item);
-        Ok(())
+        Ok(true)
     }
 
     /// Wears out a lighter, or uses up a fire charge.

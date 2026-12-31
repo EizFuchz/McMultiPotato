@@ -6,19 +6,20 @@ use crate::{
     game::{Game, Mode, Player},
     generated::ids::{
         item::{
-            ARROW, BLUE_EGG, BROWN_EGG, EGG, ENDER_PEARL, EXPERIENCE_BOTTLE, SNOWBALL,
+            BLUE_EGG, BROWN_EGG, EGG, ENDER_PEARL, EXPERIENCE_BOTTLE, LINGERING_POTION, SNOWBALL,
             SPLASH_POTION,
         },
         registry::{
             SOUND_ARROW_SHOOT, SOUND_EGG_THROW, SOUND_ENDER_PEARL_THROW,
-            SOUND_EXPERIENCE_BOTTLE_THROW, SOUND_SNOWBALL_THROW, SOUND_SPLASH_POTION_THROW,
+            SOUND_EXPERIENCE_BOTTLE_THROW, SOUND_LINGERING_POTION_THROW, SOUND_SNOWBALL_THROW,
+            SOUND_SPLASH_POTION_THROW,
         },
     },
     herds::Climate,
     inventory::{Inventory, OTHER_HAND},
     math::root,
     mobs::NEUTRAL,
-    shots::{Keep, Kind, Shot},
+    shots::{Keep, Kind, Shot, Tip, is_arrow},
     view,
     walking::Spot,
 };
@@ -32,7 +33,7 @@ pub fn next_arrow(inventory: &Inventory) -> Option<usize> {
     const REST: core::ops::Range<usize> = 9..36;
     let hands = [OTHER_HAND, inventory.hand(false)].into_iter();
     let mut places = hands.chain(HOTBAR).chain(REST);
-    places.find(|&place| inventory.get(place).item == ARROW)
+    places.find(|&place| is_arrow(inventory.get(place).item))
 }
 
 /// How far a bow is drawn after some ticks, from 0 to 1.
@@ -69,11 +70,13 @@ impl<F: Flash> Game<'_, F> {
         if place.is_none() && !creative {
             return;
         }
+        let tip = place.map_or(Tip::Plain, |place| Tip::of(player.inventory.get(place)));
         let at = player.at;
         let Some(mut shot) = self.thrown(slot, Kind::Arrow, strain * SPEED) else {
             return;
         };
         shot.critical = strain >= 1.0;
+        shot.tip = tip;
         shot.keep = if creative {
             Keep::Creative
         } else {
@@ -98,14 +101,17 @@ impl<F: Flash> Game<'_, F> {
             ENDER_PEARL => (Kind::Pearl, SOUND_ENDER_PEARL_THROW, NEUTRAL),
             EXPERIENCE_BOTTLE => (Kind::Bottle, SOUND_EXPERIENCE_BOTTLE_THROW, NEUTRAL),
             SPLASH_POTION => (Kind::Potion(0), SOUND_SPLASH_POTION_THROW, PLAYERS),
+            LINGERING_POTION => (Kind::Lingering(0), SOUND_LINGERING_POTION_THROW, NEUTRAL),
             _ => return false,
         };
         let ticks = self.ticks;
         let Some(player) = &mut self.players[slot] else {
             return true;
         };
+        let inside = player.inventory.get(hand).damage as u8;
         let kind = match kind {
-            Kind::Potion(_) => Kind::Potion(player.inventory.get(hand).damage as u8),
+            Kind::Potion(_) => Kind::Potion(inside),
+            Kind::Lingering(_) => Kind::Lingering(inside),
             kind => kind,
         };
         let at = player.at;
@@ -119,7 +125,7 @@ impl<F: Flash> Game<'_, F> {
         }
         let speed = match kind {
             Kind::Bottle => 0.7,
-            Kind::Potion(_) => 0.5,
+            Kind::Potion(_) | Kind::Lingering(_) => 0.5,
             _ => 1.5,
         };
         if let Some(shot) = self.thrown(slot, kind, speed) {
@@ -142,7 +148,7 @@ impl<F: Flash> Game<'_, F> {
         let pace = [px, if player.body.on_ground { 0.0 } else { py }, pz];
         let by = player.id as u16;
         let mut way = view::direction(player.yaw, player.pitch);
-        if matches!(kind, Kind::Bottle | Kind::Potion(_)) {
+        if matches!(kind, Kind::Bottle | Kind::Potion(_) | Kind::Lingering(_)) {
             /// In degrees. It flies in a higher curve.
             const UP: f32 = 20.0;
             let [_, y, _] = view::direction(player.yaw, player.pitch - UP);

@@ -231,19 +231,24 @@ What is missing: other fish, glow squid, dolphins and turtles, bubbles in the wa
 - **A brewing stand** takes 20 seconds for up to three bottles, and one blaze powder lasts for 20 times. Everyone sees the bottles in it. It goes on where it was after closing it or after a power cut, like a furnace.
 - **Drinking** takes 1.6 seconds and leaves the bottle.
 - **Splash potions** work on everyone within 4 blocks, less further away. Animals and monsters feel only healing and harming, which work the other way round on zombies, skeletons and the like.
+- **Lingering potions** leave a cloud for up to 25 seconds (`rust/core/src/clouds.rs`). It becomes smaller all the time, and more each time that it works on someone.
+- **Tipped arrows** give an eighth of the time of their potion. Eight of them come out of the crafting grid, with a lingering potion in the middle. Spectral arrows let players glow.
 - **Bottles** take water from lakes and cauldrons and pour it back. A splash of water puts out fires, campfires and burning players. Water on dirt makes mud.
 - **It costs almost no memory:** what is in a bottle is stored in the place that tools use for their wear.
 
-What is missing: lingering potions can be brewed but not thrown, and tipped arrows are like normal ones. Wind charging, weaving, oozing and infestation only show their effect. There are no witches. Blaze powder and nether wart only come from creative mode, because there is no Nether.
+**Arrows burn** if they fly through fire or lava. Then they set fire to whoever they hit, and light TNT, campfires and candles. Water and rain put them out.
+
+What is missing: animals and monsters don't glow. Wind charging, weaving, oozing and infestation only show their effect. There are no witches. Blaze powder and nether wart only come from creative mode, because there is no Nether.
 
 | Check | Result |
 |---|---|
 | Everything that can be brewed out of a bottle of water | 135 bottles: each potion except luck, to drink, to throw and to linger |
 | All 46 potions, drunk by a player | each effect has the right strength and duration |
 | Four simulated players brew five steps each, and drink and throw 230 potions in between, on the PC | everything came out as it should |
-| The original's own code reads everything that one of them was sent | no mistakes |
-| Free on the stack at the deepest calls | 1.9 KB. Changes are planned in a function of their own now, which also made the firmware 5 KB smaller |
-| Size of the firmware | 1,192 of 1,280 KB: 5 KB more |
+| Four simulated players shoot 88 arrows of all kinds at each other for a minute, and throw 22 lingering potions, on the PC | nothing went wrong |
+| The original's own code reads everything that one player was sent in both | no mistakes |
+| Free on the stack at the deepest calls | 1.8 KB. Changes are planned in a function of their own now, which also made the firmware 5 KB smaller |
+| Size of the firmware | 1,197 of 1,280 KB: 10 KB more |
 
 **Fixed: arrows could hang in the air above a player's head.** If an arrow bounced off a shield or off someone in creative mode, it could stay there until the player moved, and other arrows hurt without a sound or a push meanwhile. v0.7.0 and v0.7.1 have this mistake. Something that flies only hits whoever it comes to from outside now, as in the original.
 
@@ -994,7 +999,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,192 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,197 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

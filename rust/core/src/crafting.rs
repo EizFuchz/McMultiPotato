@@ -2,7 +2,10 @@
 
 use crate::{
     generated::{
-        ids::item::{NETHERITE_INGOT, NETHERITE_UPGRADE_SMITHING_TEMPLATE},
+        ids::item::{
+            ARROW, LINGERING_POTION, NETHERITE_INGOT, NETHERITE_UPGRADE_SMITHING_TEMPLATE,
+            TIPPED_ARROW,
+        },
         recipes::{CUTS, SETS, SETS_FROM, SHAPED, SHAPELESS, UPGRADES},
     },
     inventory::Stack,
@@ -24,6 +27,9 @@ pub fn craft(grid: &Grid) -> Stack {
         return Stack::default();
     };
     let (width, height) = (right - left + 1, bottom - top + 1);
+    if let Some(arrows) = soak(grid) {
+        return arrows;
+    }
 
     let item = |x: usize, y: usize| grid[(top + y) * 3 + left + x].item;
     let places = || (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
@@ -53,6 +59,19 @@ pub fn craft(grid: &Grid) -> Stack {
         Some(recipe) => result(recipe),
         None => repair(grid),
     }
+}
+
+/// Arrows around a lingering potion take it up.
+fn soak(grid: &Grid) -> Option<Stack> {
+    const MIDDLE: usize = 4;
+    let potion = grid[MIDDLE];
+    let mut others = grid.iter().enumerate().filter(|&(i, _)| i != MIDDLE);
+    let fits = potion.item == LINGERING_POTION && others.all(|(_, stack)| stack.item == ARROW);
+    fits.then_some(Stack {
+        item: TIPPED_ARROW,
+        count: 8,
+        ..potion
+    })
 }
 
 /// What a stonecutter can make out of an item: the result, and how many.

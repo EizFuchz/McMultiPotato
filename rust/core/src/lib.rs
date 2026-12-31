@@ -23,6 +23,7 @@ pub mod campfires;
 pub mod checksum;
 pub mod chunk;
 pub mod clock;
+pub mod clouds;
 pub mod commands;
 pub mod containers;
 pub mod crafting;

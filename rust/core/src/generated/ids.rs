@@ -3411,6 +3411,9 @@ pub mod registry {
     pub const ENTITY_SNOWBALL: i32 = 123;
     pub const ENTITY_SPIDER: i32 = 127;
     pub const ENTITY_SPLASH_POTION: i32 = 108;
+    pub const ENTITY_LINGERING_POTION: i32 = 109;
+    pub const ENTITY_AREA_EFFECT_CLOUD: i32 = 3;
+    pub const ENTITY_SPECTRAL_ARROW: i32 = 126;
     pub const ENTITY_SQUID: i32 = 130;
     pub const ENTITY_STRAY: i32 = 131;
     pub const ENTITY_TNT: i32 = 136;
@@ -3426,6 +3429,7 @@ pub mod registry {
     pub const MENU_STONECUTTER: i32 = 24;
     pub const PARTICLE_BUBBLE: i32 = 3;
     pub const PARTICLE_DAMAGE: i32 = 14;
+    pub const PARTICLE_ENTITY_EFFECT: i32 = 28;
     pub const PARTICLE_EXPLOSION: i32 = 29;
     pub const PARTICLE_FISHING: i32 = 38;
     pub const PARTICLE_POOF: i32 = 69;
@@ -3531,6 +3535,7 @@ pub mod registry {
     pub const SOUND_PARCHED_AMBIENT: i32 = 1209;
     pub const SOUND_SKELETON_AMBIENT: i32 = 1483;
     pub const SOUND_SPLASH_POTION_THROW: i32 = 1587;
+    pub const SOUND_LINGERING_POTION_THROW: i32 = 942;
     pub const SOUND_SQUID_AMBIENT: i32 = 1596;
     pub const SOUND_SQUID_SQUIRT: i32 = 1599;
     pub const SOUND_STRAY_AMBIENT: i32 = 1609;

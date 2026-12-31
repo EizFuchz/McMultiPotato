@@ -30,7 +30,7 @@ use crate::{
     inventory::Stack,
     items::{Given, Item},
     mobs::{Mob, NEUTRAL},
-    shots::Shot,
+    shots::{Kind, Shot},
     walking::{Size, Spot},
 };
 
@@ -42,6 +42,11 @@ pub struct Potion {
 
 /// The number of water.
 const PLAIN_WATER: u16 = 1;
+
+/// Whether an effect does everything at once.
+pub(crate) fn is_quick(given: &Given) -> bool {
+    matches!(given.kind, INSTANT_HEALTH | INSTANT_DAMAGE)
+}
 
 /// Whether something can hold a potion.
 pub fn holds_potion(item: u16) -> bool {
@@ -146,6 +151,20 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
+    /// Lets a player feel a weaker form of a potion. What lasts for some time is as strong as
+    /// ever, but only lasts for a part of it.
+    pub(crate) fn feel_part(&mut self, slot: usize, potion: &Potion, share: f32, part: u16) {
+        for given in potion.effects {
+            match is_quick(given) {
+                true => self.give_part(slot, given.kind, given.level, share),
+                false => {
+                    let ticks = (given.ticks / part).max(1);
+                    self.give_effect(slot, given.kind, given.level, ticks);
+                }
+            }
+        }
+    }
+
     /// Gives a player a part of an effect: a part of the time, or if it only does something at
     /// once, a part of that.
     fn feel_share(&mut self, slot: usize, given: &Given, share: f32) {
@@ -163,7 +182,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// Animals and monsters only feel what heals or hurts at once. For the undead, it is the other
     /// way round.
-    fn mob_feels(&mut self, mob: &mut Mob, shot: &Shot, given: &Given, share: f32) {
+    pub(crate) fn mob_feels(&mut self, mob: &mut Mob, shot: &Shot, given: &Given, share: f32) {
         let heals = match given.kind {
             INSTANT_HEALTH => !mob.species.is_undead(),
             INSTANT_DAMAGE => mob.species.is_undead(),
@@ -194,13 +213,16 @@ impl<F: Flash> Game<'_, F> {
         const REACH: f32 = 4.0;
         // A bottle without anything in it looks like water.
         let potion = &POTIONS[usize::from(number.saturating_sub(1))];
-        let is_quick = |given: &Given| matches!(given.kind, INSTANT_HEALTH | INSTANT_DAMAGE);
         let (event, sound) = match potion.effects.iter().any(is_quick) {
             true => (SPLASH_AT_ONCE, 1054),
             false => (SPLASH, 1053),
         };
         self.event(None, event, shot.spot.cell, potion.colour);
         self.event(None, sound, shot.spot.cell, 0);
+        if matches!(shot.kind, Kind::Lingering(_)) && !potion.effects.is_empty() {
+            self.leave_cloud(shot.by, *end, number);
+            return Ok(());
+        }
         let is_water = u16::from(number) == PLAIN_WATER;
         let margin = ((f32::from(shot.age) - 2.0) / 20.0).clamp(0.0, 0.3);
         for target in Target::all() {

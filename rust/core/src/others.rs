@@ -5,17 +5,20 @@ use crate::{
     boats::{Boats, MAX_BOATS, SEATS, crew},
     body::{MAX_HEALTH, pos},
     bytes::{Put, Writer},
+    clouds,
     experience::{MAX_ORBS, Orb, Orbs},
     falling::{Falling, FallingBlocks, MAX_FALLING},
     game::{MAX_PLAYERS, Player, pack},
     generated::ids::{
         effect::{SLOWNESS, WEAKNESS},
-        item::{BLUE_EGG, BOW, BROWN_EGG, SPLASH_POTION},
+        item::{BLUE_EGG, BOW, BROWN_EGG, LINGERING_POTION, SPLASH_POTION},
         packet::play::clientbound::*,
         registry::{
-            ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL, ENTITY_EXPERIENCE_BOTTLE,
-            ENTITY_EXPERIENCE_ORB, ENTITY_FALLING_BLOCK, ENTITY_FISHING_BOBBER, ENTITY_ITEM,
-            ENTITY_PLAYER, ENTITY_SNOWBALL, ENTITY_SPLASH_POTION, ENTITY_TNT,
+            ENTITY_AREA_EFFECT_CLOUD, ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL,
+            ENTITY_EXPERIENCE_BOTTLE, ENTITY_EXPERIENCE_ORB, ENTITY_FALLING_BLOCK,
+            ENTITY_FISHING_BOBBER, ENTITY_ITEM, ENTITY_LINGERING_POTION, ENTITY_PLAYER,
+            ENTITY_SNOWBALL, ENTITY_SPECTRAL_ARROW, ENTITY_SPLASH_POTION, ENTITY_TNT,
+            PARTICLE_ENTITY_EFFECT,
         },
     },
     herds::{Climate, Species},
@@ -23,7 +26,7 @@ use crate::{
     loose::{Loose, MAX_LOOSE, Pile},
     mobs::{MAX_MOBS, Mob, Mobs},
     monsters::mood,
-    shots::{Kind, MAX_SHOTS, Shot, Shots},
+    shots::{Kind, MAX_SHOTS, Shot, Shots, Tip},
 };
 
 /// The number of the detail of an entity that says whether it uses an item.
@@ -504,21 +507,25 @@ impl KnownShots {
             *known = now;
             let Some(shot) = shot else { continue };
             let (id, at) = (shot.id.into(), shot.spot.exact());
+            let is_cloud = matches!(shot.kind, Kind::Cloud { .. });
             if is_new {
                 let directions = [shot.pitch.byte(), shot.yaw.byte(), 0];
                 let by = shot.by.into();
                 let kind = match shot.kind {
+                    Kind::Arrow if shot.tip == Tip::Spectral => ENTITY_SPECTRAL_ARROW,
                     Kind::Arrow => ENTITY_ARROW,
                     Kind::Snowball => ENTITY_SNOWBALL,
                     Kind::Egg(_) => ENTITY_EGG,
                     Kind::Pearl => ENTITY_ENDER_PEARL,
                     Kind::Bottle => ENTITY_EXPERIENCE_BOTTLE,
                     Kind::Potion(_) => ENTITY_SPLASH_POTION,
+                    Kind::Lingering(_) => ENTITY_LINGERING_POTION,
+                    Kind::Cloud { .. } => ENTITY_AREA_EFFECT_CLOUD,
                     Kind::Tnt(_) => ENTITY_TNT,
                     Kind::Bobber { .. } => ENTITY_FISHING_BOBBER,
                 };
                 add_entity(id, kind, &at, shot.speed, directions, by, out);
-            } else {
+            } else if !is_cloud {
                 out.packet(true, |p| {
                     p.varint(ENTITY_POSITION_SYNC);
                     p.varint(id);
@@ -535,32 +542,49 @@ impl KnownShots {
                 });
             }
             let is_arrow = shot.kind == Kind::Arrow;
+            const VISIBLE: i32 = 0xFF << 24;
+            const NO_COLOUR: i32 = -1;
             let colour = match shot.tip {
-                SLOWNESS => 0x8B_AFE0,
-                WEAKNESS => 0x48_4D48,
-                _ => 0,
+                Tip::Effect(SLOWNESS) => VISIBLE | 0x8B_AFE0,
+                Tip::Effect(WEAKNESS) => VISIBLE | 0x48_4D48,
+                _ => shot.potion().map_or(NO_COLOUR, |potion| potion.colour),
             };
-            if is_new && colour != 0 {
+            let is_special = shot.critical || shot.stuck || shot.fire > 0 || colour != NO_COLOUR;
+            if is_arrow && (is_special || !is_new) {
                 out.packet(true, |p| {
                     const COLOUR: [u8; 2] = [11, 1];
-                    const VISIBLE: i32 = 0xFF << 24;
-                    p.varint(SET_ENTITY_DATA);
-                    p.varint(id);
-                    p.put(&COLOUR);
-                    p.varint(VISIBLE | colour);
-                    p.u8(0xFF); // the end
-                });
-            }
-            if is_arrow && (shot.critical || shot.stuck || !is_new) {
-                out.packet(true, |p| {
+                    const BURNS: [u8; 2] = [0, 0];
                     const CRITICAL: [u8; 2] = [8, 0];
                     const STUCK: [u8; 2] = [10, 8];
                     p.varint(SET_ENTITY_DATA);
                     p.varint(id);
+                    p.put(&BURNS);
+                    p.bool(shot.fire > 0);
+                    if shot.tip != Tip::Spectral {
+                        p.put(&COLOUR);
+                        p.varint(colour);
+                    }
                     p.put(&CRITICAL);
                     p.bool(shot.critical);
                     p.put(&STUCK);
                     p.bool(shot.stuck);
+                    p.u8(0xFF); // the end
+                });
+            }
+            if let Kind::Cloud { potion, used } = shot.kind {
+                out.packet(true, |p| {
+                    const RADIUS: [u8; 2] = [8, 3];
+                    const WAITS: [u8; 2] = [9, 8];
+                    const LOOKS: [u8; 2] = [10, 16];
+                    p.varint(SET_ENTITY_DATA);
+                    p.varint(id);
+                    p.put(&RADIUS);
+                    p.f32(clouds::radius(shot.age, used));
+                    p.put(&WAITS);
+                    p.bool(shot.age < clouds::WAIT);
+                    p.put(&LOOKS);
+                    p.varint(PARTICLE_ENTITY_EFFECT);
+                    p.i32(clouds::potion(potion).colour);
                     p.u8(0xFF); // the end
                 });
             }
@@ -590,16 +614,15 @@ impl KnownShots {
                     p.u8(0xFF); // the end
                 });
             }
-            if let Kind::Potion(number) = shot.kind {
+            let bottle = match shot.kind {
+                Kind::Potion(number) => Some((SPLASH_POTION, number)),
+                Kind::Lingering(number) => Some((LINGERING_POTION, number)),
+                _ => None,
+            };
+            if let Some((item, number)) = bottle {
                 let damage = number.into();
-                show_item(
-                    id,
-                    Stack {
-                        damage,
-                        ..Stack::one(SPLASH_POTION)
-                    },
-                    out,
-                );
+                let one = Stack::one(item);
+                show_item(id, Stack { damage, ..one }, out);
             }
             if let Kind::Egg(climate @ (Climate::Cold | Climate::Warm)) = shot.kind {
                 let is_cold = climate == Climate::Cold;

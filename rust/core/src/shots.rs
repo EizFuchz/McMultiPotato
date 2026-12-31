@@ -3,25 +3,27 @@
 //! [fish](crate::fishing).
 
 use crate::{
-    blocks::Pos,
+    blocks::{Blocks, Pos, is_fire},
     body::Cause,
     bytes::Put,
     edits::{Failed, Flash},
     fighting::{Foe, PLAYERS, Target, Who},
     game::{Game, MAX_PLAYERS, Mode, Player},
     generated::ids::{
-        effect::{SLOWNESS, WEAKNESS},
-        item::ARROW,
+        effect::{GLOWING, SLOWNESS, WEAKNESS},
+        item::{ARROW, SPECTRAL_ARROW, TIPPED_ARROW},
         packet::play::clientbound,
         registry::{DAMAGE_ARROW, DAMAGE_THROWN, SOUND_ARROW_HIT, SOUND_PLAYER_TELEPORT},
     },
     herds::{Climate, Species},
     inventory::Stack,
     math::{Turn, floor, root},
-    mobs::{Mob, NEUTRAL},
+    mobs::{MAX_MOBS, Mob, NEUTRAL},
+    potions::Potion,
     sight,
     terrain::MIN_Y,
-    walking::Spot,
+    tnt::is_tnt,
+    walking::{Matter, Spot},
 };
 
 /// When there are more, the oldest ones disappear.
@@ -40,6 +42,15 @@ pub enum Kind {
     Bottle,
     /// A splash potion, with the number of what is in it plus one, or 0.
     Potion(u8),
+    /// The same with a potion that leaves a cloud.
+    Lingering(u8),
+    /// Such a cloud, see [`clouds`](crate::clouds).
+    Cloud {
+        /// The number of the potion plus one.
+        potion: u8,
+        /// How often someone has felt it.
+        used: u8,
+    },
     /// TNT that explodes after this many ticks.
     Tnt(u8),
     Bobber {
@@ -65,6 +76,44 @@ pub enum Keep {
     Everyone,
 }
 
+/// What an arrow does besides hurting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tip {
+    Plain,
+    /// Players get this effect from the arrows of some monsters.
+    Effect(u8),
+    /// The number of a potion plus one, or 0.
+    Potion(u8),
+    /// It lets everyone see whoever it hits.
+    Spectral,
+}
+
+impl Tip {
+    pub(crate) fn of(arrow: Stack) -> Self {
+        match arrow.item {
+            TIPPED_ARROW => Self::Potion(arrow.damage as u8),
+            SPECTRAL_ARROW => Self::Spectral,
+            _ => Self::Plain,
+        }
+    }
+
+    /// The arrow as an item.
+    fn item(self) -> Stack {
+        match self {
+            Self::Potion(number) => Stack {
+                damage: number.into(),
+                ..Stack::one(TIPPED_ARROW)
+            },
+            Self::Spectral => Stack::one(SPECTRAL_ARROW),
+            Self::Plain | Self::Effect(_) => Stack::one(ARROW),
+        }
+    }
+}
+
+pub fn is_arrow(item: u16) -> bool {
+    matches!(item, ARROW | TIPPED_ARROW | SPECTRAL_ARROW)
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Shot {
     pub kind: Kind,
@@ -82,8 +131,9 @@ pub struct Shot {
     /// Whether it hurts more, and leaves a trail of stars.
     pub critical: bool,
     pub(crate) keep: Keep,
-    /// The effect that an arrow has on players, or [`NO_TIP`].
-    pub(crate) tip: u8,
+    pub tip: Tip,
+    /// For how many ticks an arrow still burns.
+    pub fire: u8,
     /// Whether it is far enough away from whoever shot it to hit them too.
     pub(crate) has_left: bool,
     /// Ticks since it was shot or got stuck.
@@ -107,11 +157,20 @@ impl Shot {
             harm: 2.0,
             critical: false,
             keep: Keep::Nobody,
-            tip: NO_TIP,
+            tip: Tip::Plain,
+            fire: 0,
             has_left: false,
             age: 0,
             stuck: false,
             revision: 0,
+        }
+    }
+
+    /// The potion on a tipped arrow.
+    pub(crate) fn potion(&self) -> Option<&'static Potion> {
+        match self.tip {
+            Tip::Potion(_) => self.tip.item().potion(),
+            _ => None,
         }
     }
 
@@ -128,23 +187,27 @@ impl Shot {
     }
 }
 
-/// The arrow has no effect.
-pub(crate) const NO_TIP: u8 = u8::MAX;
-
-pub struct Shots([Option<Shot>; MAX_SHOTS]);
+pub struct Shots {
+    list: [Option<Shot>; MAX_SHOTS],
+    /// When each player and mob last felt a cloud, the lower half of the tick.
+    pub(crate) felt: [u16; MAX_PLAYERS + MAX_MOBS],
+}
 
 impl Shots {
     pub const fn new() -> Self {
-        Self([None; _])
+        Self {
+            list: [None; _],
+            felt: [1 << 15; _], // long ago for the first half an hour
+        }
     }
 
     pub fn list(&self) -> &[Option<Shot>; MAX_SHOTS] {
-        &self.0
+        &self.list
     }
 
     /// How much TNT burns.
     fn tnt(&self) -> usize {
-        let shots = self.0.iter().flatten();
+        let shots = self.list.iter().flatten();
         let tnt = shots.filter(|shot| matches!(shot.kind, Kind::Tnt(_)));
         tnt.count()
     }
@@ -159,7 +222,7 @@ impl Shots {
 
     /// Makes one faster.
     pub(crate) fn push(&mut self, place: usize, by: [f32; 3]) {
-        if let Some(shot) = &mut self.0[place] {
+        if let Some(shot) = &mut self.list[place] {
             for (speed, by) in shot.speed.iter_mut().zip(by) {
                 *speed += by;
             }
@@ -170,7 +233,7 @@ impl Shots {
     /// Takes one away, by the number of the entity.
     pub(crate) fn take(&mut self, id: u16) -> Option<Shot> {
         let is_it = |shot: &&mut Option<Shot>| shot.is_some_and(|shot| shot.id == id);
-        self.0.iter_mut().find(is_it)?.take()
+        self.list.iter_mut().find(is_it)?.take()
     }
 
     fn add(&mut self, shot: Shot) {
@@ -181,7 +244,7 @@ impl Shots {
             Some(shot) if shot.stuck => 1 + u32::from(u16::MAX - shot.age),
             Some(shot) => 1 << 16 | u32::from(u16::MAX - shot.age),
         };
-        if let Some(place) = self.0.iter_mut().min_by_key(|shot| value(shot)) {
+        if let Some(place) = self.list.iter_mut().min_by_key(|shot| value(shot)) {
             *place = Some(shot);
         }
     }
@@ -244,14 +307,14 @@ impl<F: Flash> Game<'_, F> {
             return;
         };
         let spot = Spot::new(player.at);
-        for place in &mut self.shots.0 {
+        for place in &mut self.shots.list {
             let Some(shot) = place.filter(|shot| shot.is_in_reach(&spot)) else {
                 continue;
             };
             let is_taken = match shot.keep {
                 Keep::Nobody => false,
                 Keep::Creative => player.mode == Mode::Creative,
-                Keep::Everyone => player.inventory.add(&mut Stack::new(ARROW.into(), 1)),
+                Keep::Everyone => player.inventory.add(&mut shot.tip.item()),
             };
             if is_taken {
                 *place = None;
@@ -270,11 +333,15 @@ impl<F: Flash> Game<'_, F> {
     pub(crate) fn fly_shots(&mut self) -> Result<(), Failed> {
         let mut result = Ok(());
         for place in 0..MAX_SHOTS {
-            let Some(mut shot) = self.shots.0[place] else {
+            let Some(mut shot) = self.shots.list[place] else {
                 continue;
             };
             let stays = self.fly(&mut shot);
-            self.shots.0[place] = stays.unwrap_or(true).then_some(shot);
+            // TNT that it lit may have taken its place.
+            let now = &mut self.shots.list[place];
+            if now.is_some_and(|now| now.id == shot.id) {
+                *now = stays.unwrap_or(true).then_some(shot);
+            }
             result = result.and(stays.map(|_| ()));
         }
         result
@@ -291,15 +358,26 @@ impl<F: Flash> Game<'_, F> {
         const BOTTLE_GRAVITY: f32 = 0.07;
         const POTION_GRAVITY: f32 = 0.05;
         const CHECKED: u16 = 10;
+        /// After this time, there is no potion left on an arrow.
+        const FADES: u16 = 600;
         /// How far it stays outside of a block.
         const OUT: f32 = 0.05;
         shot.age = shot.age.wrapping_add(1);
         match shot.kind {
             Kind::Tnt(fuse) => return self.burn_tnt(shot, fuse),
             Kind::Bobber { .. } => return self.float(shot),
+            Kind::Cloud { potion, used } => return self.hang(shot, potion, used),
             _ => {}
         }
+        if shot.fire > 0 {
+            self.smoulder(shot)?;
+        }
         if shot.stuck {
+            if shot.age == FADES && matches!(shot.tip, Tip::Potion(_)) {
+                const FADED: u8 = 0;
+                shot.tip = Tip::Plain;
+                self.tell(shot.id, FADED);
+            }
             if shot.age.is_multiple_of(CHECKED) && !self.is_held(&shot.spot) {
                 shot.stuck = false;
                 shot.revision = shot.revision.wrapping_add(1);
@@ -311,7 +389,7 @@ impl<F: Flash> Game<'_, F> {
         if is_thrown {
             shot.speed[1] -= match shot.kind {
                 Kind::Bottle => BOTTLE_GRAVITY,
-                Kind::Potion(_) => POTION_GRAVITY,
+                Kind::Potion(_) | Kind::Lingering(_) => POTION_GRAVITY,
                 _ => THROWN_GRAVITY,
             };
             let is_wet = self.world.footing(shot.spot.cell).is_wet();
@@ -321,6 +399,9 @@ impl<F: Flash> Game<'_, F> {
         let way = shot.speed;
         let block = sight::first_block(&mut self.world, &shot.spot, way);
         let free = block.map_or(1.0, |(free, _)| free);
+        if !is_thrown {
+            self.pass_fire(shot, free);
+        }
         if let Some((share, target)) = self.first_in_way(shot, free) {
             if is_thrown {
                 self.splash(shot, free, Hit::Target(target))?;
@@ -344,7 +425,7 @@ impl<F: Flash> Game<'_, F> {
         if let (true, Some((_, at))) = (is_thrown, block) {
             return self.splash(shot, free, Hit::Block(at)).map(|_| false);
         }
-        if block.is_some() {
+        if let Some((_, hit)) = block {
             for (i, way) in way.into_iter().enumerate() {
                 let out = if way == 0.0 { 0.0 } else { OUT.copysign(way) };
                 shot.spot.part[i] += way * free - out;
@@ -354,6 +435,9 @@ impl<F: Flash> Game<'_, F> {
             (shot.stuck, shot.age, shot.critical) = (true, 0, false);
             shot.revision = shot.revision.wrapping_add(1);
             self.hear_shot(shot);
+            if shot.fire > 0 {
+                self.light_with(shot, hit)?;
+            }
             return Ok(true);
         }
         for (part, way) in shot.spot.part.iter_mut().zip(way) {
@@ -431,6 +515,8 @@ impl<F: Flash> Game<'_, F> {
 
     /// Lets an arrow hit someone. Returns whether they felt it.
     fn pierce(&mut self, shot: &mut Shot, target: Target) -> Result<bool, Failed> {
+        /// Those who are hit by a burning arrow burn for this many ticks.
+        const BURNS: u16 = 100;
         let speed = root(shot.speed.iter().map(|c| c * c).sum());
         let amount = speed * shot.harm;
         let whole = amount as i32 as f32;
@@ -443,17 +529,26 @@ impl<F: Flash> Game<'_, F> {
             Target::Player(slot) => self.hurt(slot, Cause::Arrow, amount, Some(&foe)),
             Target::Mob(i) => {
                 let act = |game: &mut Self, mob: &mut Mob| {
-                    game.wound(mob, amount, DAMAGE_ARROW, Some(&foe))
+                    let felt = game.wound(mob, amount, DAMAGE_ARROW, Some(&foe))?;
+                    if felt && mob.dying == 0 {
+                        if shot.fire > 0 {
+                            mob.set_fire(BURNS);
+                        }
+                        for given in shot.potion().map_or(&[][..], |potion| potion.effects) {
+                            game.mob_feels(mob, shot, given, 1.0);
+                        }
+                    }
+                    Ok(felt)
                 };
                 self.with_mob(i, act).unwrap_or(Ok(false))?
             }
         };
         if felt {
-            const LASTS: u16 = 600;
-            if let Target::Player(slot) = target
-                && shot.tip != NO_TIP
-            {
-                self.give_effect(slot, shot.tip, 1, LASTS);
+            if let Target::Player(slot) = target {
+                self.feel_arrow(slot, shot);
+                if let Some(player) = self.players[slot].as_mut().filter(|_| shot.fire > 0) {
+                    player.body.fire = player.body.fire.max(BURNS);
+                }
             }
             self.hear_shot(shot);
             let own = self.players.iter_mut().flatten();
@@ -465,6 +560,78 @@ impl<F: Flash> Game<'_, F> {
         Ok(felt)
     }
 
+    /// Everything that an arrow does to a player besides hurting.
+    fn feel_arrow(&mut self, slot: usize, shot: &Shot) {
+        /// Of the effects of monsters, in ticks.
+        const LASTS: u16 = 600;
+        /// Of being seen by everyone.
+        const GLOWS: u16 = 200;
+        /// The effects of a potion last for a part of the time.
+        const PART: u16 = 8;
+        match shot.tip {
+            Tip::Plain => {}
+            Tip::Effect(kind) => self.give_effect(slot, kind, 1, LASTS),
+            Tip::Spectral => self.give_effect(slot, GLOWING, 1, GLOWS),
+            Tip::Potion(_) => {
+                if let Some(potion) = shot.potion() {
+                    self.feel_part(slot, potion, 1.0, PART);
+                }
+            }
+        }
+    }
+
+    /// Lets an arrow catch fire on the part of its way that is free, or go out in water.
+    #[inline(never)]
+    fn pass_fire(&mut self, shot: &mut Shot, free: f32) {
+        const LASTS: u8 = 160;
+        let long = root(shot.speed.iter().map(|c| c * c).sum()) * free;
+        let steps = (long * 2.0) as u8 + 1;
+        let before = shot.fire > 0;
+        let mut last = None;
+        for i in 0..=steps {
+            let mut spot = shot.spot;
+            for (part, way) in spot.part.iter_mut().zip(shot.speed) {
+                *part += way * free * f32::from(i) / f32::from(steps);
+            }
+            spot.settle();
+            if last.replace(spot.cell) == Some(spot.cell) {
+                continue;
+            }
+            match self.world.footing(spot.cell).matter() {
+                Matter::Water => shot.fire = 0,
+                Matter::Lava => shot.fire = LASTS,
+                Matter::Harmful if is_fire(self.world.block(spot.cell)) => shot.fire = LASTS,
+                _ => {}
+            }
+        }
+        if (shot.fire > 0) != before {
+            shot.revision = shot.revision.wrapping_add(1);
+        }
+    }
+
+    /// Lets a burning arrow go out after some time, or in the rain.
+    #[inline(never)]
+    fn smoulder(&mut self, shot: &mut Shot) -> Result<(), Failed> {
+        const CHECKED: u8 = 4;
+        shot.fire -= 1;
+        if shot.fire.is_multiple_of(CHECKED) && self.rains_on(shot.spot.cell)? {
+            shot.fire = 0;
+        }
+        if shot.fire == 0 {
+            shot.revision = shot.revision.wrapping_add(1);
+        }
+        Ok(())
+    }
+
+    /// Lets a burning arrow light the block that it hit.
+    #[inline(never)]
+    fn light_with(&mut self, shot: &Shot, hit: Pos) -> Result<(), Failed> {
+        match is_tnt(self.world.block(hit)) {
+            true => self.light_tnt(hit, shot.by).map(drop),
+            false => self.light_up(hit).map(drop),
+        }
+    }
+
     /// Who is to blame for what a shot does.
     pub(crate) fn foe_behind(&self, shot: &Shot) -> Foe {
         let by = i32::from(shot.by);
@@ -472,8 +639,8 @@ impl<F: Flash> Game<'_, F> {
         let who = match players.find(|player| player.id == by) {
             Some(player) => Who::Player(player.name),
             None if shot.keep == Keep::Nobody => Who::Monster(match shot.tip {
-                SLOWNESS => Species::Stray,
-                WEAKNESS => Species::Parched,
+                Tip::Effect(SLOWNESS) => Species::Stray,
+                Tip::Effect(WEAKNESS) => Species::Parched,
                 _ => Species::Skeleton,
             }),
             None => Who::Arrow,
@@ -508,9 +675,13 @@ impl<F: Flash> Game<'_, F> {
             }
         }
         match shot.kind {
-            Kind::Arrow | Kind::Tnt(_) | Kind::Bobber { .. } => {}
+            Kind::Arrow | Kind::Tnt(_) | Kind::Bobber { .. } | Kind::Cloud { .. } => {}
             Kind::Pearl => self.follow(shot),
-            Kind::Potion(number) => {
+            Kind::Potion(number) | Kind::Lingering(number) => {
+                if let (Kind::Lingering(_), Hit::Target(target)) = (shot.kind, hit) {
+                    // The cloud is at their feet.
+                    end = self.place_of(target).map_or(end, |(spot, _)| spot);
+                }
                 let beside = match hit {
                     Hit::Target(_) => None,
                     Hit::Block(at) => {

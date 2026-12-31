@@ -401,7 +401,7 @@ fn arrows_can_have_effects() {
         let stars = packets.iter().filter_map(|(id, contents)| {
             let mut p = Reader(contents);
             let is_data = *id == clientbound::SET_ENTITY_DATA && p.varint().is_some();
-            (is_data && p.u8() == Some(11) && p.u8() == Some(1)).then(|| p.varint())?
+            (is_data && p.take(5) == Some(&[0, 0, 0, 11, 1])).then(|| p.varint())?
         });
         let stars: Vec<_> = stars.collect();
         assert!(!stars.is_empty() && stars.iter().all(|&c| c as u32 == colour));

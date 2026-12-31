@@ -19,7 +19,7 @@ use crate::{
     herds::{Climate, Coat, NEW_BORN, Record, Species},
     math::{Turn, root},
     mobs::{DEATH, EYES, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
-    shots::{Kind, NO_TIP, Shot},
+    shots::{Kind, Shot, Tip},
     sight, terrain as land,
     walking::{Footing, Matter, Motion, Spot},
     world::pos_of,
@@ -515,9 +515,9 @@ impl<F: Flash> Game<'_, F> {
         let mut shot = Shot::new(Kind::Arrow, mob.id, from, speed);
         shot.harm = 2.0 + 0.22 + luck(0.574);
         shot.tip = match mob.species {
-            Species::Stray => SLOWNESS,
-            Species::Parched => WEAKNESS,
-            _ => NO_TIP,
+            Species::Stray => Tip::Effect(SLOWNESS),
+            Species::Parched => Tip::Effect(WEAKNESS),
+            _ => Tip::Plain,
         };
         self.shoot(shot);
         let pitch = 1.0 / (0.8 + self.random.up_to(0.4));
