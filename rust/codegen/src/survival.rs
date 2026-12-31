@@ -145,9 +145,10 @@ impl<'a> Survival<'a> {
                 false => 0,
             };
             let food = &get("food");
-            // Players drink milk like food, but only for what it does.
-            let milk = json!({ "nutrition": 0, "can_always_eat": true });
-            let food = if name == "milk_bucket" { &milk } else { food };
+            // Players drink these like food, but only for what they do.
+            let drink = json!({ "nutrition": 0, "can_always_eat": true });
+            let is_drink = matches!(name.as_str(), "milk_bucket" | "potion");
+            let food = if is_drink { &drink } else { food };
             let food = if food.is_object() {
                 let effects = self.effects(&get("consumable")["on_consume_effects"])?;
                 let seconds = get("consumable")["consume_seconds"].as_f64().unwrap_or(1.6);
@@ -732,6 +733,7 @@ impl<'a> Survival<'a> {
                     }
                 }
                 "stonecutting" if !has_components => {}
+                "brewing" => {} // see `potions`
                 "smithing_transform" if !has_components => {
                     let [template, material] = ["template", "addition"]
                         .map(|name| self.entries("item", &recipe[name]).unwrap_or_default());
@@ -842,7 +844,15 @@ impl<'a> Survival<'a> {
         let mut accepted = BTreeMap::<_, BTreeSet<usize>>::new();
         for name in json_files(&folder)? {
             let recipe: Value = read(&folder.join(format!("{name}.json")))?;
-            let places: &[_] = match recipe["type"].as_str().map(short).ok_or("no type")? {
+            let kind = recipe["type"].as_str().map(short).ok_or("no type")?;
+            if kind == "brewing" {
+                for (place, part) in [("brewing_input", "input"), ("brewing_reagent", "reagent")] {
+                    let items = self.entries("item", &recipe[part]["item"])?;
+                    accepted.entry(place).or_default().extend(items);
+                }
+                continue;
+            }
+            let places: &[_] = match kind {
                 "smelting" => &[("furnace_input", "ingredient")],
                 "blasting" => &[("blast_furnace_input", "ingredient")],
                 "smoking" => &[("smoker_input", "ingredient")],
@@ -860,6 +870,101 @@ impl<'a> Survival<'a> {
             }
         }
         Ok(accepted)
+    }
+
+    /// What is in each potion, and how to brew them.
+    fn potions(&self) -> Result<String> {
+        let all = self.built_in["potion"].iter();
+        let names: Vec<&str> = all.map(String::as_str).collect();
+        let mut potions = Vec::new();
+        for name in &names {
+            let fact = &self.facts["potions"][format!("minecraft:{name}")];
+            let mut effects = Vec::new();
+            for effect in list(&fact[1]) {
+                let kind = short(effect[0].as_str().ok_or("no effect")?).to_uppercase();
+                let level = 1 + effect[1].as_u64().ok_or("no level")?;
+                let ticks = &effect[2];
+                effects.push(format!(
+                    "Given {{ kind: effect::{kind}, level: {level}, ticks: {ticks}, percent: 100 }}"
+                ));
+            }
+            let effects = effects.join(", ");
+            potions.push(format!(
+                "Potion {{ colour: {}, effects: &[{effects}] }}, // {name}",
+                fact[0]
+            ));
+        }
+        let potion = |contents: &Value| -> Result<usize> {
+            let name = short(contents.as_str().ok_or("no potion")?);
+            Ok(names
+                .iter()
+                .position(|&n| n == name)
+                .ok_or("unknown potion")?)
+        };
+        let folder = self.data.join("recipe");
+        // For each kind of bottle, what is brewed in it.
+        let mut brews: BTreeMap<String, BTreeSet<(usize, usize, usize)>> = BTreeMap::new();
+        let mut others: BTreeMap<(String, String, usize), BTreeSet<usize>> = BTreeMap::new();
+        for name in json_files(&folder)? {
+            let recipe: Value = read(&folder.join(format!("{name}.json")))?;
+            if recipe["type"] != "minecraft:brewing" {
+                continue;
+            }
+            let (input, output) = (&recipe["input"], &recipe["output"]);
+            let added = self.item(recipe["reagent"]["item"].as_str().ok_or("no item")?)?;
+            let before = potion(&input["potion_contents"]["potions"])?;
+            let after = potion(&output["components"]["minecraft:potion_contents"]["potion"])?;
+            let bottle = input["item"].as_str().ok_or("no bottle")?.to_owned();
+            let new = output["id"].as_str().ok_or("no result")?.to_owned();
+            if bottle == new {
+                let own = brews.entry(bottle).or_default();
+                own.insert((added, before, after));
+            } else if before != after {
+                return Err(format!("{name} changes too much").into());
+            } else {
+                others
+                    .entry((bottle, new, added))
+                    .or_default()
+                    .insert(before);
+            }
+        }
+        let rows = brews.first_key_value().ok_or("nothing to brew")?.1;
+        if brews.values().any(|own| own != rows) {
+            return Err("bottles differ in what can be brewed in them".into());
+        }
+        for ((bottle, new, _), own) in &others {
+            let missing = (0..names.len()).filter(|number| !own.contains(number));
+            let missing: Vec<_> = missing.map(|number| names[number]).collect();
+            println!("from {bottle} to {new}: all but {missing:?}");
+        }
+        let mut code = format!(
+            "// Generated by `codegen` from the reports of Minecraft {VERSION}. Do not edit.\n\n\
+             use crate::{{generated::ids::effect, items::Given, potions::Potion}};\n\n\
+             #[rustfmt::skip]\n\
+             pub static POTIONS: [Potion; {}] = [\n",
+            potions.len()
+        );
+        for potion in potions {
+            writeln!(code, "    {potion}")?;
+        }
+        write!(
+            code,
+            "];\n\n\
+             /// What is brewed: the item that is added, the number of the potion before, and the one\n\
+             /// after. In ascending order.\n\
+             #[rustfmt::skip]\n\
+             pub static BREWS: [(u16, u8, u8); {}] = [\n",
+            rows.len()
+        )?;
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|(a, b, c)| format!("({a}, {b}, {c}),"))
+            .collect();
+        for line in rows.chunks(8) {
+            writeln!(code, "    {}", line.join(" "))?;
+        }
+        code += "];\n";
+        Ok(code)
     }
 
     /// What a stonecutter makes: the item, the result, and how many.
@@ -886,6 +991,7 @@ impl<'a> Survival<'a> {
     pub fn write(&self, out: &Path) -> Result<()> {
         fs::write(out.join("items.rs"), self.items())?;
         fs::write(out.join("recipes.rs"), self.recipes()?)?;
+        fs::write(out.join("potions.rs"), self.potions()?)?;
         Ok(())
     }
 }

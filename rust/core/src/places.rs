@@ -13,8 +13,8 @@ use crate::{
     experience::Experience,
     game::{Mode, Name},
     inventory::{Inventory, SLOTS, Stack},
-    items::Item,
     math::Turn,
+    potions::most_damage,
     terrain::MIN_Y,
 };
 
@@ -179,8 +179,7 @@ pub fn load<F: Flash>(
     }
     for slot in 0..SLOTS {
         let mut stack = Stack::new(numbers[ITEMS + slot].into(), numbers[COUNTS + slot].into());
-        let durability = Item::of(stack.item).durability;
-        stack.damage = numbers[DAMAGES + slot].min(durability.saturating_sub(1));
+        stack.damage = numbers[DAMAGES + slot].min(most_damage(stack.item));
         inventory.set(slot as i32, stack);
     }
     inventory.select(numbers[SELECTED].into());

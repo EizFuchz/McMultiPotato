@@ -5,10 +5,13 @@ use crate::{
     fighting::PLAYERS,
     game::{Game, Mode, Player},
     generated::ids::{
-        item::{ARROW, BLUE_EGG, BROWN_EGG, EGG, ENDER_PEARL, EXPERIENCE_BOTTLE, SNOWBALL},
+        item::{
+            ARROW, BLUE_EGG, BROWN_EGG, EGG, ENDER_PEARL, EXPERIENCE_BOTTLE, SNOWBALL,
+            SPLASH_POTION,
+        },
         registry::{
             SOUND_ARROW_SHOOT, SOUND_EGG_THROW, SOUND_ENDER_PEARL_THROW,
-            SOUND_EXPERIENCE_BOTTLE_THROW, SOUND_SNOWBALL_THROW,
+            SOUND_EXPERIENCE_BOTTLE_THROW, SOUND_SNOWBALL_THROW, SOUND_SPLASH_POTION_THROW,
         },
     },
     herds::Climate,
@@ -94,11 +97,16 @@ impl<F: Flash> Game<'_, F> {
             BLUE_EGG => (Kind::Egg(Climate::Cold), SOUND_EGG_THROW, PLAYERS),
             ENDER_PEARL => (Kind::Pearl, SOUND_ENDER_PEARL_THROW, NEUTRAL),
             EXPERIENCE_BOTTLE => (Kind::Bottle, SOUND_EXPERIENCE_BOTTLE_THROW, NEUTRAL),
+            SPLASH_POTION => (Kind::Potion(0), SOUND_SPLASH_POTION_THROW, PLAYERS),
             _ => return false,
         };
         let ticks = self.ticks;
         let Some(player) = &mut self.players[slot] else {
             return true;
+        };
+        let kind = match kind {
+            Kind::Potion(_) => Kind::Potion(player.inventory.get(hand).damage as u8),
+            kind => kind,
         };
         let at = player.at;
         if kind == Kind::Pearl {
@@ -109,7 +117,11 @@ impl<F: Flash> Game<'_, F> {
             player.stance.threw_pearl = Some(ticks);
             player.stance.has_thrown_pearl = true;
         }
-        let speed = if kind == Kind::Bottle { 0.7 } else { 1.5 };
+        let speed = match kind {
+            Kind::Bottle => 0.7,
+            Kind::Potion(_) => 0.5,
+            _ => 1.5,
+        };
         if let Some(shot) = self.thrown(slot, kind, speed) {
             self.shoot(shot);
             self.consume(slot, hand, 0);
@@ -130,7 +142,7 @@ impl<F: Flash> Game<'_, F> {
         let pace = [px, if player.body.on_ground { 0.0 } else { py }, pz];
         let by = player.id as u16;
         let mut way = view::direction(player.yaw, player.pitch);
-        if kind == Kind::Bottle {
+        if matches!(kind, Kind::Bottle | Kind::Potion(_)) {
             /// In degrees. It flies in a higher curve.
             const UP: f32 = 20.0;
             let [_, y, _] = view::direction(player.yaw, player.pitch - UP);

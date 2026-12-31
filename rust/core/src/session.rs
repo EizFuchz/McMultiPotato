@@ -37,6 +37,7 @@ use crate::{
         Items, KnownBoats, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES,
         list_player, write_pose, write_speed,
     },
+    potions::{holds_potion, most_damage, read_potion},
     signs::Sign,
     varint,
     world::World,
@@ -1449,7 +1450,7 @@ impl OpenWindow {
 }
 
 /// Reads a stack that a player in creative mode has made up. Of all that can be special about it,
-/// only the damage matters.
+/// only the damage matters, and what is in a bottle.
 fn read_stack(packet: &mut Reader) -> Option<Stack> {
     let count = packet.varint()?;
     if count <= 0 {
@@ -1462,10 +1463,15 @@ fn read_stack(packet: &mut Reader) -> Option<Stack> {
         let kind = packet.varint()?;
         let size = usize::try_from(packet.varint()?).ok()?;
         let mut value = Reader(packet.take(size)?);
-        if kind == registry::COMPONENT_DAMAGE {
-            let most = Item::of(stack.item).durability.saturating_sub(1);
-            stack.damage = value.varint()?.clamp(0, most.into()) as u16;
-        }
+        let damage = match kind {
+            registry::COMPONENT_DAMAGE if !holds_potion(stack.item) => value.varint(),
+            registry::COMPONENT_POTION_CONTENTS if holds_potion(stack.item) => {
+                read_potion(&mut value).map(i32::from)
+            }
+            _ => continue,
+        };
+        let most = most_damage(stack.item);
+        stack.damage = damage.unwrap_or(0).clamp(0, most.into()) as u16;
     }
     Some(stack)
 }
@@ -1492,7 +1498,10 @@ impl Guess {
         for _ in 0..packet.varint()? {
             // The value is only there as a checksum. The kind is enough, because clicks don't change
             // the damage of anything.
-            guess.is_damaged |= packet.varint()? == registry::COMPONENT_DAMAGE;
+            guess.is_damaged |= matches!(
+                packet.varint()?,
+                registry::COMPONENT_DAMAGE | registry::COMPONENT_POTION_CONTENTS
+            );
             packet.i32()?;
         }
         for _ in 0..packet.varint()? {

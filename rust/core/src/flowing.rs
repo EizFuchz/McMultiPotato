@@ -6,7 +6,7 @@
 //! water and lava, lets everything flow that is due, and stores all changes at once.
 
 use crate::{
-    blocks::{Block, Blocks, Direction, Draft, Pos, Property, flags, is_wet, open_sides},
+    blocks::{Block, Blocks, Direction, Pos, Property, flags, is_wet, open_sides},
     bytes::Put,
     edits::{Chunk, Failed, Flash, PLACES},
     falling::hardened,
@@ -975,9 +975,7 @@ impl<F: Flash> Game<'_, F> {
         for i in broken.iter() {
             let at = self.world.area.at(i);
             let state = self.world.block(at);
-            let mut draft = Draft::new(&mut self.world);
-            draft.put(at, state);
-            let changes = draft.finish();
+            let changes = self.plan(|draft| draft.put(at, state));
             self.drop_all(&changes, Some(at), 0);
             self.apply(&changes)?;
         }

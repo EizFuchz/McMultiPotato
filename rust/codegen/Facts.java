@@ -15,6 +15,7 @@ import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.HoneycombItem;
+import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.LevelReader;
@@ -79,9 +80,22 @@ public class Facts {
             + "],\n\"conductors\": [\n" + conductors + "],\n\"crafting_leftovers\": {\n" + leftovers
             + "},\n\"roofs\": [\n" + roofs + "],\n\"catches\": [\n" + caught + "],\n\"burning\": {\n" + burning + "},\n\"shades\": [\n" + shades + "],\n\"instruments\": {\n" + instruments + "},\n\"signals\": [\n" + signals + "],\n\"waxed\": {\n" + waxed
             + "},\n\"fluids\": {\n" + fluids + "},\n\"supports\": {\n" + supports + "},\n\"lights\": [\n" + lights()
-            + "],\n\"sides\": [" + sides() + "]}");
+            + "],\n\"potions\": {\n" + potions() + "},\n\"sides\": [" + sides() + "]}");
         out.close();
         System.exit(0);
+    }
+
+    /** The colour of each potion and its effects: which, how strong, how long, and whether it is over at once. */
+    static String potions() {
+        var all = new StringJoiner(",\n");
+        for (var potion : BuiltInRegistries.POTION) {
+            var effects = new StringJoiner(", ");
+            for (var effect : potion.getEffects())
+                effects.add("[\"" + BuiltInRegistries.MOB_EFFECT.getKey(effect.getEffect().value()) + "\", " + effect.getAmplifier() + ", " + effect.getDuration() + ", " + effect.getEffect().value().isInstantaneous() + "]");
+            var colour = new PotionContents(BuiltInRegistries.POTION.wrapAsHolder(potion)).getColor();
+            all.add("\"" + BuiltInRegistries.POTION.getKey(potion) + "\": [" + colour + ", [" + effects + "]]");
+        }
+        return all.toString();
     }
 
     /** How easily fire spreads to a block, and how fast it burns down. */

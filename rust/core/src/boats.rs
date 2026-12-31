@@ -445,7 +445,7 @@ impl<F: Flash> Game<'_, F> {
         self.boats.list[place] = Some(Boat::new(id, kind, spot, yaw));
         self.boats.is_new = true;
         if survival {
-            self.with_inventory(slot, |i, thrown| i.use_up(hand, 0, thrown));
+            self.with_inventory(slot, |i, thrown| i.use_up(hand, Stack::default(), thrown));
         }
     }
 

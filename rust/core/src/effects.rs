@@ -146,12 +146,8 @@ impl<F: Flash> Game<'_, F> {
             return;
         }
         let body = &mut player.body;
-        let doubled = |amount: u32| (amount << (level.clamp(1, 16) - 1)) as f32;
         match kind {
-            INSTANT_HEALTH => body.health = (body.health + doubled(4)).min(MAX_HEALTH),
-            INSTANT_DAMAGE => {
-                self.hurt(slot, Cause::Magic, doubled(6), None);
-            }
+            INSTANT_HEALTH | INSTANT_DAMAGE => self.give_part(slot, kind, level, 1.0),
             SATURATION => body.fill_up(level, 2.0 * f32::from(level)),
             _ => {
                 let effect = Effect {
@@ -164,6 +160,19 @@ impl<F: Flash> Game<'_, F> {
                     body.gold = body.gold.max(4.0 * f32::from(level)).min(MOST_GOLD);
                 }
             }
+        }
+    }
+
+    /// Heals or hurts a player at once, with a part of the strength that it has at most.
+    pub(crate) fn give_part(&mut self, slot: usize, kind: u8, level: u8, share: f32) {
+        let heals = kind == INSTANT_HEALTH;
+        let amount = at_once(heals, level, share);
+        if !heals {
+            self.hurt(slot, Cause::Magic, amount, None);
+        } else if let Some(player) = &mut self.players[slot]
+            && player.death.is_none()
+        {
+            player.body.health = (player.body.health + amount).min(MAX_HEALTH);
         }
     }
 
@@ -258,6 +267,12 @@ impl<F: Flash> Game<'_, F> {
             return;
         }
     }
+}
+
+/// How much an effect heals or hurts that only does something at once.
+pub(crate) fn at_once(heals: bool, level: u8, share: f32) -> f32 {
+    let most = if heals { 4 } else { 6 } << (level.clamp(1, 16) - 1);
+    (most as f32 * share + 0.5) as i32 as f32
 }
 
 fn below(at: Pos) -> Pos {

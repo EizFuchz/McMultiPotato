@@ -38,6 +38,8 @@ pub enum Kind {
     Pearl,
     /// A bottle full of experience.
     Bottle,
+    /// A splash potion, with the number of what is in it plus one, or 0.
+    Potion(u8),
     /// TNT that explodes after this many ticks.
     Tnt(u8),
     Bobber {
@@ -287,6 +289,7 @@ impl<F: Flash> Game<'_, F> {
         const THROWN_WATER_DRAG: f32 = 0.8;
         const THROWN_GRAVITY: f32 = 0.03;
         const BOTTLE_GRAVITY: f32 = 0.07;
+        const POTION_GRAVITY: f32 = 0.05;
         const CHECKED: u16 = 10;
         /// How far it stays outside of a block.
         const OUT: f32 = 0.05;
@@ -308,6 +311,7 @@ impl<F: Flash> Game<'_, F> {
         if is_thrown {
             shot.speed[1] -= match shot.kind {
                 Kind::Bottle => BOTTLE_GRAVITY,
+                Kind::Potion(_) => POTION_GRAVITY,
                 _ => THROWN_GRAVITY,
             };
             let is_wet = self.world.footing(shot.spot.cell).is_wet();
@@ -462,7 +466,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Who is to blame for what a shot does.
-    fn foe_behind(&self, shot: &Shot) -> Foe {
+    pub(crate) fn foe_behind(&self, shot: &Shot) -> Foe {
         let by = i32::from(shot.by);
         let mut players = self.players.iter().flatten();
         let who = match players.find(|player| player.id == by) {
@@ -506,6 +510,18 @@ impl<F: Flash> Game<'_, F> {
         match shot.kind {
             Kind::Arrow | Kind::Tnt(_) | Kind::Bobber { .. } => {}
             Kind::Pearl => self.follow(shot),
+            Kind::Potion(number) => {
+                let beside = match hit {
+                    Hit::Target(_) => None,
+                    Hit::Block(at) => {
+                        let height = f32::from(self.world.footing(at).height()) / 16.0;
+                        let [x, y, z] = side_hit(&end, shot.speed, at, height).map(|c| c as i32);
+                        let (x, y, z) = (at.x + x, at.y + y, at.z + z);
+                        Some((Pos { x, y, z }, at))
+                    }
+                };
+                result = result.and(self.burst(shot, &end, number, beside));
+            }
             Kind::Snowball => self.tell(shot.id, BREAKS),
             Kind::Egg(climate) => {
                 let count = match self.random.below(8) {

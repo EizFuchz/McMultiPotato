@@ -7,7 +7,7 @@
 use core::num::NonZeroU8;
 
 use crate::{
-    blocks::{Block, Blocks, Direction, Draft, Pos, burning, flags, is_firm},
+    blocks::{Block, Blocks, Direction, Pos, burning, flags, is_firm},
     edits::{Failed, Flash},
     game::Game,
     generated::ids::{
@@ -261,9 +261,7 @@ impl<F: Flash> Game<'_, F> {
     /// Lights a fire. Returns false if nothing keeps it in that place.
     #[inline(never)]
     pub(crate) fn ignite(&mut self, at: Pos, age: u8) -> Result<bool, Failed> {
-        let mut draft = Draft::new(&mut self.world);
-        draft.light(at);
-        let changes = draft.finish();
+        let changes = self.plan(|draft| draft.light(at));
         if changes.is_empty() {
             return Ok(false);
         }

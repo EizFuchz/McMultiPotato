@@ -10,7 +10,7 @@
 //! that all others have the same distance until then.
 
 use crate::{
-    blocks::{Block, Blocks, Direction, Draft, Pos, Property, flags},
+    blocks::{Block, Blocks, Direction, Pos, Property, flags},
     edits::{Failed, Flash},
     game::Game,
     terrain::Terrain,
@@ -425,9 +425,7 @@ impl<F: Flash> Game<'_, F> {
     fn wither(&mut self, at: Pos) -> Result<(), Failed> {
         let state = self.world.block(at);
         self.drop_block(at, state, 0);
-        let mut draft = Draft::new(&mut self.world);
-        draft.remove(at);
-        let changes = draft.finish();
+        let changes = self.plan(|draft| draft.remove(at));
         self.drop_all(&changes, Some(at), 0);
         // Nothing can miss these.
         let noted = self.later.count_leaves();

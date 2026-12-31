@@ -234,6 +234,12 @@ static SQUID_TRAITS: Traits = Traits {
 };
 
 impl Species {
+    /// What hurts others heals these, and the other way round.
+    pub(crate) fn is_undead(self) -> bool {
+        use Species::*;
+        matches!(self, Zombie | Husk | Skeleton | Stray | Parched)
+    }
+
     pub fn traits(self) -> &'static Traits {
         match self {
             Self::Chicken => &CHICKEN_TRAITS,
@@ -449,7 +455,7 @@ pub struct Mob {
     /// For how many ticks a player still gets something for its death.
     credit: u8,
     /// How long it still burns, in ticks.
-    fire: u16,
+    pub(crate) fire: u16,
     /// How long it still wants to have a young one, in ticks.
     love: u16,
     /// Ticks until a chicken lays the next egg, or until a fish on land has no breath left.
@@ -538,6 +544,10 @@ impl Mob {
     pub(crate) fn charge(&mut self) {
         self.is_charged = true;
         self.change_looks();
+    }
+
+    pub(crate) fn heal(&mut self, amount: f32) {
+        self.health = (self.health + amount).min(self.species.traits().health);
     }
 
     pub(crate) fn size(&self) -> Size {
@@ -1924,6 +1934,7 @@ impl<F: Flash> Game<'_, F> {
         }
         if survival {
             let leftover = leftover.unwrap_or(0);
+            let leftover = Stack::one(leftover);
             self.with_inventory(slot, |i, thrown| i.use_up(hand, leftover, thrown));
         }
         if leftover.is_none() {

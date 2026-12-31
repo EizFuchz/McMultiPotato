@@ -3,8 +3,8 @@
 use crate::{
     beds,
     blocks::{
-        Block, Blocks, Changes, Click, Direction, Draft, FALSE, FIRST_HEAD, Need, Pos, Property,
-        TRUE, flags, is_replaceable, is_sign, is_source, is_wet,
+        Block, Blocks, Changes, Click, Direction, FALSE, FIRST_HEAD, Need, Pos, Property, TRUE,
+        flags, is_replaceable, is_sign, is_source, is_wet,
     },
     bytes::Put,
     campfires::{self, is_campfire},
@@ -16,9 +16,9 @@ use crate::{
         ids::{
             block::{self, *},
             item::{
-                self, BONE_MEAL, BUCKET, FIRE_CHARGE, FLINT_AND_STEEL, FROGSPAWN, GLOW_BERRIES,
-                HANGING_ROOTS, HONEYCOMB, LAVA_BUCKET, LILY_PAD, POWDER_SNOW_BUCKET, PUMPKIN_SEEDS,
-                SHEARS, SWEET_BERRIES, WATER_BUCKET,
+                self, BONE_MEAL, BUCKET, FIRE_CHARGE, FLINT_AND_STEEL, FROGSPAWN, GLASS_BOTTLE,
+                GLOW_BERRIES, HANGING_ROOTS, HONEYCOMB, LAVA_BUCKET, LILY_PAD, POTION,
+                POWDER_SNOW_BUCKET, PUMPKIN_SEEDS, SHEARS, SWEET_BERRIES, WATER_BUCKET,
             },
             packet::play::clientbound,
             registry::*,
@@ -210,6 +210,9 @@ impl<F: Flash> Game<'_, F> {
             PUMPKIN if item == SHEARS => self.carve(slot, hand, click)?,
             COMPOSTER => return self.use_composter(slot, hand, item, at),
             CAULDRON | WATER_CAULDRON | LAVA_CAULDRON | POWDER_SNOW_CAULDRON => {
+                if matches!(item, GLASS_BOTTLE | POTION) {
+                    return self.use_bottle(slot, hand, at);
+                }
                 return self.use_cauldron(slot, hand, item, at);
             }
             SWEET_BERRY_BUSH => {
@@ -317,6 +320,7 @@ impl<F: Flash> Game<'_, F> {
         match item {
             // Water lilies only care about the water that the player sees.
             0 | LILY_PAD | FROGSPAWN => return Ok(()),
+            POTION => return self.soak(slot, hand, at, click.face),
             BONE_MEAL => {
                 if self.fertilise(at)? {
                     self.consume(slot, hand, 0);
@@ -353,9 +357,7 @@ impl<F: Flash> Game<'_, F> {
         click: &Click,
         change: &Change,
     ) -> Result<(), Failed> {
-        let mut draft = Draft::new(&mut self.world);
-        draft.change(click, change);
-        let changes = draft.finish();
+        let changes = self.plan(|draft| draft.change(click, change));
         if self.carry_out(&changes)? {
             self.finish_change(slot, hand, item, click, change);
         }
@@ -365,9 +367,7 @@ impl<F: Flash> Game<'_, F> {
     /// Places the block that belongs to an item.
     #[inline(never)]
     fn place(&mut self, slot: usize, hand: usize, item: u16, click: &Click) -> Result<(), Failed> {
-        let mut draft = Draft::new(&mut self.world);
-        draft.place(item.into(), click);
-        let changes = draft.finish();
+        let changes = self.plan(|draft| draft.place(item.into(), click));
         if let (item::RED_MUSHROOM | item::BROWN_MUSHROOM, Some((at, _))) =
             (item, changes.iter().next())
         {
@@ -395,9 +395,8 @@ impl<F: Flash> Game<'_, F> {
 
     /// Opens, closes or flips the clicked block. Returns whether the click had a purpose.
     pub(crate) fn flip(&mut self, click: &Click) -> Result<bool, Failed> {
-        let mut draft = Draft::new(&mut self.world);
-        let has_purpose = draft.interact(click);
-        let changes = draft.finish();
+        let mut has_purpose = false;
+        let changes = self.plan(|draft| has_purpose = draft.interact(click));
         self.carry_out(&changes)?;
         Ok(has_purpose)
     }
@@ -461,6 +460,7 @@ impl<F: Flash> Game<'_, F> {
     /// else there, or nothing for 0.
     pub(crate) fn consume(&mut self, slot: usize, hand: usize, leftover: u16) {
         if !self.is_creative(slot) {
+            let leftover = Stack::one(leftover);
             self.with_inventory(slot, |i, thrown| i.use_up(hand, leftover, thrown));
         }
     }
@@ -468,14 +468,20 @@ impl<F: Flash> Game<'_, F> {
     /// Turns one of the items in a hand into another one. Players in creative mode keep it, and only
     /// get the other one if they have none yet.
     pub(crate) fn exchange(&mut self, slot: usize, hand: usize, new: u16) {
-        self.consume(slot, hand, new);
-        if self.is_creative(slot) {
-            self.with_inventory(slot, |inventory, _| {
-                if (0..SLOTS).all(|place| inventory.get(place).item != new) {
-                    inventory.add(&mut Stack::new(new.into(), 1));
+        self.swap_one(slot, hand, Stack::one(new));
+    }
+
+    /// The same for things that are special.
+    pub(crate) fn swap_one(&mut self, slot: usize, hand: usize, mut new: Stack) {
+        let is_creative = self.is_creative(slot);
+        self.with_inventory(slot, |inventory, thrown| match is_creative {
+            true => {
+                if (0..SLOTS).all(|place| !inventory.get(place).is_like(new)) {
+                    inventory.add(&mut new);
                 }
-            });
-        }
+            }
+            false => inventory.use_up(hand, new, thrown),
+        });
     }
 
     fn wear_held(&mut self, slot: usize, hand: usize) {
@@ -511,7 +517,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Puts out candles.
-    fn put_out(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
+    pub(crate) fn put_out(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
         self.sound(None, SOUND_CANDLE_EXTINGUISH, at, 1.0, 1.0);
         self.change(at, Block::of(state).with(state, Property::Lit, FALSE))
     }
@@ -736,9 +742,7 @@ impl<F: Flash> Game<'_, F> {
             self.sound(None, sound, at, 1.0, 1.0);
         }
         if new != old {
-            let mut draft = Draft::new(&mut self.world);
-            draft.put(at, new);
-            let changes = draft.finish();
+            let changes = self.plan(|draft| draft.put(at, new));
             self.drop_all(&changes, None, 0);
             self.apply(&changes)?;
         }
@@ -847,9 +851,7 @@ impl<F: Flash> Game<'_, F> {
             let Some(at) = self.later.unsettled.next() else {
                 break;
             };
-            let mut draft = Draft::new(&mut self.world);
-            draft.look_again(at);
-            let changes = draft.finish();
+            let changes = self.plan(|draft| draft.look_again(at));
             self.drop_all(&changes, None, 0);
             result = result.and(self.apply(&changes));
         }

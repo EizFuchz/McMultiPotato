@@ -25,7 +25,7 @@ use crate::{
     generated::ids::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, SLIME_BLOCK, STONE, WATER},
         effect::{GLOWING, INVISIBILITY, JUMP_BOOST, LEVITATION, SLOW_FALLING},
-        item::{BOW, BUCKET, FISHING_ROD, FROGSPAWN, LILY_PAD},
+        item::{BOW, BUCKET, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, LILY_PAD},
         packet::play::clientbound,
         registry::{SOUND_GENERIC_BURN, SOUND_STONECUTTER_TAKE_RESULT},
     },
@@ -975,12 +975,21 @@ impl<'a, F: Flash> Game<'a, F> {
             if !ticked.left.is_empty() {
                 self.drop_from(ticked.at, ticked.left);
             }
+            let mut state = self.world.block(ticked.at);
+            let before = state;
             if let Some(is_lit) = ticked.changed {
-                let state = self.world.block(ticked.at);
-                let state = Block::of(state).with(state, Property::Lit, u8::from(!is_lit));
-                result = result
-                    .and(self.set(ticked.at, state))
-                    .and((self.containers).note_fire(&mut self.world.edits, place));
+                state = Block::of(state).with(state, Property::Lit, u8::from(!is_lit));
+                result = result.and((self.containers).note_fire(&mut self.world.edits, place));
+            }
+            if let Some(bottles) = ticked.bottles {
+                state = Block::of(state).first + 7 - bottles;
+            }
+            if state != before {
+                result = result.and(self.set(ticked.at, state));
+            }
+            if ticked.has_brewed {
+                const BREWED: i32 = 1035;
+                self.event(None, BREWED, ticked.at, 0);
             }
             if ticked.is_idle && !self.is_furnace_open(place) {
                 let edits = &mut self.world.edits;
@@ -1050,7 +1059,17 @@ impl<'a, F: Flash> Game<'a, F> {
         result
     }
 
+    /// Finds out what changes. The draft needs a lot of the stack, so it is gone before the changes
+    /// are made.
+    #[inline(never)]
+    pub(crate) fn plan(&mut self, act: impl FnOnce(&mut Draft<World<F>>)) -> Changes {
+        let mut draft = Draft::new(&mut self.world);
+        act(&mut draft);
+        draft.finish()
+    }
+
     /// Turns a block into an entity, if there is still nothing below it.
+    #[inline(never)]
     fn start_falling(&mut self, place: usize, mut block: Falling) -> Result<(), Failed> {
         let at = block.at;
         let state = self.world.block(at);
@@ -1060,18 +1079,15 @@ impl<'a, F: Flash> Game<'a, F> {
         }
         block.start(self.new_id() as u16, state);
         self.falling.put(place, Some(block));
-        let mut draft = Draft::new(&mut self.world);
-        draft.remove(at);
-        let changes = draft.finish();
+        let changes = self.plan(|draft| draft.remove(at));
         self.drop_all(&changes, Some(at), 0);
         self.apply(&changes)
     }
 
+    #[inline(never)]
     fn land(&mut self, block: &Falling) -> Result<(), Failed> {
         let at = block.at;
-        let mut draft = Draft::new(&mut self.world);
-        draft.land(at, block.state);
-        let changes = draft.finish();
+        let changes = self.plan(|draft| draft.land(at, block.state));
         self.apply(&changes)?;
         let state = self.world.block(at);
         // The client shows this until it has drawn the changed part of the world.
@@ -1387,9 +1403,7 @@ impl<'a, F: Flash> Game<'a, F> {
         if state == AIR {
             return Ok(());
         }
-        let mut draft = Draft::new(&mut self.world);
-        draft.remove(at);
-        let changes = draft.finish();
+        let changes = self.plan(|draft| draft.remove(at));
         const BLOCK_BREAKS: i32 = 2001;
         match blocks::is_fire(state) {
             true => self.event(None, EXTINGUISHED, at, 0),
@@ -1535,6 +1549,7 @@ impl<'a, F: Flash> Game<'a, F> {
         let survival = player.mode == Mode::Survival;
         match item {
             BUCKET => return self.fill_bucket(slot, hand),
+            GLASS_BOTTLE => return self.fill_bottle(slot, hand),
             LILY_PAD | FROGSPAWN => return self.put_on_water(slot, hand),
             FISHING_ROD => {
                 self.fish(slot, hand);
@@ -1600,10 +1615,15 @@ impl<'a, F: Flash> Game<'a, F> {
             player.using = None;
             player.body.eat(food);
             player.has_eaten = true;
+            let potion = player.inventory.get(hand).potion();
             if player.mode == Mode::Survival {
-                self.with_inventory(slot, |i, thrown| i.use_up(hand, food.leftover, thrown));
+                let leftover = Stack::one(food.leftover);
+                self.with_inventory(slot, |i, thrown| i.use_up(hand, leftover, thrown));
             }
             self.feel_food(slot, food);
+            if let Some(potion) = potion {
+                self.feel_potion(slot, potion, 1.0);
+            }
         }
     }
 

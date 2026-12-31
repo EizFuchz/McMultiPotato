@@ -10,12 +10,12 @@ use crate::{
     game::{MAX_PLAYERS, Player, pack},
     generated::ids::{
         effect::{SLOWNESS, WEAKNESS},
-        item::{BLUE_EGG, BOW, BROWN_EGG},
+        item::{BLUE_EGG, BOW, BROWN_EGG, SPLASH_POTION},
         packet::play::clientbound::*,
         registry::{
             ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL, ENTITY_EXPERIENCE_BOTTLE,
             ENTITY_EXPERIENCE_ORB, ENTITY_FALLING_BLOCK, ENTITY_FISHING_BOBBER, ENTITY_ITEM,
-            ENTITY_PLAYER, ENTITY_SNOWBALL, ENTITY_TNT,
+            ENTITY_PLAYER, ENTITY_SNOWBALL, ENTITY_SPLASH_POTION, ENTITY_TNT,
         },
     },
     herds::{Climate, Species},
@@ -513,6 +513,7 @@ impl KnownShots {
                     Kind::Egg(_) => ENTITY_EGG,
                     Kind::Pearl => ENTITY_ENDER_PEARL,
                     Kind::Bottle => ENTITY_EXPERIENCE_BOTTLE,
+                    Kind::Potion(_) => ENTITY_SPLASH_POTION,
                     Kind::Tnt(_) => ENTITY_TNT,
                     Kind::Bobber { .. } => ENTITY_FISHING_BOBBER,
                 };
@@ -588,6 +589,17 @@ impl KnownShots {
                     p.bool(bites);
                     p.u8(0xFF); // the end
                 });
+            }
+            if let Kind::Potion(number) = shot.kind {
+                let damage = number.into();
+                show_item(
+                    id,
+                    Stack {
+                        damage,
+                        ..Stack::one(SPLASH_POTION)
+                    },
+                    out,
+                );
             }
             if let Kind::Egg(climate @ (Climate::Cold | Climate::Warm)) = shot.kind {
                 let is_cold = climate == Climate::Cold;

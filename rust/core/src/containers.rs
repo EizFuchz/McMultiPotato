@@ -14,6 +14,7 @@ use crate::{
     },
     inventory::{Stack, Window},
     items::Item,
+    potions::{brew, most_damage},
     terrain::MIN_Y,
     world::World,
 };
@@ -24,17 +25,22 @@ pub const INPUT: usize = 0;
 pub const FUEL: usize = 1;
 pub const OUTPUT: usize = 2;
 const FURNACE_SLOTS: usize = 3;
+/// The slots of a brewing stand: the bottles first, what is added, and blaze powder.
+pub const BOTTLES: usize = 3;
+pub const ADDED: usize = 3;
+pub const POWDER: usize = 4;
+const STAND_SLOTS: usize = 5;
 
 /// Each player can have both halves of a double chest open.
 const MAX_CHESTS: usize = 2 * MAX_PLAYERS;
-/// Furnaces that burn or are open.
-pub const MAX_FURNACES: usize = 24;
+/// Furnaces and brewing stands that do something or are open.
+pub const MAX_FURNACES: usize = 22;
 
 /// Numbers for each slot: the item, how many, and how much they have been used.
 const PARTS: usize = 3;
 /// How a furnace is doing, after the numbers for its slots.
-const PROGRESS: usize = FURNACE_SLOTS * PARTS;
-const FURNACE_NUMBERS: usize = PROGRESS + 4;
+const PROGRESS: usize = 4;
+const FURNACE_NUMBERS: usize = STAND_SLOTS * PARTS + PROGRESS;
 /// The most hundredths of a point that a furnace remembers.
 const MOST_EARNED: u16 = 40_000;
 
@@ -49,6 +55,7 @@ pub enum Kind {
     Furnace,
     BlastFurnace,
     Smoker,
+    BrewingStand,
 }
 
 impl Kind {
@@ -63,13 +70,29 @@ impl Kind {
             block::FURNACE => Self::Furnace,
             block::BLAST_FURNACE => Self::BlastFurnace,
             block::SMOKER => Self::Smoker,
+            block::BREWING_STAND => Self::BrewingStand,
             _ if block.get(state, Property::Chest).is_some() => Self::Chest,
             _ => return None,
         })
     }
 
-    pub fn is_furnace(self) -> bool {
-        matches!(self, Self::Furnace | Self::BlastFurnace | Self::Smoker)
+    /// Whether something goes on in it when nobody has it open: a furnace or a brewing stand.
+    pub fn works(self) -> bool {
+        use Kind::*;
+        matches!(self, Furnace | BlastFurnace | Smoker | BrewingStand)
+    }
+
+    /// The slots of a furnace or a brewing stand.
+    pub fn slots(self) -> usize {
+        match self {
+            Self::BrewingStand => STAND_SLOTS,
+            _ => FURNACE_SLOTS,
+        }
+    }
+
+    /// How many numbers store a furnace or a brewing stand.
+    fn numbers(self) -> usize {
+        self.slots() * PARTS + PROGRESS
     }
 
     /// Whether nothing stays in it when it is closed.
@@ -174,28 +197,27 @@ impl Opened {
             Kind::Furnace => (MENU_FURNACE, "container.furnace"),
             Kind::BlastFurnace => (MENU_BLAST_FURNACE, "container.blast_furnace"),
             Kind::Smoker => (MENU_SMOKER, "container.smoker"),
+            Kind::BrewingStand => (MENU_BREWING_STAND, "container.brewing"),
         }
     }
 
     /// Where the furnace is in [`Containers`], if it is one.
     pub fn furnace(&self) -> Option<usize> {
         let place = usize::from(self.places[0]);
-        self.kind.is_furnace().then_some(place)
+        self.kind.works().then_some(place)
     }
 
     /// Whether it includes what another one has at a place in [`Containers`].
     fn includes(&self, other: &Self, place: u8) -> bool {
-        let is_furnace = self.kind.is_furnace();
+        let works = self.kind.works();
         let mut places = self.blocks().zip(self.places);
-        !self.kind.is_table()
-            && is_furnace == other.kind.is_furnace()
-            && places.any(|(_, own)| own == place)
+        !self.kind.is_table() && works == other.kind.works() && places.any(|(_, own)| own == place)
     }
 
     fn slots(&self) -> usize {
         match self.window() {
             Window::Chest { rows } => 9 * usize::from(rows),
-            Window::Furnace(_) => FURNACE_SLOTS,
+            Window::Furnace(kind) => kind.slots(),
             _ => 0,
         }
     }
@@ -208,16 +230,19 @@ struct Chest {
     is_new: bool,
 }
 
+/// A furnace, or a brewing stand.
 pub struct Furnace {
     pub at: Pos,
     kind: Kind,
-    stacks: [Stack; FURNACE_SLOTS],
-    /// How long the fire still burns, and how long it did at the start.
+    stacks: [Stack; STAND_SLOTS],
+    /// How long the fire still burns, and how long it did at the start. In a brewing stand, how
+    /// long it still brews, and what was added.
     burning: u16,
     burn_time: u16,
-    /// How far the item is.
+    /// How far the item is. In a brewing stand, for how many times the powder is enough.
     cooking: u16,
-    /// What the player gets who takes out the next result, in hundredths of a point.
+    /// What the player gets who takes out the next result, in hundredths of a point. In a brewing
+    /// stand, which bottles everyone sees.
     earned: u16,
     is_new: bool,
 }
@@ -228,11 +253,71 @@ impl Furnace {
     }
 
     fn is_busy(&self) -> bool {
-        self.is_lit() || self.cooking > 0
+        self.is_lit()
+            || match self.kind {
+                Kind::BrewingStand => {
+                    let needs_powder = self.cooking == 0 && !self.stacks[POWDER].is_empty();
+                    let can_brew = self.cooking > 0 && self.can_brew();
+                    needs_powder || can_brew || self.earned != self.bottles()
+                }
+                _ => self.cooking > 0,
+            }
+    }
+
+    /// Which slots of a brewing stand have a bottle, as the block's states count them.
+    fn bottles(&self) -> u16 {
+        let bottles = self.stacks[..BOTTLES].iter();
+        bottles.fold(0, |all, stack| all << 1 | u16::from(!stack.is_empty()))
+    }
+
+    /// Whether what is added does something to at least one bottle.
+    fn can_brew(&self) -> bool {
+        let added = self.stacks[ADDED];
+        let mut bottles = self.stacks[..BOTTLES].iter();
+        !added.is_empty() && bottles.any(|&bottle| brew(bottle, added.item).is_some())
+    }
+
+    /// Lets one tick pass in a brewing stand. Returns what does not fit into it any more, and
+    /// whether potions are ready.
+    fn go_on_brewing(&mut self) -> (Stack, bool) {
+        self.is_new |= self.is_busy();
+        let powder = self.stacks[POWDER];
+        if self.cooking == 0 && !powder.is_empty() {
+            self.cooking = USES;
+            self.stacks[POWDER] = powder.of(powder.count - 1);
+        }
+        let added = self.stacks[ADDED];
+        let can_brew = self.can_brew();
+        if !self.is_lit() {
+            if can_brew && self.cooking > 0 {
+                self.cooking -= 1;
+                (self.burning, self.burn_time) = (BREWING, added.item);
+            }
+            return (Stack::default(), false);
+        }
+        self.burning -= 1;
+        if !can_brew || self.is_lit() {
+            if !can_brew || added.item != self.burn_time {
+                self.burning = 0;
+            }
+            return (Stack::default(), false);
+        }
+        for bottle in &mut self.stacks[..BOTTLES] {
+            *bottle = brew(*bottle, added.item).unwrap_or(*bottle);
+        }
+        let mut left = Stack::one(Item::of(added.item).leftover);
+        self.stacks[ADDED] = added.of(added.count - 1);
+        if self.stacks[ADDED].is_empty() {
+            self.stacks[ADDED] = core::mem::take(&mut left);
+        }
+        (left, true)
     }
 
     /// The numbers clients show: the fire and the arrow, each with the time for all of it.
     fn progress(&self) -> [u16; 4] {
+        if self.kind == Kind::BrewingStand {
+            return [self.burning, self.cooking, BREWING, USES];
+        }
         [self.burning, self.burn_time, self.cooking, self.cook_time()]
     }
 
@@ -245,7 +330,7 @@ impl Furnace {
         let mut left = Stack::default();
         self.is_new |= self.is_busy();
         self.burning = self.burning.saturating_sub(1);
-        let [input, fuel, output] = self.stacks;
+        let [input, fuel, output, ..] = self.stacks;
         if !self.is_lit() && (fuel.is_empty() || input.is_empty()) {
             self.cooking = self.cooking.saturating_sub(2);
             return left;
@@ -299,16 +384,24 @@ impl Furnace {
         let mut numbers = [0; FURNACE_NUMBERS];
         write_stacks(&self.stacks, &mut numbers);
         let progress = [self.burning, self.burn_time, self.cooking, self.earned];
-        numbers[PROGRESS..].copy_from_slice(&progress);
+        numbers[self.kind.slots() * PARTS..][..PROGRESS].copy_from_slice(&progress);
         numbers
     }
 }
+
+/// How long a brewing stand takes, in ticks, and how often it does for each blaze powder.
+const BREWING: u16 = 400;
+const USES: u16 = 20;
 
 /// What a furnace did in a tick.
 pub struct Ticked {
     pub at: Pos,
     /// Whether it burns, if that has changed.
     pub changed: Option<bool>,
+    /// Which bottles a brewing stand has, if that has changed.
+    pub bottles: Option<u16>,
+    /// Whether potions are ready.
+    pub has_brewed: bool,
     /// Whether nothing happens in it any more.
     pub is_idle: bool,
     /// What does not fit into it any more.
@@ -344,7 +437,7 @@ impl Containers {
             let Some(at) = position(entry) else {
                 continue;
             };
-            let kind = Kind::of(world.block(at)).filter(|kind| kind.is_furnace());
+            let kind = Kind::of(world.block(at)).filter(|kind| kind.works());
             if let Some(kind) = kind {
                 *furnace = Some(load_furnace(&mut world.edits, at, kind)?);
             }
@@ -372,7 +465,7 @@ impl Containers {
         for (half, at) in [Some(at), other].into_iter().flatten().enumerate() {
             let place = match kind {
                 Kind::EnderChest => self.open_chest(edits, player)?,
-                kind if kind.is_furnace() => self.open_furnace(edits, at, kind)?,
+                kind if kind.works() => self.open_furnace(edits, at, kind)?,
                 _ => self.open_chest(edits, contents(at))?,
             };
             let Some(place) = place else {
@@ -426,7 +519,7 @@ impl Containers {
 
     fn stacks(&mut self, opened: &Opened, half: usize) -> (&mut [Stack], &mut bool) {
         let place = usize::from(opened.places[half]);
-        if opened.kind.is_furnace() {
+        if opened.kind.works() {
             if let Some(furnace) = &mut self.furnaces[place] {
                 return (&mut furnace.stacks, &mut furnace.is_new);
             }
@@ -460,6 +553,9 @@ impl Containers {
             let Some(furnace) = place.and_then(|place| self.furnaces[place].as_mut()) else {
                 continue;
             };
+            if furnace.kind == Kind::BrewingStand {
+                continue;
+            }
             if slot == INPUT && !new.is_empty() && !(old.is_like(new) && !old.is_empty()) {
                 furnace.cooking = 0;
             }
@@ -483,7 +579,7 @@ impl Containers {
         for (_, place) in opened.blocks().zip(opened.places) {
             result = result.and(match opened.kind {
                 kind if kind.is_table() => Ok(()),
-                kind if kind.is_furnace() => self.save_furnace(edits, place.into()),
+                kind if kind.works() => self.save_furnace(edits, place.into()),
                 _ => self.save_chest(edits, place.into()),
             });
         }
@@ -503,7 +599,7 @@ impl Containers {
                 continue;
             }
             let place = usize::from(place);
-            if opened.kind.is_furnace() {
+            if opened.kind.works() {
                 self.furnaces[place].take_if(|furnace| !furnace.is_busy());
             } else {
                 self.chests[place] = None;
@@ -532,7 +628,8 @@ impl Containers {
         if let Some(furnace) = &mut self.furnaces[place]
             && furnace.is_new
         {
-            edits.store_numbers(contents(furnace.at), 0, &furnace.numbers())?;
+            let numbers = &furnace.numbers()[..furnace.kind.numbers()];
+            edits.store_numbers(contents(furnace.at), 0, numbers)?;
             furnace.is_new = false;
         }
         Ok(())
@@ -542,11 +639,23 @@ impl Containers {
     pub fn tick(&mut self, place: usize, is_near: impl Fn(Pos) -> bool) -> Option<Ticked> {
         let furnace = self.furnaces[place].as_mut().filter(|f| is_near(f.at))?;
         let was_lit = furnace.is_lit();
-        let left = furnace.tick();
+        let mut bottles = None;
+        let (left, has_brewed) = match furnace.kind {
+            Kind::BrewingStand => {
+                let result = furnace.go_on_brewing();
+                let new = furnace.bottles();
+                bottles = (furnace.earned != new).then_some(new);
+                furnace.earned = new;
+                result
+            }
+            _ => (furnace.tick(), false),
+        };
         let is_lit = furnace.is_lit();
         Some(Ticked {
             at: furnace.at,
             changed: (was_lit != is_lit).then_some(is_lit),
+            bottles,
+            has_brewed,
             is_idle: !furnace.is_busy(),
             left,
         })
@@ -585,7 +694,7 @@ impl Containers {
         kind: Kind,
     ) -> Result<([Stack; CHEST_SLOTS], u16), Failed> {
         let key = contents(at);
-        if kind.is_furnace() {
+        if kind.works() {
             let furnace = match self.furnace_at(at) {
                 Some(place) => {
                     edits.clear_number(kept::FURNACES, place * ENTRY)?;
@@ -596,8 +705,10 @@ impl Containers {
             let mut stacks = [Stack::default(); CHEST_SLOTS];
             let mut earned = 0;
             if let Some(furnace) = furnace {
-                stacks[..FURNACE_SLOTS].copy_from_slice(&furnace.stacks);
-                earned = furnace.earned;
+                stacks[..STAND_SLOTS].copy_from_slice(&furnace.stacks);
+                if kind != Kind::BrewingStand {
+                    earned = furnace.earned;
+                }
             }
             edits.forget(key)?;
             return Ok((stacks, earned));
@@ -655,7 +766,7 @@ fn write_stacks(stacks: &[Stack], numbers: &mut [u16]) {
 
 fn read_stack(&[item, count, damage]: &[u16; PARTS]) -> Stack {
     let mut stack = Stack::new(item.into(), count.into());
-    stack.damage = damage.min(Item::of(stack.item).durability.saturating_sub(1));
+    stack.damage = damage.min(most_damage(stack.item));
     stack
 }
 
@@ -671,18 +782,19 @@ fn load_stacks<F: Flash>(edits: &mut Edits<F>, key: Chunk) -> Result<[Stack; CHE
 
 fn load_furnace<F: Flash>(edits: &mut Edits<F>, at: Pos, kind: Kind) -> Result<Furnace, Failed> {
     let mut numbers = [0; FURNACE_NUMBERS];
-    edits.load_numbers(contents(at), &mut numbers)?;
+    edits.load_numbers(contents(at), &mut numbers[..kind.numbers()])?;
+    let (stacks, progress) = numbers.split_at(kind.slots() * PARTS);
     let mut furnace = Furnace {
         at,
         kind,
         stacks: [Stack::default(); _],
-        burning: numbers[PROGRESS],
-        burn_time: numbers[PROGRESS + 1],
-        cooking: numbers[PROGRESS + 2],
-        earned: numbers[PROGRESS + 3].min(MOST_EARNED),
+        burning: progress[0],
+        burn_time: progress[1],
+        cooking: progress[2],
+        earned: progress[3].min(MOST_EARNED),
         is_new: false,
     };
-    for (stack, numbers) in furnace.stacks.iter_mut().zip(numbers.as_chunks().0) {
+    for (stack, numbers) in furnace.stacks.iter_mut().zip(stacks.as_chunks().0) {
         *stack = read_stack(numbers);
     }
     Ok(furnace)

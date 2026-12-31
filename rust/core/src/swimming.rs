@@ -328,7 +328,7 @@ impl<F: Flash> Game<'_, F> {
         let at = mob.motion.spot.exact();
         self.play(SOUND_BUCKET_FILL_FISH, PLAYERS, at, 1.0, 1.0);
         self.with_inventory(slot, |inventory, thrown| match survival {
-            true => inventory.use_up(hand, full, thrown),
+            true => inventory.use_up(hand, Stack::one(full), thrown),
             false => {
                 inventory.add(&mut Stack::new(full.into(), 1));
             }

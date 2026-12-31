@@ -3373,6 +3373,7 @@ pub mod registry {
     pub const ATTRIBUTE_ATTACK_SPEED: i32 = 5;
     pub const ATTRIBUTE_MOVEMENT_SPEED: i32 = 26;
     pub const COMPONENT_DAMAGE: i32 = 3;
+    pub const COMPONENT_POTION_CONTENTS: i32 = 53;
     pub const DATA_CAMPFIRE: i32 = 32;
     pub const DATA_HANGING_SIGN: i32 = 8;
     pub const DATA_SIGN: i32 = 7;
@@ -3409,11 +3410,13 @@ pub mod registry {
     pub const ENTITY_SKELETON: i32 = 118;
     pub const ENTITY_SNOWBALL: i32 = 123;
     pub const ENTITY_SPIDER: i32 = 127;
+    pub const ENTITY_SPLASH_POTION: i32 = 108;
     pub const ENTITY_SQUID: i32 = 130;
     pub const ENTITY_STRAY: i32 = 131;
     pub const ENTITY_TNT: i32 = 136;
     pub const ENTITY_ZOMBIE: i32 = 154;
     pub const MENU_BLAST_FURNACE: i32 = 10;
+    pub const MENU_BREWING_STAND: i32 = 11;
     pub const MENU_CHEST: i32 = 2;
     pub const MENU_CRAFTING: i32 = 12;
     pub const MENU_DOUBLE_CHEST: i32 = 5;
@@ -3527,6 +3530,7 @@ pub mod registry {
     pub const SOUND_HUSK_AMBIENT: i32 = 881;
     pub const SOUND_PARCHED_AMBIENT: i32 = 1209;
     pub const SOUND_SKELETON_AMBIENT: i32 = 1483;
+    pub const SOUND_SPLASH_POTION_THROW: i32 = 1587;
     pub const SOUND_SQUID_AMBIENT: i32 = 1596;
     pub const SOUND_SQUID_SQUIRT: i32 = 1599;
     pub const SOUND_STRAY_AMBIENT: i32 = 1609;
@@ -3538,6 +3542,8 @@ pub mod registry {
     pub const SOUND_AXE_SCRAPE: i32 = 89;
     pub const SOUND_AXE_STRIP: i32 = 88;
     pub const SOUND_AXE_WAX_OFF: i32 = 90;
+    pub const SOUND_BOTTLE_EMPTY: i32 = 195;
+    pub const SOUND_BOTTLE_FILL: i32 = 196;
     pub const SOUND_BUCKET_EMPTY: i32 = 223;
     pub const SOUND_BUCKET_EMPTY_FISH: i32 = 225;
     pub const SOUND_BUCKET_EMPTY_LAVA: i32 = 226;

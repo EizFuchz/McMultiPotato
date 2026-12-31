@@ -821,9 +821,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// Replaces a block. What can't stay after that drops.
     pub(crate) fn change(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
-        let mut draft = Draft::new(&mut self.world);
-        draft.put(at, state);
-        let changes = draft.finish();
+        let changes = self.plan(|draft| draft.put(at, state));
         self.drop_all(&changes, Some(at), 0);
         self.apply(&changes)
     }

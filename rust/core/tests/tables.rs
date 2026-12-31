@@ -186,7 +186,11 @@ fn clients_know_the_same_recipes() {
         let items: Vec<_> = (0..count).map(|_| p.varint().unwrap() as u16).collect();
         accepted.insert(place, items);
     }
-    assert_eq!(accepted.len(), 7);
+    assert_eq!(accepted.len(), 9);
+    let bottles = &accepted["minecraft:brewing_input"];
+    assert!(bottles.contains(&SPLASH_POTION) && !bottles.contains(&TIPPED_ARROW));
+    let added = &accepted["minecraft:brewing_reagent"];
+    assert!(added.contains(&NETHER_WART) && !added.contains(&BLAZE_ROD));
     let bases = &accepted["minecraft:smithing_base"];
     assert!(bases.contains(&DIAMOND_HELMET) && !bases.contains(&IRON_HELMET));
     let cooks = |place: &str, item: u16| accepted[&format!("minecraft:{place}")].contains(&item);

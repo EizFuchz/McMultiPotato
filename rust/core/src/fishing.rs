@@ -13,8 +13,8 @@ use crate::{
         block,
         effect::{LUCK, UNLUCK},
         item::{
-            BONE, BOOK, BOW, BOWL, COD, FISHING_ROD, GLASS_BOTTLE, INK_SAC, LEATHER, LEATHER_BOOTS,
-            LILY_PAD, NAME_TAG, NAUTILUS_SHELL, PUFFERFISH, ROTTEN_FLESH, SADDLE, SALMON, STICK,
+            BONE, BOOK, BOW, BOWL, COD, FISHING_ROD, INK_SAC, LEATHER, LEATHER_BOOTS, LILY_PAD,
+            NAME_TAG, NAUTILUS_SHELL, POTION, PUFFERFISH, ROTTEN_FLESH, SADDLE, SALMON, STICK,
             STRING, TRIPWIRE_HOOK, TROPICAL_FISH,
         },
         registry::{
@@ -76,7 +76,7 @@ const JUNK: &Finds = &[
     (LEATHER, 10),
     (BONE, 10),
     // The original has water in it, but no item can remember that here.
-    (GLASS_BOTTLE, 10),
+    (POTION, 10),
     (STRING, 5),
     (FISHING_ROD, 2),
     (BOWL, 10),
@@ -307,6 +307,9 @@ impl<F: Flash> Game<'_, F> {
             n -= u32::from(often);
         }
         let count = if item == INK_SAC { 10 } else { 1 };
+        if item == POTION {
+            return Stack::water_bottle();
+        }
         let mut stack = Stack::new(item.into(), count);
         let durability = u32::from(Item::of(item).durability);
         if durability > 0 {

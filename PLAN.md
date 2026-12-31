@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, and plants and animals in the sea are new.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, and potions are new.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -31,9 +31,9 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 | Enchanting and anvils | Experience, and new windows. The effects touch much of what exists |
 | Dropped items that survive a restart | The storage |
 
-**Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
+**Better on the ESP32-S31:** redstone, hoppers, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
-### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea and more (in progress)
+### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more (in progress)
 
 Not released. Board 1 runs it.
 
@@ -96,7 +96,7 @@ There is nothing to spend levels on yet.
 - **27 effects make a difference:** speed, slowness, haste, fatigue, strength, weakness, jump boost, slow falling, levitation, regeneration, poison, wither, instant health and damage, absorption, resistance, fire resistance, water breathing, hunger, saturation, invisibility, glowing, and those that only change what the client shows.
 - **At most 6 at once** for each player (`MOST`), and at most 54 minutes each. They are stored with the player.
 
-What is missing: potions, brewing, beacons, and the swirls that others see around players with an effect. More health does nothing. Monsters see invisible players. If a stronger effect ends, a weaker one from before doesn't come back.
+What is missing: beacons, and the swirls that others see around players with an effect. More health does nothing. Monsters see invisible players. If a stronger effect ends, a weaker one from before doesn't come back.
 
 **Husks, strays and parched** appear as often as in the original game: husks and parched in the desert, strays on the snowy plains, all three only under the open sky.
 
@@ -165,7 +165,7 @@ What is missing: everything that is two blocks high, such as lilacs and tall gra
 - **The hook also pulls** animals, monsters, items and other players.
 - **Rods wear out** as in the original: by 1 for each catch, by 5 for a creature, by 3 for an item, and by 2 if the hook was on the ground.
 
-What is missing: bows, rods and books from the water are not enchanted, and bottles are empty, because items can't remember that yet.
+What is missing: bows, rods and books from the water are not enchanted, because items can't remember that yet.
 
 | Check | Result |
 |---|---|
@@ -225,6 +225,25 @@ What is missing: other fish, glow squid, dolphins and turtles, bubbles in the wa
 | The original's own code reads everything that one of them was sent | no mistakes |
 | Free on the stack at the deepest calls | 1.7 KB |
 | Size of the firmware | 1,187 of 1,280 KB: 9 KB more |
+
+**Potions work, and brewing stands make them** (`rust/core/src/potions.rs`). All 46 kinds and all recipes come from the original game's data.
+
+- **A brewing stand** takes 20 seconds for up to three bottles, and one blaze powder lasts for 20 times. Everyone sees the bottles in it. It goes on where it was after closing it or after a power cut, like a furnace.
+- **Drinking** takes 1.6 seconds and leaves the bottle.
+- **Splash potions** work on everyone within 4 blocks, less further away. Animals and monsters feel only healing and harming, which work the other way round on zombies, skeletons and the like.
+- **Bottles** take water from lakes and cauldrons and pour it back. A splash of water puts out fires, campfires and burning players. Water on dirt makes mud.
+- **It costs almost no memory:** what is in a bottle is stored in the place that tools use for their wear.
+
+What is missing: lingering potions can be brewed but not thrown, and tipped arrows are like normal ones. Wind charging, weaving, oozing and infestation only show their effect. There are no witches. Blaze powder and nether wart only come from creative mode, because there is no Nether.
+
+| Check | Result |
+|---|---|
+| Everything that can be brewed out of a bottle of water | 135 bottles: each potion except luck, to drink, to throw and to linger |
+| All 46 potions, drunk by a player | each effect has the right strength and duration |
+| Four simulated players brew five steps each, and drink and throw 230 potions in between, on the PC | everything came out as it should |
+| The original's own code reads everything that one of them was sent | no mistakes |
+| Free on the stack at the deepest calls | 1.9 KB. Changes are planned in a function of their own now, which also made the firmware 5 KB smaller |
+| Size of the firmware | 1,192 of 1,280 KB: 5 KB more |
 
 **Fixed: arrows could hang in the air above a player's head.** If an arrow bounced off a shield or off someone in creative mode, it could stay there until the player moved, and other arrows hurt without a sound or a push meanwhile. v0.7.0 and v0.7.1 have this mistake. Something that flies only hits whoever it comes to from outside now, as in the original.
 
@@ -571,7 +590,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 
 - **Chests, double chests, barrels and ender chests** keep what is in them. Several players can use the same one at once. Lids move and make their sounds, and whatever is inside falls out when the block is broken.
 - **Furnaces, blast furnaces and smokers** know all 163 recipes, all fuels, and the original times. They go on where they were after a restart or a power cut, but lose what happened in the last 48 seconds at most, never items.
-- At most 24 furnaces can burn or be open at once, and they stand still while nobody is within 10 chunks. Shulker boxes, hoppers, dispensers and brewing stands don't open yet.
+- At most 24 furnaces (22 since v0.8.0, together with brewing stands) can burn or be open at once, and they stand still while nobody is within 10 chunks. Shulker boxes, hoppers and dispensers don't open yet, brewing stands do since v0.8.0.
 
 | Check | Result |
 |---|---|
@@ -975,7 +994,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,187 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,192 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

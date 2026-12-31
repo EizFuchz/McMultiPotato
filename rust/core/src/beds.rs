@@ -6,7 +6,7 @@
 use core::fmt::Write;
 
 use crate::{
-    blocks::{Block, Blocks, Direction, Draft, Pos, Property, is_climbable},
+    blocks::{Block, Blocks, Direction, Pos, Property, is_climbable},
     body::is_wall,
     bytes::{Put, Text, Word},
     edits::{Failed, Flash},
@@ -234,9 +234,7 @@ impl<F: Flash> Game<'_, F> {
         let foot = bed.next(facing.opposite());
         let state = self.world.block(foot);
         self.event(None, BLOCK_BREAKS, foot, state.into());
-        let mut draft = Draft::new(&mut self.world);
-        draft.remove(bed);
-        let changes = draft.finish();
+        let changes = self.plan(|draft| draft.remove(bed));
         self.drop_all(&changes, Some(bed), 0);
         self.apply(&changes)
     }

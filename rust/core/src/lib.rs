@@ -52,6 +52,7 @@ mod noise;
 mod ores;
 mod others;
 pub mod places;
+pub mod potions;
 mod scaffolds;
 pub mod session;
 pub mod settings;
@@ -73,6 +74,7 @@ pub mod generated {
     pub mod blocks;
     pub mod ids;
     pub mod items;
+    pub mod potions;
     pub mod recipes;
 
     /// Every packet of the configuration phase, ready to send.

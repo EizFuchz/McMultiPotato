@@ -5,13 +5,17 @@
 
 use crate::{
     bytes::{Put, Writer},
-    containers::{FUEL, INPUT, Kind, OUTPUT},
+    containers::{ADDED, BOTTLES, FUEL, INPUT, Kind, OUTPUT, POWDER},
     crafting::{Grid, craft, cuts, fits_smithing, upgrade},
     generated::{
         blocks::ITEMS,
-        ids::{item::BUCKET, registry::COMPONENT_DAMAGE},
+        ids::{
+            item::{BLAZE_POWDER, BUCKET},
+            registry::COMPONENT_DAMAGE,
+        },
     },
     items::Item,
+    potions::{fits_stand, holds_potion, is_added, is_bottle, write_potion},
 };
 
 /// Slots as the inventory window numbers them. The first ones are for crafting.
@@ -39,7 +43,7 @@ pub struct Stack {
     /// The kind, or 0 for none.
     pub item: u16,
     pub count: u8,
-    /// How much it has been used already.
+    /// How much it has been used already. For bottles, what is in them: see [`crate::potions`].
     pub damage: u16,
 }
 
@@ -54,6 +58,11 @@ impl Stack {
             },
             _ => Self::default(),
         }
+    }
+
+    /// A single item, or nothing for 0.
+    pub fn one(item: u16) -> Self {
+        Self::new(item.into(), 1)
     }
 
     pub fn is_empty(self) -> bool {
@@ -85,7 +94,10 @@ impl Stack {
         p.varint(self.item.into());
         // What is special about it: how many things are added, and how many are removed.
         p.put(&[u8::from(self.damage > 0), 0]);
-        if self.damage > 0 {
+        if self.damage == 0 {
+        } else if holds_potion(self.item) {
+            write_potion(self.damage, p);
+        } else {
             p.varint(COMPONENT_DAMAGE);
             p.varint(self.damage.into());
         }
@@ -117,7 +129,7 @@ impl Window {
             Self::Own => 5,
             Self::CraftingTable => 10,
             Self::Chest { rows } => 9 * usize::from(rows),
-            Self::Furnace(_) => 3,
+            Self::Furnace(kind) => kind.slots(),
             Self::Stonecutter => 2,
             Self::Smithing => 4,
         }
@@ -190,6 +202,8 @@ impl Window {
         (start..hotbar + 9, hotbar)
     }
 }
+
+const STAND: Window = Window::Furnace(Kind::BrewingStand);
 
 /// The kinds of clicks, with the button or key that was used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -386,9 +400,8 @@ impl Inventory {
     }
 
     /// Uses up one of the items in a hand, and leaves something else there.
-    pub fn use_up(&mut self, hand: usize, leftover: u16, thrown: Thrown) {
+    pub fn use_up(&mut self, hand: usize, mut leftover: Stack, thrown: Thrown) {
         self.take(hand, 1);
-        let mut leftover = Stack::new(leftover.into(), 1);
         if self.stacks[hand].is_empty() {
             self.put(hand, leftover);
         } else if !self.add(&mut leftover) {
@@ -577,6 +590,7 @@ impl Inventory {
                 fits_smithing(place - GRID, stack.item)
             }
             _ => match self.furnace_slot(place) {
+                Some(slot) if self.window == STAND => fits_stand(slot, stack.item),
                 Some(OUTPUT) => false,
                 Some(FUEL) => Item::of(stack.item).fuel > 0 || stack.item == BUCKET,
                 _ => true,
@@ -588,8 +602,11 @@ impl Inventory {
     fn limit(&self, place: usize, stack: Stack) -> u8 {
         match place {
             HELMET..MAIN => 1,
-            _ if stack.item == BUCKET && self.furnace_slot(place) == Some(FUEL) => 1,
-            _ => stack.most(),
+            _ => match self.furnace_slot(place) {
+                Some(..BOTTLES) if self.window == STAND => 1,
+                Some(FUEL) if stack.item == BUCKET => 1,
+                _ => stack.most(),
+            },
         }
     }
 
@@ -766,7 +783,16 @@ impl Inventory {
             self.spread(&mut stack, if is_inside { storage } else { own }, is_inside);
         } else if let Window::Furnace(kind) = self.window {
             if own.contains(&slot) {
-                self.spread(&mut stack, storage, slot == OUTPUT);
+                self.spread(&mut stack, storage, slot == OUTPUT || self.window == STAND);
+            } else if self.window == STAND {
+                let slots = match stack.item {
+                    BLAZE_POWDER if self.has_space(SHELF + POWDER, stack) => POWDER..POWDER + 1,
+                    item if is_added(item) => ADDED..ADDED + 1,
+                    item if is_bottle(item) => 0..BOTTLES,
+                    BLAZE_POWDER => 0..0,
+                    _ => other_part,
+                };
+                self.spread(&mut stack, slots, false);
             } else if kind.result(stack.item).is_some() {
                 self.spread(&mut stack, INPUT..INPUT + 1, false);
             } else if Item::of(stack.item).fuel > 0 {
@@ -814,6 +840,11 @@ impl Inventory {
             self.change(place, stack);
         }
         true
+    }
+
+    fn has_space(&self, place: usize, stack: Stack) -> bool {
+        let there = self.stacks[place];
+        there.is_empty() || there.is_like(stack) && there.count < self.limit(place, stack)
     }
 
     /// Whether there is a free place for something in the smithing table.
