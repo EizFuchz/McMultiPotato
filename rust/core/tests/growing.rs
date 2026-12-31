@@ -345,6 +345,12 @@ fn sugar_cane_and_cactuses_grow_up() {
         site.turns(1);
         turns += 1;
         assert!(turns < 300);
+        // Sometimes it blooms, and doesn't grow any more then.
+        let top = height(&site, cactus, CACTUS) as i32;
+        let top = (cactus.0, cactus.1 + top, cactus.2);
+        if look(&site.game, top) == CACTUS_FLOWER {
+            put(&site.game, top, AIR);
+        }
     }
     // 16 turns for each of two blocks, but it depends on luck.
     assert!(turns > 10, "{turns}");
@@ -568,6 +574,7 @@ fn wild_plants_can_stay() {
     let world = &mut site.game.borrow_mut().world;
     let mut counts = std::collections::BTreeMap::new();
     let mut columns = [Column::EMPTY; 256];
+    let mut kelp = [0; 26];
     const CHUNKS: i32 = 60;
     for chunk_x in -CHUNKS / 2..CHUNKS / 2 {
         for chunk_z in -CHUNKS / 2..CHUNKS / 2 {
@@ -577,6 +584,16 @@ fn wild_plants_can_stay() {
             for (i, column) in columns.iter().enumerate() {
                 let (x, z) = (x + i as i32 % 16, z + i as i32 / 16);
                 let y = i32::from(column.ground) + 1;
+                if (KELP..=KELP + 25).contains(&column.plant) {
+                    kelp[usize::from(column.plant - KELP)] += 1;
+                    let is_kelp = |state| Block::of(state).is(Block::of(KELP));
+                    let mut up = (y..).skip_while(|&y| world.block(Pos { x, y, z }) == KELP_PLANT);
+                    let top = up.next().unwrap();
+                    assert_eq!(top - y + 1, i32::from(column.plant - KELP));
+                    assert!(is_kelp(world.block(Pos { x, y: top, z })));
+                    assert_eq!(world.block(Pos { x, y: top + 1, z }), WATER);
+                    continue;
+                }
                 if column.plant == AIR || world.block(Pos { x, y, z }) != column.plant {
                     continue; // nothing, or below a tree
                 }
@@ -590,7 +607,10 @@ fn wild_plants_can_stay() {
         }
     }
     let count = |plant: u16| counts.get(&plant).copied().unwrap_or(0);
-    println!("{counts:?}");
+    println!("{counts:?} {kelp:?}");
+    assert!(kelp[0] == 0 && kelp[1..=10].iter().all(|&count| count > 100));
+    assert_eq!(kelp[11..].iter().sum::<i32>(), 0);
+    assert!(count(SEAGRASS) > 1000);
     let chunks = CHUNKS * CHUNKS;
     assert!((chunks / 100..chunks / 10).contains(&count(PUMPKIN)));
     assert!(count(SWEET_BERRY_BUSH + 3) > 0);

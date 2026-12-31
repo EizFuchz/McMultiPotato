@@ -867,6 +867,7 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
                 p.bool(mob.is_charged);
             }
             Species::Skeleton | Species::Stray | Species::Parched | Species::Spider => {}
+            Species::Cod | Species::Salmon | Species::Squid => {}
         }
         p.u8(0xFF); // the end
     });

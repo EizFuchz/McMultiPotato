@@ -20,6 +20,7 @@ use crate::{
     loose::{Loose, is_beside},
     math::{Turn, root},
     monsters::{HOSTILE, Hunt, MAX_MONSTERS, Pack},
+    swimming::BREATH,
     walking::{Drive, Footing, Matter, Motion, Progress, Route, Search, Size, Spot, floor},
 };
 
@@ -205,6 +206,33 @@ static SPIDER_TRAITS: Traits = Traits {
     ..MONSTER
 };
 
+static COD_TRAITS: Traits = Traits {
+    kind: ENTITY_COD,
+    health: 3.0,
+    size: size(0.5, 0.3),
+    eyes: 0.195,
+    voice: SOUND_COD_AMBIENT,
+    ..ANIMAL
+};
+
+static SALMON_TRAITS: Traits = Traits {
+    kind: ENTITY_SALMON,
+    size: size(0.7, 0.4),
+    eyes: 0.26,
+    voice: SOUND_SALMON_AMBIENT,
+    ..COD_TRAITS
+};
+
+static SQUID_TRAITS: Traits = Traits {
+    kind: ENTITY_SQUID,
+    health: 10.0,
+    size: size(0.8, 0.8),
+    eyes: 0.4,
+    voice: SOUND_SQUID_AMBIENT,
+    loudness: 0.4,
+    ..ANIMAL
+};
+
 impl Species {
     pub fn traits(self) -> &'static Traits {
         match self {
@@ -219,6 +247,9 @@ impl Species {
             Self::Husk => &HUSK_TRAITS,
             Self::Stray => &STRAY_TRAITS,
             Self::Parched => &PARCHED_TRAITS,
+            Self::Cod => &COD_TRAITS,
+            Self::Salmon => &SALMON_TRAITS,
+            Self::Squid => &SQUID_TRAITS,
         }
     }
 
@@ -236,6 +267,9 @@ impl Species {
             Self::Husk => "husk",
             Self::Stray => "stray",
             Self::Parched => "parched",
+            Self::Cod => "cod",
+            Self::Salmon => "salmon",
+            Self::Squid => "squid",
         }
     }
 
@@ -253,13 +287,17 @@ impl Species {
             Self::Husk => HUSK_SPAWN_EGG,
             Self::Stray => STRAY_SPAWN_EGG,
             Self::Parched => PARCHED_SPAWN_EGG,
+            Self::Cod => COD_SPAWN_EGG,
+            Self::Salmon => SALMON_SPAWN_EGG,
+            Self::Squid => SQUID_SPAWN_EGG,
         }
     }
 
     /// What comes out of a spawn egg.
     pub fn from_egg(item: u16) -> Option<Self> {
         let all = Self::ANIMALS.into_iter().chain(Self::MONSTERS);
-        all.into_iter().find(|species| species.egg() == item)
+        let mut all = all.chain(Self::SWIMMERS);
+        all.find(|species| species.egg() == item)
     }
 }
 
@@ -281,7 +319,7 @@ impl Nearby {
     }
 
     /// The place, as seen from another one that is less than 512 blocks away.
-    fn to(self, from: &Spot) -> Option<Pos> {
+    pub(crate) fn to(self, from: &Spot) -> Option<Pos> {
         let Pos { x, y, z } = from.cell;
         let near = |from: i32, i: u32| {
             const UNUSED: u32 = 32 - Nearby::BITS;
@@ -323,6 +361,12 @@ pub(crate) enum Task {
         way: Turn,
         time: u8,
     },
+    /// What squid do: how fast they rise, in 1/100 blocks per tick, and how long the stroke has
+    /// taken so far.
+    Swim {
+        rise: i8,
+        time: u8,
+    },
     Nothing,
 }
 
@@ -336,7 +380,7 @@ impl Task {
             Self::Graze { .. } => 4,
             Self::Stroll => 5,
             Self::LookAround { .. } => 6,
-            Self::Nothing => 7,
+            Self::Nothing | Self::Swim { .. } => 7,
         }
     }
 
@@ -383,7 +427,7 @@ pub struct Mob {
     pub motion: Motion,
     pub shown: Shown,
     yaw: Turn,
-    head: Turn,
+    pub(crate) head: Turn,
     pitch: Turn,
     /// What a monster shows about its plans. See [`mood`](crate::monsters::mood).
     pub(crate) mood: u8,
@@ -401,15 +445,15 @@ pub struct Mob {
     guard: u8,
     last_harm: f32,
     /// Ticks until it calms down after it was hurt.
-    fright: u8,
+    pub(crate) fright: u8,
     /// For how many ticks a player still gets something for its death.
     credit: u8,
     /// How long it still burns, in ticks.
     fire: u16,
     /// How long it still wants to have a young one, in ticks.
     love: u16,
-    /// Ticks until a chicken lays the next egg.
-    egg: u16,
+    /// Ticks until a chicken lays the next egg, or until a fish on land has no breath left.
+    pub(crate) pause: u16,
     /// How long no player has been near, in ticks.
     pub(crate) idle: u16,
     /// Whether nothing around it hurts it. That stays so until it moves, or something changes.
@@ -425,8 +469,8 @@ pub struct Mob {
     wish: Nearby,
     /// The way it goes, the next place on it, and for how long it has tried to get there.
     route: Route,
-    next: Nearby,
-    tried: u8,
+    pub(crate) next: Nearby,
+    pub(crate) tried: u8,
     jump_pause: u8,
 }
 
@@ -454,7 +498,7 @@ impl Mob {
             credit: 0,
             fire: 0,
             love: 0,
-            egg: 0,
+            pause: 0,
             idle: 0,
             is_safe: false,
             silence: 0,
@@ -788,7 +832,7 @@ impl Mobs {
     }
 
     /// A free place in the list for an animal.
-    fn free(&self) -> Option<usize> {
+    pub(crate) fn free(&self) -> Option<usize> {
         self.free_in(0..self.limit)
     }
 
@@ -882,6 +926,7 @@ impl<F: Flash> Game<'_, F> {
         let people = self.people();
         let mut result = self.bring_animals(&people);
         result = result.and(self.bring_monsters(&people));
+        self.bring_swimmers(&people);
         self.find_ways();
         for i in 0..MAX_MOBS {
             // It is not in the list meanwhile, so it doesn't meet itself there.
@@ -905,8 +950,11 @@ impl<F: Flash> Game<'_, F> {
         const CHECKED: u32 = 10;
         let ticks = self.ticks.wrapping_add(i as u32);
         let is_monster = mob.species.is_monster();
+        let is_swimmer = mob.species.is_swimmer();
         let mut aside = None;
-        if mob.dying > 0 {
+        if mob.dying > DEATH {
+            return Ok(()); // someone caught it
+        } else if mob.dying > 0 {
             mob.dying += 1;
             if mob.dying > DEATH {
                 self.tell(mob.id, event::POOF);
@@ -926,15 +974,22 @@ impl<F: Flash> Game<'_, F> {
                     return Ok(()); // it exploded
                 }
             }
-            if ticks.is_multiple_of(2) && !matches!(mob.task, Task::Hunt(_)) {
-                self.think(mob, people)?;
+            if !is_swimmer {
+                if ticks.is_multiple_of(2) && !matches!(mob.task, Task::Hunt(_)) {
+                    self.think(mob, people)?;
+                }
+                self.look(mob, people);
             }
-            self.look(mob, people);
             const HEARD: f32 = 20.0 * 20.0;
             self.speak(mob, nearest < HEARD);
         }
-        let paddles = self.random.below(10) < 8;
-        let fallen = mob.travel(&mut self.world, paddles, aside);
+        let fallen = if is_swimmer {
+            self.swim(mob, people)?;
+            None
+        } else {
+            let paddles = self.random.below(10) < 8;
+            mob.travel(&mut self.world, paddles, aside)
+        };
         mob.is_safe &= mob.motion.rests();
         const SAFE: f32 = 3.0;
         if let Some(fallen) = fallen
@@ -951,7 +1006,12 @@ impl<F: Flash> Game<'_, F> {
         }
         if ticks.is_multiple_of(CHECKED) && mob.dying == 0 {
             self.check_around(mob)?;
-            if is_monster && mob.dying == 0 && !self.look_out(mob, people)? {
+            let stays = match mob.species {
+                _ if mob.dying > 0 => true,
+                _ if is_monster => self.look_out(mob, people)?,
+                _ => !is_swimmer || self.stays_near(mob),
+            };
+            if !stays {
                 mob.dying = DEATH + 1; // without anyone noticing
                 return Ok(());
             }
@@ -1021,11 +1081,11 @@ impl<F: Flash> Game<'_, F> {
             0 => {}
         }
         if mob.species == Species::Chicken && !mob.is_young() {
-            if mob.egg == 0 {
-                mob.egg = self.next_egg();
+            if mob.pause == 0 {
+                mob.pause = self.next_egg();
             }
-            mob.egg -= 1;
-            if mob.egg == 0 {
+            mob.pause -= 1;
+            if mob.pause == 0 {
                 let egg = match mob.coat.climate {
                     Climate::Cold => BLUE_EGG,
                     Climate::Temperate => EGG,
@@ -1123,7 +1183,7 @@ impl<F: Flash> Game<'_, F> {
                 mob.is_young() && away.is_some_and(|away| (9.0..256.0).contains(&away))
             }
             Task::Graze { time } | Task::LookAround { time, .. } => time > 0,
-            Task::Nothing => false,
+            Task::Nothing | Task::Swim { .. } => false,
         }
     }
 
@@ -1443,7 +1503,10 @@ impl<F: Flash> Game<'_, F> {
     pub(crate) fn add(&mut self, place: usize, record: &Record, home: Home) {
         let mut mob = Mob::new(self.new_id() as u16, record, home);
         mob.silence = -(self.random.below(120) as i16);
-        mob.egg = self.next_egg();
+        mob.pause = match mob.species.is_swimmer() {
+            true => BREATH,
+            false => self.next_egg(),
+        };
         self.mobs.list[place] = Some(mob);
     }
 
@@ -1647,6 +1710,9 @@ impl<F: Flash> Game<'_, F> {
             if is_monster && let Some(foe) = by {
                 self.provoke(mob, foe.id);
             }
+            if mob.species == Species::Squid && by.is_some() {
+                self.squirt(mob);
+            }
             self.adopt(mob)?;
             return Ok(true);
         }
@@ -1731,6 +1797,15 @@ impl<F: Flash> Game<'_, F> {
             Species::Creeper => [(GUNPOWDER, 0, 2), (0, 0, 0)],
             Species::Spider if mob.credit == 0 => [(STRING, 0, 2), (0, 0, 0)],
             Species::Spider => [(STRING, 0, 2), (SPIDER_EYE, -1, 1)],
+            Species::Squid => [(INK_SAC, 1, 3), (0, 0, 0)],
+            Species::Cod | Species::Salmon => {
+                let fish = match mob.species {
+                    Species::Cod => cooked(COD, COOKED_COD),
+                    _ => cooked(SALMON, COOKED_SALMON),
+                };
+                let is_rare = self.random.below(20) == 0;
+                [(fish, 1, 1), (BONE_MEAL, 1, i32::from(is_rare))]
+            }
         };
         const WORN_BOW: u32 = 85;
         if mob.species.is_archer() && mob.credit > 0 && self.random.below(1000) < WORN_BOW {
@@ -1784,7 +1859,10 @@ impl<F: Flash> Game<'_, F> {
         let survival = player.mode == Mode::Survival;
         let at = mob.motion.spot.exact();
         let mut leftover = None;
-        if mob.species.is_monster() {
+        if mob.species.is_swimmer() {
+            self.scoop(slot, hand, mob);
+        }
+        if !Species::ANIMALS.contains(&mob.species) {
             return Ok(());
         }
         if item == BUCKET && mob.species == Species::Cow && !mob.is_young() {
@@ -1886,6 +1964,9 @@ impl<F: Flash> Game<'_, F> {
                 });
             }
             return Ok(place.is_some());
+        }
+        if species.is_swimmer() {
+            return Ok(self.release_swimmer(slot, species, at));
         }
         let kind = self.world.terrain.column(at.x, at.z).kind;
         let mut animal = new_animal(species, Climate::of(kind), Spot::on(at), &mut self.random);
@@ -2001,6 +2082,7 @@ impl<F: Flash> Game<'_, F> {
     /// How many animals a player has around them.
     fn herd_of(&self, people: &People, player: Option<usize>) -> usize {
         let mobs = self.mobs.animals();
+        let mobs = mobs.filter(|mob| !mob.species.is_swimmer());
         mobs.filter(|mob| owner(people, &mob.motion.spot) == player)
             .count()
     }

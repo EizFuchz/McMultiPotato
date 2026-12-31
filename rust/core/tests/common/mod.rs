@@ -5,7 +5,7 @@
 pub mod client;
 pub mod site;
 
-use mc_core::bytes::Reader;
+use mc_core::{blocks::is_wet, bytes::Reader};
 
 pub struct Chunk {
     pub position: (i32, i32),
@@ -20,7 +20,7 @@ pub struct Chunk {
 }
 
 /// Decodes a chunk packet's contents and checks everything that can be checked without the world.
-pub fn decode_chunk(contents: &[u8], is_air: u16, is_water: u16) -> Chunk {
+pub fn decode_chunk(contents: &[u8], is_air: u16) -> Chunk {
     let int = |r: &mut Reader| i32::from_be_bytes(r.take(4).unwrap().try_into().unwrap());
     let mut chunk = Reader(contents);
     let position = (int(&mut chunk), int(&mut chunk));
@@ -44,10 +44,7 @@ pub fn decode_chunk(contents: &[u8], is_air: u16, is_water: u16) -> Chunk {
             count,
             states.iter().filter(|&&s| s != is_air.into()).count()
         );
-        assert_eq!(
-            fluids,
-            states.iter().filter(|&&s| s == is_water.into()).count()
-        );
+        assert_eq!(fluids, states.iter().filter(|&&s| is_wet(s as u16)).count());
         blocks.extend(states.iter().map(|&s| s as u16));
         biomes.extend(container(&mut sections, 64, 1..=3));
     }

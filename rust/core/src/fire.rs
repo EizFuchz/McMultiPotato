@@ -242,6 +242,9 @@ impl<F: Flash> Game<'_, F> {
             if odds == 0 || chance == 0 || luck > chance || self.rains_near(place)? {
                 continue;
             }
+            if !self.fires.has_space() {
+                break;
+            }
             let age = younger(age, &mut self.random);
             result = result.and(self.ignite(place, age).map(drop));
         }

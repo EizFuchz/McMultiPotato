@@ -3389,6 +3389,7 @@ pub mod registry {
     pub const ENTITY_POPLAR_BOAT: i32 = 106;
     pub const ENTITY_SPRUCE_BOAT: i32 = 128;
     pub const ENTITY_CHICKEN: i32 = 26;
+    pub const ENTITY_COD: i32 = 27;
     pub const ENTITY_COW: i32 = 30;
     pub const ENTITY_CREEPER: i32 = 32;
     pub const ENTITY_EGG: i32 = 40;
@@ -3403,10 +3404,12 @@ pub mod registry {
     pub const ENTITY_PARCHED: i32 = 98;
     pub const ENTITY_PIG: i32 = 101;
     pub const ENTITY_PLAYER: i32 = 159;
+    pub const ENTITY_SALMON: i32 = 113;
     pub const ENTITY_SHEEP: i32 = 114;
     pub const ENTITY_SKELETON: i32 = 118;
     pub const ENTITY_SNOWBALL: i32 = 123;
     pub const ENTITY_SPIDER: i32 = 127;
+    pub const ENTITY_SQUID: i32 = 130;
     pub const ENTITY_STRAY: i32 = 131;
     pub const ENTITY_TNT: i32 = 136;
     pub const ENTITY_ZOMBIE: i32 = 154;
@@ -3425,6 +3428,7 @@ pub mod registry {
     pub const PARTICLE_POOF: i32 = 69;
     pub const PARTICLE_SMOKE: i32 = 72;
     pub const PARTICLE_SPLASH: i32 = 80;
+    pub const PARTICLE_SQUID_INK: i32 = 76;
     pub const PARTICLE_SWEEP: i32 = 77;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_OFF: i32 = 134;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_ON: i32 = 135;
@@ -3489,6 +3493,8 @@ pub mod registry {
     pub const SOUND_ARROW_SHOOT: i32 = 87;
     pub const SOUND_CHICKEN_AMBIENT: i32 = 356;
     pub const SOUND_CHICKEN_EGG: i32 = 352;
+    pub const SOUND_COD_AMBIENT: i32 = 379;
+    pub const SOUND_COD_FLOP: i32 = 381;
     pub const SOUND_COW_AMBIENT: i32 = 450;
     pub const SOUND_COW_MILK: i32 = 449;
     pub const SOUND_CREEPER_PRIMED: i32 = 481;
@@ -3514,11 +3520,15 @@ pub mod registry {
     pub const SOUND_PLAYER_LEVELUP: i32 = 1321;
     pub const SOUND_CHORUS_FRUIT_TELEPORT: i32 = 373;
     pub const SOUND_PLAYER_TELEPORT: i32 = 1326;
+    pub const SOUND_SALMON_AMBIENT: i32 = 1396;
+    pub const SOUND_SALMON_FLOP: i32 = 1398;
     pub const SOUND_SHEEP_AMBIENT: i32 = 1442;
     pub const SOUND_SHEEP_SHEAR: i32 = 1445;
     pub const SOUND_HUSK_AMBIENT: i32 = 881;
     pub const SOUND_PARCHED_AMBIENT: i32 = 1209;
     pub const SOUND_SKELETON_AMBIENT: i32 = 1483;
+    pub const SOUND_SQUID_AMBIENT: i32 = 1596;
+    pub const SOUND_SQUID_SQUIRT: i32 = 1599;
     pub const SOUND_STRAY_AMBIENT: i32 = 1609;
     pub const SOUND_SKELETON_SHOOT: i32 = 1495;
     pub const SOUND_SNOWBALL_THROW: i32 = 1571;
@@ -3529,9 +3539,11 @@ pub mod registry {
     pub const SOUND_AXE_STRIP: i32 = 88;
     pub const SOUND_AXE_WAX_OFF: i32 = 90;
     pub const SOUND_BUCKET_EMPTY: i32 = 223;
+    pub const SOUND_BUCKET_EMPTY_FISH: i32 = 225;
     pub const SOUND_BUCKET_EMPTY_LAVA: i32 = 226;
     pub const SOUND_BUCKET_EMPTY_POWDER_SNOW: i32 = 227;
     pub const SOUND_BUCKET_FILL: i32 = 230;
+    pub const SOUND_BUCKET_FILL_FISH: i32 = 232;
     pub const SOUND_BUCKET_FILL_LAVA: i32 = 233;
     pub const SOUND_BUCKET_FILL_POWDER_SNOW: i32 = 234;
     pub const SOUND_DYE_USE: i32 = 575;

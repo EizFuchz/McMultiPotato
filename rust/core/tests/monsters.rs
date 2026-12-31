@@ -435,13 +435,29 @@ fn shields_stop_arrows() {
         p.f32(EAST);
         p.f32(0.0);
     });
-    let packets = site.client.wait(250);
-    assert!(sounds(&packets).contains(&SOUND_SHIELD_BLOCK));
-    assert_eq!(harm(&packets, own), []);
+    let mut blocked = 0;
+    let mut before = Vec::new();
+    for _ in 0..250 {
+        let flying: Vec<_> = {
+            let game = site.game.borrow();
+            let arrows = game.shots.list().iter().flatten();
+            let flying = arrows.filter(|arrow| !arrow.stuck);
+            flying.map(|arrow| arrow.spot.exact()).collect()
+        };
+        let hangs = flying.iter().any(|at| before.contains(at));
+        assert!(!hangs, "they fall down after they bounce off");
+        let packets = site.client.wait(1);
+        blocked += usize::from(sounds(&packets).contains(&SOUND_SHIELD_BLOCK));
+        // One that flies close over the head can still fall down on it from behind.
+        let is_behind = flying.iter().any(|at| at[0] < above(site.floor)[0]);
+        assert!(harm(&packets, own).is_empty() || is_behind);
+        before = flying;
+    }
+    assert!(blocked >= 2, "{blocked} arrows");
     assert!(site.slot(OTHER_HAND).damage > 0);
     // It doesn't help from behind.
     site.client.stand(above(site.floor), -EAST, 0.0);
-    let packets = site.client.wait(150);
+    let packets = site.client.wait(400);
     assert!(harm(&packets, own).contains(&DAMAGE_ARROW));
 }
 

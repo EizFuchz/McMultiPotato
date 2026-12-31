@@ -29,6 +29,7 @@ use crate::{
     inventory::{SLOTS, Stack},
     items::{Change, Food, Item, Way},
     loose::Loose,
+    swimming::holds_water,
     tnt::is_tnt,
     view,
 };
@@ -323,7 +324,9 @@ impl<F: Flash> Game<'_, F> {
                 return Ok(());
             }
             FLINT_AND_STEEL | FIRE_CHARGE => return self.light(slot, hand, item, click),
-            WATER_BUCKET | LAVA_BUCKET => return self.pour(slot, hand, item, click),
+            _ if item == LAVA_BUCKET || holds_water(item) => {
+                return self.pour(slot, hand, item, click);
+            }
             _ => {}
         }
         if let Some(species) = Species::from_egg(item) {
@@ -334,19 +337,33 @@ impl<F: Flash> Game<'_, F> {
             }
             return Ok(());
         }
-        if let Some(change) = Item::of(item).tool().change_of(Block::of(state)) {
-            let mut draft = Draft::new(&mut self.world);
-            draft.change(click, change);
-            let changes = draft.finish();
-            if self.carry_out(&changes)? {
-                self.finish_change(slot, hand, item, click, change);
-            }
-            return Ok(());
+        match Item::of(item).tool().change_of(Block::of(state)) {
+            Some(change) => self.use_tool(slot, hand, item, click, change),
+            None => self.place(slot, hand, item, click),
         }
-        self.place(slot, hand, item, click)
+    }
+
+    /// Changes a block with a tool.
+    #[inline(never)]
+    fn use_tool(
+        &mut self,
+        slot: usize,
+        hand: usize,
+        item: u16,
+        click: &Click,
+        change: &Change,
+    ) -> Result<(), Failed> {
+        let mut draft = Draft::new(&mut self.world);
+        draft.change(click, change);
+        let changes = draft.finish();
+        if self.carry_out(&changes)? {
+            self.finish_change(slot, hand, item, click, change);
+        }
+        Ok(())
     }
 
     /// Places the block that belongs to an item.
+    #[inline(never)]
     fn place(&mut self, slot: usize, hand: usize, item: u16, click: &Click) -> Result<(), Failed> {
         let mut draft = Draft::new(&mut self.world);
         draft.place(item.into(), click);
@@ -500,6 +517,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Lights candles or a campfire, or a fire beside anything else.
+    #[inline(never)]
     fn light(&mut self, slot: usize, hand: usize, item: u16, click: &Click) -> Result<(), Failed> {
         let at = click.at;
         let state = self.world.block(at);
@@ -685,8 +703,10 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Empties a bucket into the clicked block, or beside it.
+    #[inline(never)]
     fn pour(&mut self, slot: usize, hand: usize, item: u16, click: &Click) -> Result<(), Failed> {
-        let is_water = item == WATER_BUCKET;
+        let is_water = holds_water(item);
+        let fish = Species::from_bucket(item);
         let mut found = None;
         for at in [click.at, click.at.next(click.face)] {
             let state = self.world.block(at);
@@ -722,13 +742,16 @@ impl<F: Flash> Game<'_, F> {
             self.drop_all(&changes, None, 0);
             self.apply(&changes)?;
         }
-        let sound = if is_water {
-            SOUND_BUCKET_EMPTY
-        } else {
-            SOUND_BUCKET_EMPTY_LAVA
+        let sound = match fish {
+            Some(_) => SOUND_BUCKET_EMPTY_FISH,
+            None if is_water => SOUND_BUCKET_EMPTY,
+            None => SOUND_BUCKET_EMPTY_LAVA,
         };
         self.sound(Some(slot), sound, at, 1.0, 1.0);
         self.consume(slot, hand, BUCKET);
+        if let Some(species) = fish {
+            self.release_swimmer(slot, species, at);
+        }
         if let Some(player) = &mut self.players[slot] {
             player.has_poured = true;
         }

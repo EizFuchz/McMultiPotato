@@ -26,7 +26,7 @@ fn encode(terrain: &Terrain, x: i32, z: i32) -> (common::Chunk, usize) {
     let contents = unpack(frame.0, COMPRESSION_THRESHOLD);
     let mut packet = Reader(&contents);
     assert_eq!(packet.varint(), Some(clientbound::LEVEL_CHUNK_WITH_LIGHT));
-    (decode_chunk(packet.0, block::AIR, block::WATER), size)
+    (decode_chunk(packet.0, block::AIR), size)
 }
 
 #[test]

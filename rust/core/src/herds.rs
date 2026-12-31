@@ -51,6 +51,9 @@ pub enum Species {
     Stray,
     /// A skeleton of the desert.
     Parched,
+    Cod,
+    Salmon,
+    Squid,
 }
 
 impl Species {
@@ -310,6 +313,9 @@ impl Region {
 /// Stores an animal where it is now, and returns its new home. Costs nothing if everything about it
 /// is known already. If there is no space, it keeps the old one, where it is remembered as before.
 pub fn store<F: Flash>(edits: &mut Edits<F>, home: Home, record: &Record) -> Result<Home, Failed> {
+    if !Species::ANIMALS.contains(&record.species) {
+        return Ok(home);
+    }
     let region = region_of(record.spot.cell);
     let put = |edits: &mut Edits<F>, place: u8| {
         let first = HERDS + usize::from(place) * PARTS;

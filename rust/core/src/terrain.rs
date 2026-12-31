@@ -22,6 +22,11 @@ const TREE_CELL: i32 = 4;
 /// How far leaves reach from the trunk.
 const TREE_RADIUS: i32 = 2;
 
+/// The end of wild kelp, which doesn't grow much further.
+const KELP_TOP: u16 = block::KELP + 22;
+/// The most blocks of wild kelp on top of each other.
+const HIGHEST_KELP: u16 = 10;
+
 /// A bush full of berries.
 const RIPE_BERRIES: u16 = block::SWEET_BERRY_BUSH + 3;
 
@@ -96,7 +101,7 @@ pub struct Column {
     /// Y coordinate of the surface block. Under water, that is the sea floor.
     pub ground: i16,
     pub kind: Kind,
-    /// What grows on the surface block, or air.
+    /// What grows on the surface block, or air. Kelp is told as [`block::KELP`] and how high it is.
     pub plant: u16,
 }
 
@@ -124,6 +129,37 @@ impl Column {
         match self.has_own_top() {
             true => block::GRASS_BLOCK,
             false => self.kind.look().top,
+        }
+    }
+
+    /// How many blocks of kelp stand on the sea floor, if there are any.
+    pub(crate) fn kelp(&self) -> Option<i32> {
+        const HIGHEST: u16 = block::KELP + HIGHEST_KELP;
+        match self.plant {
+            block::KELP..=HIGHEST => Some((self.plant - block::KELP).into()),
+            _ => None,
+        }
+    }
+
+    /// The blocks that grow on the ground, except for the highest one, and that one.
+    pub(crate) fn stalk(&self) -> (u16, u16) {
+        match self.kelp() {
+            Some(_) => (block::KELP_PLANT, KELP_TOP),
+            None => (self.plant, self.plant),
+        }
+    }
+
+    /// The block at a Y coordinate above the ground, without trees.
+    fn above_ground(&self, y: i32) -> u16 {
+        let top = i32::from(self.ground) + self.kelp().unwrap_or(1);
+        if y <= top && self.plant != block::AIR {
+            let (stalk, end) = self.stalk();
+            return if y < top { stalk } else { end };
+        }
+        if y <= WATER_Y {
+            block::WATER
+        } else {
+            block::AIR
         }
     }
 
@@ -166,8 +202,33 @@ impl Column {
         Self {
             ground: (WATER_Y + height) as i16,
             kind,
-            plant: kind.plant(random),
+            plant: match kind {
+                Kind::DeepOcean | Kind::Ocean => sea_plant(-height as u32, random),
+                _ => kind.plant(random),
+            },
         }
+    }
+}
+
+/// What grows on the sea floor with some blocks of water above it.
+fn sea_plant(depth: u32, random: impl Fn(Salt, u32) -> u32) -> u16 {
+    /// Kelp is common in most squares of this size.
+    const WIDE_SHIFT: u32 = 5;
+    if depth == 0 {
+        return block::AIR;
+    }
+    let own = random(Salt::Plants, 0);
+    let has_kelp = depth > 1
+        && own & 3 == 0
+        && random(Salt::Patches, PATCH_SHIFT) & 1 == 0
+        && random(Salt::Patches, WIDE_SHIFT) & 3 != 0;
+    if has_kelp {
+        let height = 1 + (own >> 8) % u32::from(HIGHEST_KELP);
+        block::KELP + height.min(depth - 1) as u16 // water has to be above it
+    } else if own >> 4 & 7 == 0 {
+        block::SEAGRASS
+    } else {
+        block::AIR
     }
 }
 
@@ -411,18 +472,14 @@ impl Pillar {
         } else if y == ground {
             return self.column.top();
         } else if y <= WATER_Y {
-            return block::WATER;
+            return self.column.above_ground(y); // no tree stands there
         }
         let mut trees = self.trees.iter().flatten();
         if let Some(block) = trees.find_map(|tree| tree.block(self.x - tree.x, y, self.z - tree.z))
         {
             return block;
         }
-        if y == ground + 1 {
-            self.column.plant
-        } else {
-            block::AIR
-        }
+        self.column.above_ground(y)
     }
 
     /// Y coordinate above which there is only air.

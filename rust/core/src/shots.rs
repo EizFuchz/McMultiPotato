@@ -317,11 +317,25 @@ impl<F: Flash> Game<'_, F> {
         let way = shot.speed;
         let block = sight::first_block(&mut self.world, &shot.spot, way);
         let free = block.map_or(1.0, |(free, _)| free);
-        if let Some(target) = self.first_in_way(shot, free) {
-            return match is_thrown {
-                true => self.splash(shot, free, Hit::Target(target)).map(|_| false),
-                false => self.pierce(shot, target),
-            };
+        if let Some((share, target)) = self.first_in_way(shot, free) {
+            if is_thrown {
+                self.splash(shot, free, Hit::Target(target))?;
+                return Ok(false);
+            }
+            if self.pierce(shot, target)? {
+                return Ok(false);
+            }
+            // It bounces off, and falls down from there.
+            const INTO: f32 = 0.001;
+            const BOUNCE: f32 = -0.1;
+            for (part, way) in shot.spot.part.iter_mut().zip(way) {
+                *part += way * free * share + INTO.copysign(way);
+            }
+            shot.spot.settle();
+            shot.speed = way.map(|speed| speed * BOUNCE);
+            shot.speed[1] -= GRAVITY;
+            shot.revision = shot.revision.wrapping_add(1);
+            return Ok(true);
         }
         if let (true, Some((_, at))) = (is_thrown, block) {
             return self.splash(shot, free, Hit::Block(at)).map(|_| false);
@@ -388,8 +402,9 @@ impl<F: Flash> Game<'_, F> {
         })
     }
 
-    /// The first one that something hits on some part of its way.
-    pub(crate) fn first_in_way(&self, shot: &Shot, free: f32) -> Option<Target> {
+    /// The first one that something hits on some part of its way, and after how much of that
+    /// part. It has to come from outside: what bounced off someone doesn't hit them again.
+    pub(crate) fn first_in_way(&self, shot: &Shot, free: f32) -> Option<(f32, Target)> {
         const NEAR: u32 = 5;
         // At first, it needs a good aim.
         let margin = (f32::from(shot.age) - 2.0).max(0.0) / 20.0;
@@ -405,16 +420,13 @@ impl<F: Flash> Game<'_, F> {
             }
             let share = sight::enters(way, from.to(&spot), size, margin)?;
             let is_own = !shot.has_left && self.id_of(target) == Some(shot.by.into());
-            (!is_own).then_some((share, target))
+            (!is_own && share > 0.0).then_some((share, target))
         });
-        let first = hits.min_by(|a, b| a.0.total_cmp(&b.0));
-        first.map(|(_, target)| target)
+        hits.min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
-    /// Lets an arrow hit someone. Returns whether it is still there.
+    /// Lets an arrow hit someone. Returns whether they felt it.
     fn pierce(&mut self, shot: &mut Shot, target: Target) -> Result<bool, Failed> {
-        /// How fast it is after it could not hurt anyone.
-        const BOUNCE: f32 = -0.1;
         let speed = root(shot.speed.iter().map(|c| c * c).sum());
         let amount = speed * shot.harm;
         let whole = amount as i32 as f32;
@@ -445,11 +457,8 @@ impl<F: Flash> Game<'_, F> {
             if let (Target::Player(_), Some(player)) = (target, own.next()) {
                 player.stance.has_hit = true;
             }
-            return Ok(false);
         }
-        shot.speed = shot.speed.map(|speed| speed * BOUNCE);
-        shot.revision = shot.revision.wrapping_add(1);
-        Ok(true)
+        Ok(felt)
     }
 
     /// Who is to blame for what a shot does.

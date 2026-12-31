@@ -422,8 +422,7 @@ impl TestClient {
                     CHUNK_BATCH_START => assert_eq!(in_batch.replace(0), None),
                     LEVEL_CHUNK_WITH_LIGHT => {
                         *in_batch.as_mut().expect("chunk outside a batch") += 1;
-                        chunks
-                            .push(super::decode_chunk(contents, block::AIR, block::WATER).position);
+                        chunks.push(super::decode_chunk(contents, block::AIR).position);
                     }
                     CHUNK_BATCH_FINISHED => {
                         assert_eq!(Reader(contents).varint(), in_batch.take());

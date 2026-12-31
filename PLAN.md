@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing and boats are new.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, and plants and animals in the sea are new.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -33,7 +33,7 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
-### v0.8.0: faster, experience, effects, weather, fishing, boats, fire and more (in progress)
+### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea and more (in progress)
 
 Not released. Board 1 runs it.
 
@@ -156,7 +156,7 @@ What is missing: snow that piles up and water that freezes, because every column
 
 A test checks 3,600 chunks for plants that don't have what they need. There are none.
 
-What is missing: everything that is two blocks high, such as lilacs and tall grass, mushrooms, and all that grows under water.
+What is missing: everything that is two blocks high, such as lilacs and tall grass, and mushrooms.
 
 **Fishing** works (`rust/core/src/fishing.rs`), with the waiting times and chances of the original game:
 
@@ -206,6 +206,27 @@ What is missing: boats with chests, animals and monsters in boats, arrows that h
 - **Existing worlds are safe at first**, because nobody could light a fire in them. But from now on, lava next to wood can start one.
 
 In simulated forests, fires went out by themselves after 2 to 7 minutes and 200 to 530 blocks.
+
+**There is life in the sea:** seagrass on the ground, forests of kelp up to 10 blocks high, and fish and squid (`rust/core/src/swimming.rs`).
+
+- **Existing worlds get the plants too**, like those on land.
+- **Cod and squid appear in the sea** 24 to 48 blocks away from players, and vanish further away. At most 8 are there for all players together (`MAX_SWIMMERS`), in the places of animals that aren't used. Nothing about them is stored. Salmon come from spawn eggs, because there are no rivers yet.
+- **Fish swim in groups** and flee from players. On land they jump around, and suffocate after 16 seconds.
+- **Squid glide** with each stroke of their arms, and leave a cloud of ink when they are hurt. They drop ink sacs.
+- **A bucket of water catches a fish**, and pouring it out sets the fish free.
+
+What is missing: other fish, glow squid, dolphins and turtles, bubbles in the water, and tall seagrass. Fish from a bucket vanish like the others when nobody is near.
+
+| Check | Result |
+|---|---|
+| 3,600 chunks with 62,000 plants under water | all of them stand on ground they can stay on, and end below the surface |
+| Half an hour at sea, 30 times away and back | never more than 8, all of them in the water, none left behind |
+| Four simulated players dive, hunt squid and catch fish for a minute, on the PC | everyone sees the same fish. Nothing was lost |
+| The original's own code reads everything that one of them was sent | no mistakes |
+| Free on the stack at the deepest calls | 1.7 KB |
+| Size of the firmware | 1,187 of 1,280 KB: 9 KB more |
+
+**Fixed: arrows could hang in the air above a player's head.** If an arrow bounced off a shield or off someone in creative mode, it could stay there until the player moved, and other arrows hurt without a sound or a push meanwhile. v0.7.0 and v0.7.1 have this mistake. Something that flies only hits whoever it comes to from outside now, as in the original.
 
 **Fixed: food on a campfire could change the time of day.** Campfires and the clock were stored in the same place, so after a restart it could be another day, or the food was gone. v0.6.1 to v0.7.1 have this mistake. All of these places are now in one list (`kept` in `rust/core/src/edits.rs`), so that it can't happen again. Food that lies on a campfire during the update is lost.
 
@@ -954,7 +975,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,178 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,187 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

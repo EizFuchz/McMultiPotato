@@ -286,8 +286,40 @@ impl<F: Flash> Game<'_, F> {
 
     /// Finds out which leaves around a place have a hold, and notes that in the world. Returns
     /// whether those in this place have one.
-    #[inline(never)] // it needs a lot of the stack
+    #[inline(never)]
     fn check_leaves(&mut self, middle: Pos) -> Result<bool, Failed> {
+        let mut changed = Changed {
+            leaves: [([0; 3], 0); _],
+            len: 0,
+            is_full: false,
+        };
+        // This needs a lot of the stack, but not any more when something is stored.
+        let holds = self.find_holds(middle, &mut changed)?;
+        let changes = || {
+            let leaves = changed.leaves[..changed.len].iter();
+            leaves.map(|&([x, y, z], state)| {
+                let at = Pos {
+                    x: middle.x + i32::from(x),
+                    y: middle.y + i32::from(y),
+                    z: middle.z + i32::from(z),
+                };
+                (at, state)
+            })
+        };
+        if changed.len > 0 {
+            let (corner, size) = around(middle, INSIDE);
+            self.world.store(chunks(corner, size), changes)?;
+        }
+        if changed.is_full {
+            self.later.note_leaves(middle);
+        }
+        Ok(holds)
+    }
+
+    /// Finds out which leaves around a place have a hold, and which of them have to change
+    /// because of that. Returns whether those in this place have one.
+    #[inline(never)]
+    fn find_holds(&mut self, middle: Pos, changed: &mut Changed) -> Result<bool, Failed> {
         let mut crowns = Crowns {
             loose: Places([0; _]),
             held: Places([0; _]),
@@ -295,21 +327,19 @@ impl<F: Flash> Game<'_, F> {
         let has_doubts = crowns.look(middle, &mut self.world)?;
         let place = Places::find([0; 3]);
         let holds = place.is_none_or(|place| !crowns.loose.has(place));
-        if self.note_holds(middle, &mut crowns, has_doubts)? {
-            self.later.note_leaves(middle);
-        }
+        self.compare_holds(middle, &mut crowns, has_doubts, changed)?;
         Ok(holds)
     }
 
-    /// Stores which leaves hold and which don't, as far as that isn't known. Returns whether there
-    /// are more.
+    /// Finds out for which leaves something else is stored than whether they have a hold.
     #[inline(never)]
-    fn note_holds(
+    fn compare_holds(
         &mut self,
         middle: Pos,
         crowns: &mut Crowns,
         has_doubts: bool,
-    ) -> Result<bool, Failed> {
+        changed: &mut Changed,
+    ) -> Result<(), Failed> {
         let Crowns { loose, held } = crowns;
         // Something further away could hold those that are not inside.
         for y in -REACH..=REACH {
@@ -327,13 +357,8 @@ impl<F: Flash> Game<'_, F> {
             }
         }
         if !has_doubts && loose.0.iter().all(|&row| row == 0) {
-            return Ok(false);
+            return Ok(());
         }
-        let mut changed = Changed {
-            leaves: [([0; 3], 0); _],
-            len: 0,
-            is_full: false,
-        };
         let (corner, size) = around(middle, INSIDE);
         for chunk in chunks(corner, size) {
             let heights = corner.y..=corner.y + size[1] - 1;
@@ -382,21 +407,7 @@ impl<F: Flash> Game<'_, F> {
                 }
             });
         }
-        let changes = || {
-            let leaves = changed.leaves[..changed.len].iter();
-            leaves.map(|&([x, y, z], state)| {
-                let at = Pos {
-                    x: middle.x + i32::from(x),
-                    y: middle.y + i32::from(y),
-                    z: middle.z + i32::from(z),
-                };
-                (at, state)
-            })
-        };
-        if changed.len > 0 {
-            self.world.store(chunks(corner, size), changes)?;
-        }
-        Ok(changed.is_full)
+        Ok(())
     }
 
     /// Gives leaves without a hold their turn. How it ends, [`Game::settle_leaves`] finds out, one

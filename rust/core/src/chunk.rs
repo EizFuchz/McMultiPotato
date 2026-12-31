@@ -406,6 +406,16 @@ fn fill_section(
             let count = (water_top + 1).min(16) - (ground + 1).clamp(0, 16);
             blocks += count;
             fluids += count;
+            // What grows there is full of water.
+            let (stalk, end) = column.stalk();
+            let high = ground + column.kelp().unwrap_or(1);
+            for (state, from, to) in [(stalk, ground + 1, high), (end, high, high + 1)] {
+                if state != block::AIR && from < to && from < 16 && to > 0 {
+                    let plant = palette.index(state);
+                    change(from, water, plant);
+                    change(to, plant, water);
+                }
+            }
         } else if column.plant != block::AIR && (-1..15).contains(&ground) {
             let plant = palette.index(column.plant);
             change(ground + 1, 0, plant);
