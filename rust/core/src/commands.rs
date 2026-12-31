@@ -1,24 +1,25 @@
 //! What players can type instead of a chat message.
 //!
-//! These are a few of the original's commands, with the same words. They always mean the player who
+//! These are a few of the original's commands, with the same words. They always change the player who
 //! types them.
 
 use crate::{
     bytes::{Put, Writer},
     clock,
     edits::{Failed, Flash},
-    game::{Game, Mode},
+    game::{Game, Mode, Player},
     generated::ids::{
         effect::{self, *},
         packet,
     },
     items::ALL_EFFECTS,
+    session::WORLD_LIMIT,
     weather::Wish,
 };
 
-const HELP: &str = "There is only /gamemode survival or creative, /kill, /time set day, noon, \
-                    night or midnight, /weather clear, rain or thunder, /difficulty peaceful or \
-                    normal, /effect give @s or clear, and /xp add @s";
+const HELP: &str = "There is only /gamemode survival or creative, /tp to a player or place, /kill, \
+                    /time set day, noon, night or midnight, /weather clear, rain or thunder, \
+                    /difficulty peaceful or normal, /effect give @s or clear, and /xp add @s";
 
 /// The effects that make a difference here.
 const EFFECTS: [u8; 27] = [
@@ -58,7 +59,9 @@ pub(crate) fn write_commands(out: &mut Writer) {
     const REST: u8 = 2;
     const COMPLETE: u8 = 4;
     /// The place of the first name of an effect in the list.
-    const NAMES: usize = 27;
+    const NAMES: usize = 30;
+    const PLAYER: &str = "destination";
+    const PLACE: &str = "location";
     /// Each with the numbers of the words that can follow.
     const WORDS: [(u8, &[u8], &str); NAMES - 1] = [
         (WORD, &[2, 3], "gamemode"),
@@ -87,6 +90,9 @@ pub(crate) fn write_commands(out: &mut Writer) {
         (WORD | COMPLETE, &[26], "rain"),
         (WORD | COMPLETE, &[26], "thunder"),
         (REST | COMPLETE, &[], "duration"),
+        (WORD, &[28, 29], "tp"),
+        (REST | COMPLETE, &[], PLAYER),
+        (REST | COMPLETE, &[], PLACE),
     ];
     const BEFORE_NAMES: usize = 16;
     const LAST: u8 = (NAMES + EFFECTS.len()) as u8;
@@ -97,16 +103,23 @@ pub(crate) fn write_commands(out: &mut Writer) {
         p.put(next);
         p.string(word);
         if kind & REST != 0 {
-            const STRING: i32 = 5;
-            const GREEDY: i32 = 2;
-            p.varint(STRING);
-            p.varint(GREEDY);
+            const STRING: u8 = 5;
+            const GREEDY: u8 = 2;
+            const ENTITY: u8 = 6;
+            const ONE_PLAYER: u8 = 3;
+            const THREE_NUMBERS: u8 = 10;
+            // The client completes names of players and places on its own.
+            p.put(match word {
+                PLAYER => &[ENTITY, ONE_PLAYER],
+                PLACE => &[THREE_NUMBERS],
+                _ => &[STRING, GREEDY],
+            });
         }
     };
     out.packet(true, |p| {
         p.varint(packet::play::clientbound::COMMANDS);
         p.varint(i32::from(LAST) + 1);
-        p.put(&[0, 7, 1, 4, 5, 11, 14, 18, 22]); // the start, and what can follow
+        p.put(&[0, 8, 1, 4, 5, 11, 14, 18, 22, 27]); // the start, and what can follow
         for (i, (kind, next, word)) in WORDS.into_iter().enumerate() {
             let names = core::array::from_fn::<u8, { EFFECTS.len() }, _>(|i| (NAMES + i) as u8);
             write(p, kind, if i == BEFORE_NAMES { &names } else { next }, word);
@@ -163,6 +176,13 @@ pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Resu
             }
             makes_sense
         }
+        ("tp" | "teleport", first) => {
+            let words = match (first, next()) {
+                (who, first) if is_self(who) => [first, next(), next()],
+                (first, second) => [first, second, next()],
+            };
+            travel(game, slot, words)?
+        }
         ("difficulty", "peaceful") => {
             game.set_peaceful(true)?;
             true
@@ -206,6 +226,67 @@ fn ticks_of(duration: &str) -> Option<u32> {
     };
     let ticks = number.parse::<u32>().ok()?.saturating_mul(unit);
     Some(ticks.min(MOST))
+}
+
+/// Takes a player to another one, or to a place. Returns whether there is such a player or place.
+#[inline(never)]
+fn travel<F: Flash>(game: &mut Game<F>, slot: usize, words: [&str; 3]) -> Result<bool, Failed> {
+    let target = match words {
+        [name, "", ""] => {
+            let is_it = |player: &&Player| player.name.as_str().eq_ignore_ascii_case(name);
+            let player = game.players.iter().flatten().find(is_it);
+            player.map(|player| (player.at, Some((player.yaw, player.pitch))))
+        }
+        _ => {
+            let from = game.players[slot].as_ref().map(|player| player.at);
+            from.and_then(|from| Some((place_of(words, from)?, None)))
+        }
+    };
+    let Some((at, look)) = target else {
+        return Ok(false);
+    };
+    let result = game.get_up(slot);
+    if let Some(player) = &mut game.players[slot] {
+        if let Some((yaw, pitch)) = look {
+            player.look(yaw, pitch);
+            player.has_turned = true;
+        }
+        player.put_at(at);
+    }
+    result.map(|_| true)
+}
+
+/// Reads a number such as `-12.5`. The one in `core` needs large tables.
+fn number(text: &str) -> Option<f64> {
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(digits) => (-1.0, digits),
+        None => (1.0, text),
+    };
+    let (whole, part) = digits.split_once('.').unwrap_or((digits, ""));
+    let is_number = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+    if !is_number(whole) || !is_number(part) || whole.len() + part.len() == 0 {
+        return None;
+    }
+    let value = |b: u8| f64::from(b - b'0');
+    let whole = whole.bytes().fold(0.0, |sum, b| sum * 10.0 + value(b));
+    let part = part.bytes().rfold(0.0, |sum, b| (sum + value(b)) / 10.0);
+    Some(sign * (whole + part))
+}
+
+/// The place that three numbers stand for. After a `~`, they count from another place.
+fn place_of(words: [&str; 3], from: [f64; 3]) -> Option<[f64; 3]> {
+    let mut at = from;
+    for (i, (c, word)) in at.iter_mut().zip(words).enumerate() {
+        let to = match word.strip_prefix('~') {
+            Some("") => *c,
+            Some(more) => *c + number(more)?,
+            // The middle of a block.
+            None if i != 1 && !word.contains('.') => number(word)? + 0.5,
+            None => number(word)?,
+        };
+        *c = to.clamp(-WORLD_LIMIT, WORLD_LIMIT);
+    }
+    Some(at)
 }
 
 fn is_self(who: &str) -> bool {

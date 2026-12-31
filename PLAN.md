@@ -175,6 +175,8 @@ What is missing: bows, rods and books from the water are not enchanted, and bott
 | Free on the stack at the deepest calls | 1.6 KB |
 | Size of the firmware | 1,154 of 1,280 KB: 10 KB more |
 
+**`/tp` takes players to others or to places:** `/tp <name>`, `/tp 100 80 -200`, or with `~` for "from here". The client completes names and places. On board 1, the first chunk is there within 0.3 s, also with four players who jump around at the same time.
+
 ### v0.7.1: an installer
 
 Released on 2026-12-31. The server itself is the same as in v0.7.0.
@@ -920,7 +922,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,154 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,156 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

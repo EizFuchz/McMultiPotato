@@ -1,0 +1,70 @@
+//! Commands that take players somewhere.
+
+mod common;
+
+use common::{
+    client::{SharedGame, TestClient},
+    site::{Site, above},
+};
+use mc_core::generated::ids::packet::play::clientbound;
+
+fn place(game: &SharedGame, slot: usize) -> [f64; 3] {
+    game.borrow().players[slot].as_ref().unwrap().at
+}
+
+#[test]
+fn players_go_to_each_other() {
+    let mut site = Site::new();
+    let mut other = TestClient::enter(&site.game, "Tester_2");
+    let there = [500.25, 90.0, -300.75];
+    other.stand(there, 77.0, -12.0);
+    other.read();
+    site.client.command("tp tester_2");
+    let packets = site.client.wait(1);
+    assert_eq!(place(&site.game, 0), there);
+    let moved = packets
+        .iter()
+        .filter(|p| p.0 == clientbound::PLAYER_POSITION);
+    assert_eq!(moved.count(), 1);
+    {
+        let game = site.game.borrow();
+        let player = game.players[0].as_ref().unwrap();
+        assert_eq!((player.yaw, player.pitch), (77.0, -12.0));
+    }
+    site.client.command("tp Nobody");
+    site.client.command("tp");
+    site.client.wait(1);
+    assert_eq!(place(&site.game, 0), there);
+}
+
+#[test]
+fn players_go_to_places() {
+    let mut site = Site::new();
+    let [x, y, z] = above(site.floor);
+    let cases = [
+        ("tp 10 70 -20", [10.5, 70.0, -19.5]),
+        ("tp 10.0 70.5 -20.25", [10.0, 70.5, -20.25]),
+        ("teleport @s ~ ~5 ~-2.5", [x, y + 5.0, z - 2.5]),
+        ("tp ~1 64 ~", [x + 1.0, 64.0, z]),
+        ("tp .5 -.5 0.", [0.5, -0.5, 0.0]),
+        ("tp 99999999999 1 1", [29_999_984.0, 1.0, 1.5]),
+    ];
+    for (command, expected) in cases {
+        site.client.command(&format!("tp {x:.2} {y:.2} {z:.2}"));
+        site.client.command(command);
+        assert_eq!(place(&site.game, 0), expected, "{command}");
+    }
+    let last = place(&site.game, 0);
+    for wrong in [
+        "tp 1 2",
+        "tp a b c",
+        "tp 1 2 -",
+        "tp 1e3 1 1",
+        "tp ~~ 1 1",
+        "tp . 1 1",
+        "tp NaN 1 1",
+    ] {
+        site.client.command(wrong);
+        assert_eq!(place(&site.game, 0), last, "{wrong}");
+    }
+}

@@ -67,7 +67,7 @@ const SILENCE_MS: u64 = 30_000;
 const LIGHT_MS: u64 = 2_000;
 
 /// Players can't go further from the middle of the world than this.
-const WORLD_LIMIT: f64 = 29_999_984.0;
+pub(crate) const WORLD_LIMIT: f64 = 29_999_984.0;
 /// How often others are seen to move.
 const LOOK_MS: u64 = 50;
 
