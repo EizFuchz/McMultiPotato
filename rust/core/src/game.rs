@@ -435,8 +435,8 @@ impl<'a, F: Flash> Game<'a, F> {
     /// How brightly a light should glow that shows what is going on, of 255: a little while nobody
     /// is here, and then the more the darker it is outside.
     pub fn glow(&self) -> u8 {
-        const ALONE: u8 = 25;
-        const NIGHT: u32 = 140;
+        const ALONE: u8 = 57; // 5% of the light
+        const NIGHT: u32 = 140; // 30%
         match self.online() {
             0 => ALONE,
             _ => self.clock.darkness(NIGHT) as u8,
