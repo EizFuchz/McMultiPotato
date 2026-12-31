@@ -1,6 +1,6 @@
 [package]
 name = "multipotato-setup"
-version = "0.7.1-dev"
+version = "0.7.1"
 license = "MIT"
 edition = "2024"
 publish = false

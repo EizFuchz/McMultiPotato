@@ -16,7 +16,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Animals, fighting and monsters are released as v0.6.0** (2026-12-31). All of it works with a real 26.3 client on the board, except that fights between real players still have to be tried. See below.
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
-- **Unreleased:** an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
+- **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **Next:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -36,7 +36,9 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
 
-### After v0.7.0: an installer
+### v0.7.1: an installer
+
+Released on 2026-12-31. The server itself is the same as in v0.7.0.
 
 `multipotato-setup` (in `rust/installer`) sets up a board without a compiler: it downloads a published version, writes it over USB, asks for the Wi-Fi details, and checks that the server answers. It also changes the network, updates over Wi-Fi and erases the world.
 
