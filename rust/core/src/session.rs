@@ -867,16 +867,7 @@ impl Play {
             }
             PUNCH => {
                 player.has_swung(game.ticks);
-                let entity = self.id;
-                game.news.publish(Some(self.slot), |p| {
-                    const WHACK: i32 = 1;
-                    const TICKS: i32 = 6;
-                    p.varint(packet::play::clientbound::SWING_ANIMATION);
-                    p.varint(entity);
-                    p.varint(0); // main hand
-                    p.varint(WHACK);
-                    p.varint(TICKS);
-                });
+                game.swing(self.id, Some(self.slot));
             }
             CHAT => {
                 let name = player.name;

@@ -457,6 +457,20 @@ impl<F: Flash> Game<'_, F> {
         (is_near && player.death.is_none()).then_some(target)
     }
 
+    /// Shows how someone swings their arm, to everyone except for the player it is `from`.
+    pub(crate) fn swing(&mut self, id: i32, from: Option<usize>) {
+        self.news.publish(from, |p| {
+            const MAIN_HAND: i32 = 0;
+            const WHACK: i32 = 1;
+            const TICKS: i32 = 6;
+            p.varint(clientbound::SWING_ANIMATION);
+            p.varint(id);
+            p.varint(MAIN_HAND);
+            p.varint(WHACK);
+            p.varint(TICKS);
+        });
+    }
+
     /// Hurts someone. Returns whether they felt it.
     fn wound_target(&mut self, target: Target, amount: f32, foe: &Foe) -> Result<bool, Failed> {
         match target {
@@ -554,7 +568,7 @@ impl<F: Flash> Game<'_, F> {
         }
         if is_critical {
             self.news.publish(None, |p| {
-                const CRITICAL: u8 = 4;
+                const CRITICAL: u8 = 1;
                 p.varint(clientbound::ANIMATE);
                 p.varint(id);
                 p.u8(CRITICAL);

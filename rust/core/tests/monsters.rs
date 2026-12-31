@@ -164,7 +164,11 @@ fn zombies_hunt_players() {
     let blows = harm(&packets, own);
     assert!((1..=8).contains(&blows.len()), "{blows:?}");
     assert!(blows.iter().all(|&kind| kind == DAMAGE_MOB_ATTACK));
-    assert!(count(&packets, clientbound::ANIMATE) >= blows.len());
+    let swings = packets.iter().filter(|(id, contents)| {
+        let own = Reader(contents).varint() == Some(zombie.id.into());
+        *id == clientbound::SWING_ANIMATION && own
+    });
+    assert!(swings.count() >= blows.len());
 
     // Each blow takes one and a half hearts, and there is one second between them.
     with(&site, |p| (p.body.health, p.body.food) = (20.0, 17));

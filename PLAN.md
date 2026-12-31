@@ -15,12 +15,12 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **Milestone 6: the first parts of survival mode are released as v0.5.0** (2026-12-30): mining, crafting, chests, furnaces, farming, and flowing water and lava. All of it works with a real 26.3 client on the board, see below.
 - **Animals: done** (2026-12-30). A real 26.3 client dealt with them on the board, see below.
 - **Fighting** (2026-12-31): what one player can try alone works with a real 26.3 client on the board. Fights between real players still have to be tried, see below.
-- **Monsters** (2026-12-31) are built and work with simulated players on the board. They still have to be tried with a real client, see below.
+- **Monsters** (2026-12-31) are built. A real client saw them come at night, but had to leave as soon as one hit the player. That is fixed, and the rest still has to be tried, see below.
 - **Next:** v0.6.0 with all three, once they are tried. Milestone 7 is deferred and may never be built.
 
 ### Monsters
 
-Tested with simulated players on the PC and on the board. The original game's code understands everything that the server sends about monsters. Not tried with a real client yet.
+Tested with simulated players on the PC and on the board. In a first try with a real 26.3 client, they appeared at night as they should. The first blow of a zombie then threw the player out of the game, which is fixed (see the end of this section).
 
 - **Zombies, skeletons, creepers and spiders** appear in the dark in groups of up to four: at night on the surface, and at any time in dark places that someone has dug or built. They are at least 24 blocks away from every player then.
 - **They hunt players** in survival mode whom they can see, and find a way around walls. Zombies call others for help. Skeletons keep their distance and shoot arrows, which shields stop. Creepers hiss for 1.5 seconds before they explode, and calm down if the player gets away. Spiders climb walls, leap, and are peaceful in the sun.
@@ -50,6 +50,7 @@ Two constants limit how many there are, and a bigger board can raise them: 16 mo
 - **An explosion is spread over several ticks.** Damage comes at once. Then the server looks up 2,197 blocks, sends out the rays, and removes the blocks in layers.
 - **Looking for players is rationed.** Monsters look at players nearby every 4 ticks, and at others every 12. After looking for a way, they wait for at least half a second.
 - **The memory for finished chunks moved** to where the bootloader was, which left 8 KB more for the monsters and for the stack.
+- **A packet can be readable and still be wrong.** The server showed blows of zombies and spiders with a packet that 26.3 only accepts for players, because its numbers have a new meaning there. The client then leaves with a protocol error. Critical hits had an old number too, so nobody saw them. The check with the original game's code only read the packets. It now also applies what the client demands of these, and finds the mistake in the old version.
 - **The firmware is almost as large as it can be.** A table for checksums took 16 KB and is now 64 bytes long. The remaining 40 KB are not enough for many more steps of this size on this board.
 
 ### Fighting

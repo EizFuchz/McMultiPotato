@@ -182,6 +182,12 @@ impl TestClient {
         }
         let mut p = Reader(contents);
         match *id {
+            ANIMATE => {
+                // Real clients leave if anyone but a player wakes up, which is number 0.
+                const CRITICAL_HITS: [u8; 2] = [1, 2];
+                p.varint().unwrap();
+                assert!(CRITICAL_HITS.contains(&p.u8().unwrap()));
+            }
             LEVEL_CHUNK_WITH_LIGHT => {
                 let position = p.i64().unwrap();
                 let (x, z) = ((position >> 32) as i32, position as i32);

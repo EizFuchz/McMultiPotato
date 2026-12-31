@@ -8,11 +8,10 @@ use crate::{
     blasts::CREEPER,
     blocks::{Block, Blocks, Direction, Pos, flags},
     body::Cause,
-    bytes::Put,
     edits::{Chunk, Failed, Flash},
     fighting::{Foe, Who},
     game::{Game, MAX_PLAYERS},
-    generated::ids::{block::AIR, packet::play::clientbound::ANIMATE, registry::*},
+    generated::ids::{block::AIR, registry::*},
     herds::{Climate, Coat, NEW_BORN, Record, Species},
     math::{Turn, root},
     mobs::{DEATH, EYES, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
@@ -346,13 +345,7 @@ impl<F: Flash> Game<'_, F> {
         let touches = x.abs().max(z.abs()) < reach && y < size.height && -y < HEIGHT;
         if touches && hunt.sees && hunt.pause == 0 {
             hunt.pause = PAUSE;
-            let id = mob.id.into();
-            self.news.publish(None, |p| {
-                const SWINGS: u8 = 0;
-                p.varint(ANIMATE);
-                p.varint(id);
-                p.u8(SWINGS);
-            });
+            self.swing(mob.id.into(), None);
             let harm = mob.species.traits().harm;
             let foe = Self::foe(mob);
             let felt = self.hurt(person.slot, Cause::Monster, harm, Some(&foe));
