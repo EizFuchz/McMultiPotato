@@ -65,6 +65,7 @@ Released on 2026-12-31.
 | Repairing tools 200 times in a minute | the right results and prices. The original's own code reads everything that one player was sent |
 | An update over Wi-Fi while a player walks and drops 34 diamonds | the player is where the last confirmed step was, and all 64 diamonds are there: in the hand or on the ground |
 | Six stacks on the ground during an update | all there, in the same places |
+| The published firmware, installed over Wi-Fi with the published installer | world and settings kept, server answers. Brewing, potions and moving on it work as before |
 | Sending a chunk of the sea, with plants | 3.5 ms on average, 1.0 KB |
 
 **Not tried:** four data lines for the flash chip instead of two. That needs a permanent setting in the chip, which is different for each manufacturer.
@@ -82,7 +83,7 @@ An hour with four players who fly, build, fight, open chests and light TNT, on b
 - At most 16 orbs lie around at once (`MAX_ORBS`), and each player hears about them. If there are more, the nearest one is worth more, so that no points get lost.
 - **Lava, fire and cactuses destroy orbs and items** now. What is made of netherite survives lava and fire.
 
-There is nothing to spend levels on yet.
+Anvils cost levels, see below. Enchanting is missing.
 
 | Check | Result |
 |---|---|
