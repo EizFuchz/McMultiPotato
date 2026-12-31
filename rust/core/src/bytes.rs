@@ -65,8 +65,8 @@ pub trait Put {
         chars().for_each(|c| java_char(self, c));
     }
     /// Writes a text component that the client translates. The parts of `key` make up the name that
-    /// its language files use, and `names` fill the gaps in the text.
-    fn translated(&mut self, key: &[&str], names: &[&str]) {
+    /// its language files use, and `words` fill the gaps in the text.
+    fn translated(&mut self, key: &[&str], words: &[Word]) {
         const NBT_COMPOUND: u8 = 10;
         const NBT_LIST: u8 = 9;
         const NBT_STRING: u8 = 8;
@@ -74,12 +74,25 @@ pub trait Put {
         self.put(&[NBT_COMPOUND, NBT_STRING]);
         self.nbt_string(&["translate"]);
         self.nbt_string(key);
-        if !names.is_empty() {
+        if !words.is_empty() {
             self.u8(NBT_LIST);
             self.nbt_string(&["with"]);
-            self.u8(NBT_STRING);
-            self.i32(names.len() as i32);
-            names.iter().for_each(|name| self.nbt_string(&[name]));
+            self.u8(NBT_COMPOUND);
+            self.i32(words.len() as i32);
+            for word in words {
+                self.u8(NBT_STRING);
+                match word {
+                    Word::Name(name) => {
+                        self.nbt_string(&["text"]);
+                        self.nbt_string(&[name]);
+                    }
+                    Word::Entity(name) => {
+                        self.nbt_string(&["translate"]);
+                        self.nbt_string(&["entity.minecraft.", name]);
+                    }
+                }
+                self.u8(NBT_END);
+            }
         }
         self.u8(NBT_END);
     }
@@ -88,6 +101,14 @@ pub trait Put {
         self.u16(parts.iter().map(|part| part.len()).sum::<usize>() as u16);
         parts.iter().for_each(|part| self.put(part.as_bytes()));
     }
+}
+
+/// A word in a text that the client translates.
+pub enum Word<'a> {
+    /// The name of a player.
+    Name(&'a str),
+    /// The kind of an entity, which the client translates too.
+    Entity(&'a str),
 }
 
 /// Writes a character in Java's own variant of UTF-8, which has no codes of 4 bytes.

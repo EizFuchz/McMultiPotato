@@ -5,7 +5,7 @@
 
 use crate::{
     blocks::{Block, Pos, Property, Rule},
-    edits::{Failed, Flash},
+    edits::{Failed, Flash, position},
     flowing::{Current, current},
     generated::ids::block::*,
     math::floor as whole,
@@ -37,7 +37,7 @@ impl Spot {
     }
 
     /// The middle of a block's lower side.
-    pub fn on(cell: Pos) -> Self {
+    pub const fn on(cell: Pos) -> Self {
         Self {
             cell,
             part: [0.5, 0.0, 0.5],
@@ -81,7 +81,7 @@ impl Spot {
     }
 
     /// Moves the whole part of the position into the block's coordinates.
-    fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         for (part, cell) in
             (self.part.iter_mut()).zip([&mut self.cell.x, &mut self.cell.y, &mut self.cell.z])
         {
@@ -174,6 +174,10 @@ impl Footing {
         }
     }
 
+    pub(crate) fn is_wet(self) -> bool {
+        self.matter() == Matter::Water
+    }
+
     fn is_empty(self) -> bool {
         self.height() == 0
     }
@@ -183,52 +187,72 @@ impl Footing {
     }
 }
 
+/// A cube of 4 by 4 by 4 blocks.
+#[derive(Clone, Copy)]
+struct Cube {
+    /// Which one it is.
+    tag: u32,
+    /// The blocks that are known, one bit each.
+    known: [u32; 2],
+    blocks: [Footing; 64],
+}
+
+impl Cube {
+    const fn new(tag: u32) -> Self {
+        Self {
+            tag,
+            known: [0; _],
+            blocks: [Footing(0); _],
+        }
+    }
+
+    fn get(&self, block: usize) -> Option<Footing> {
+        let is_known = self.known[block / 32] >> (block % 32) & 1 != 0;
+        is_known.then(|| self.blocks[block])
+    }
+
+    fn put(&mut self, block: usize, footing: Footing) {
+        self.known[block / 32] |= 1 << (block % 32);
+        self.blocks[block] = footing;
+    }
+}
+
 /// The ground around creatures.
 ///
 /// They look at the same few blocks all the time, which would take far too long without this.
 pub struct Ground {
-    /// Which block each place is about.
-    tags: [u32; PLACES],
-    known: [Footing; PLACES],
+    cubes: [Cube; CUBES],
 }
 
-/// Blocks along X and Z, and upwards.
-const WIDTH: i32 = 16;
-const HEIGHT: i32 = 4;
-const PLACES: usize = (WIDTH * WIDTH * HEIGHT) as usize;
-/// Stands for no block.
+/// Those in 16 by 16 by 16 blocks don't get in each other's way.
+const CUBES: usize = 4 * 4 * 4;
+/// Stands for no cube.
 const NOWHERE: u32 = u32::MAX;
 
 impl Ground {
     pub const fn new() -> Self {
         Self {
-            tags: [NOWHERE; _],
-            known: [Footing(0); _],
+            cubes: [Cube::new(NOWHERE); _],
         }
     }
 
-    /// The place for a block, and its tag. Only blocks that are more than 60,000 blocks away from
-    /// each other have the same one.
-    fn place(at: Pos) -> (usize, u32) {
-        let index = (at.y & 3) << 8 | (at.z & 15) << 4 | at.x & 15;
-        let tag = (at.y >> 2 & 0x7F) << 24 | (at.z >> 4 & 0xFFF) << 12 | at.x >> 4 & 0xFFF;
-        (index as usize, tag as u32)
-    }
-
-    fn get(&self, at: Pos) -> Option<Footing> {
-        let (index, tag) = Self::place(at);
-        (self.tags[index] == tag).then(|| self.known[index])
-    }
-
-    fn put(&mut self, at: Pos, footing: Footing) {
-        let (index, tag) = Self::place(at);
-        (self.tags[index], self.known[index]) = (tag, footing);
+    /// The place for a cube, its tag, and the number of a block in it. Only those that are more than
+    /// 60,000 blocks away from each other have the same ones.
+    fn place(at: Pos) -> (usize, u32, usize) {
+        let index = |shift: u32| {
+            let part = |c: i32| c >> shift & 3;
+            part(at.y) << 4 | part(at.z) << 2 | part(at.x)
+        };
+        let tag = (at.y >> 4 & 0x7F) << 24 | (at.z >> 4 & 0xFFF) << 12 | at.x >> 4 & 0xFFF;
+        (index(2) as usize, tag as u32, index(0) as usize)
     }
 
     /// Notes that a block has changed.
     pub fn note(&mut self, at: Pos, state: u16) {
-        if self.get(at).is_some() {
-            self.put(at, Footing::of(state));
+        let (cube, tag, block) = Self::place(at);
+        let cube = &mut self.cubes[cube];
+        if cube.tag == tag {
+            cube.put(block, Footing::of(state));
         }
     }
 }
@@ -241,49 +265,62 @@ impl Default for Ground {
 
 impl<F: Flash> World<'_, F> {
     pub fn footing(&mut self, at: Pos) -> Footing {
-        if let Some(known) = self.ground.get(at) {
-            return known;
+        let (cube, tag, block) = Ground::place(at);
+        if self.ground.cubes[cube].tag != tag {
+            // If the storage can't be read, it looks like the generated world.
+            let _ = self.load_cube(at);
         }
-        // If the storage can't be read, it looks like the generated world.
-        let _ = self.look_down(at);
-        self.ground.get(at).unwrap_or(Footing(0))
+        let known = self.ground.cubes[cube].get(block);
+        known.unwrap_or_else(|| self.look_down(at))
     }
 
-    /// Looks up a few blocks of a column at once, which takes hardly longer than for one.
-    fn look_down(&mut self, at: Pos) -> Result<(), Failed> {
-        let from = at.y - 1;
-        let mut found = [None; HEIGHT as usize];
-        let stored = self
-            .edits
-            .for_each((at.x >> 4, at.z >> 4), |position, state| {
-                let column = ((at.z & 15) << 4 | at.x & 15) as u32;
-                let y = (position >> 8) as i32 + crate::terrain::MIN_Y;
-                if position & 0xFF == column
-                    && (0..HEIGHT).contains(&(y - from))
-                    && let place @ None = &mut found[(y - from) as usize]
-                {
-                    *place = Some(state);
-                }
-            });
-        let mut pillar = None;
-        for (y, state) in (from..).zip(found) {
-            let at = Pos { y, ..at };
-            let state = match state {
-                Some(state) => state,
-                None if !at.is_in_world() => AIR,
-                None => {
-                    if pillar.is_none() {
-                        self.columns = self.columns.wrapping_add(PILLAR);
-                    }
-                    let pillar = pillar.get_or_insert_with(|| self.terrain.pillar(at.x, at.z));
-                    pillar.block(y)
-                }
-            };
-            self.ground.put(at, Footing::of(state));
+    /// Finds everything that was changed in a cube. Where a lot has been built, reading the changes
+    /// takes longer than anything else, and just as long for a single block.
+    #[inline(never)]
+    fn load_cube(&mut self, at: Pos) -> Result<(), Failed> {
+        /// All but the lowest bits of the coordinates.
+        const CUBE: u32 = !(3 << 8 | 3 << 4 | 3);
+        let (cube, tag, _) = Ground::place(at);
+        let cube = &mut self.ground.cubes[cube];
+        *cube = Cube::new(tag);
+        if !at.is_in_world() {
+            return Ok(());
         }
-        stored
+        let wanted = position(at.x, at.y, at.z) & CUBE;
+        self.edits
+            .for_each((at.x >> 4, at.z >> 4), |position, state| {
+                if position & CUBE == wanted {
+                    let block = (position >> 8 & 3) << 4 | (position >> 4 & 3) << 2 | position & 3;
+                    if cube.get(block as usize).is_none() {
+                        cube.put(block as usize, Footing::of(state));
+                    }
+                }
+            })
+    }
+
+    /// Adds the generated blocks of a column to a cube. Returns the one that is wanted.
+    #[inline(never)]
+    fn look_down(&mut self, at: Pos) -> Footing {
+        let is_in_world = at.is_in_world();
+        let (cube, _, wanted) = Ground::place(at);
+        let cube = &mut self.ground.cubes[cube];
+        let pillar = is_in_world.then(|| {
+            self.columns = self.columns.wrapping_add(PILLAR);
+            self.terrain.pillar(at.x, at.z)
+        });
+        for dy in 0..4 {
+            let block = (dy as usize) << 4 | wanted & 15;
+            if cube.get(block).is_none() {
+                let state = pillar.as_ref().map_or(AIR, |p| p.block((at.y & !3) + dy));
+                cube.put(block, Footing::of(state));
+            }
+        }
+        cube.get(wanted).unwrap_or(Footing(0))
     }
 }
+
+// The cubes begin where the world does.
+const _: () = assert!(crate::terrain::MIN_Y % 4 == 0);
 
 /// How much space a creature takes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -316,6 +353,8 @@ pub struct Drive {
     pub swims: bool,
     /// It falls slowly.
     pub flutters: bool,
+    /// It goes up walls that are in its way.
+    pub climbs: bool,
 }
 
 /// Where a creature is and how it moves.
@@ -328,6 +367,8 @@ pub struct Motion {
     /// How deep it is in the water.
     pub depth: f32,
     pub in_lava: bool,
+    /// Whether a wall was in its way in the last tick.
+    blocked: bool,
     /// How far it has fallen.
     fallen: f32,
 }
@@ -347,6 +388,7 @@ impl Motion {
             on_ground: false,
             depth: 0.0,
             in_lava: false,
+            blocked: false,
             fallen: 0.0,
         }
     }
@@ -416,8 +458,21 @@ impl Motion {
             AIR_DRAG
         };
         self.push(force * push, drive.way);
+        let is_climbing = drive.climbs && self.blocked;
+        if is_climbing {
+            const SLOW: f32 = 0.15;
+            for axis in [0, 2] {
+                self.speed[axis] = self.speed[axis].clamp(-SLOW, SLOW);
+            }
+            self.speed[1] = self.speed[1].max(-SLOW);
+            self.fallen = 0.0;
+        }
         let height = self.height();
-        self.travel(world, size);
+        self.blocked = self.travel(world, size);
+        if is_climbing && self.blocked {
+            const UP: f32 = 0.2;
+            self.speed[1] = UP;
+        }
         let sank = height - self.height();
         self.speed[0] *= drag;
         self.speed[2] *= drag;
@@ -541,6 +596,11 @@ impl Motion {
                 })
             })
         })
+    }
+
+    /// Whether there is enough space for a creature where it is.
+    pub fn has_space<F: Flash>(&self, world: &mut World<F>, size: Size) -> bool {
+        self.is_free(world, size, self.spot.part)
     }
 
     /// Whether a creature has enough space somewhere.

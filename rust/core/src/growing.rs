@@ -766,7 +766,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Shows everyone many blocks that were stored with [`World::fill`].
-    fn show_all(&mut self, grid: &Grid, states: &[u16]) {
+    pub(crate) fn show_all(&mut self, grid: &Grid, states: &[u16]) {
         let blocks = || (grid.iter()).map(|(at, number)| (at, states[usize::from(number) - 1]));
         show(self.news, grid.chunks(), blocks);
     }

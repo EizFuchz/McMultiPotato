@@ -18,6 +18,7 @@ use esp_bootloader_esp_idf::{
 };
 use esp_hal::peripherals::FLASH;
 use log::{info, warn};
+use mc_core::checksum::crc32;
 
 const PORT: u16 = 5003;
 const KEY: &[u8; 32] = include_bytes!("../../update-key.txt");
@@ -110,13 +111,13 @@ async fn receive(
             .map_err(|_| "flash write failed")?;
     }
 
-    let mut crc = crc32fast::Hasher::new();
+    let mut crc = 0;
     for offset in (0..len).step_by(SECTOR) {
         slot.read(offset as u32, &mut *sector)
             .map_err(|_| "flash read failed")?;
-        crc.update(&sector[..SECTOR.min(len - offset)]);
+        crc = crc32(crc, &sector[..SECTOR.min(len - offset)]);
     }
-    if crc.finalize() != expected_crc {
+    if crc != expected_crc {
         return Err("the stored image is damaged");
     }
     updater

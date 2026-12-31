@@ -88,11 +88,15 @@ fn drops_for(block: &Block, item: u16) -> bool {
 }
 
 /// Calls `give` with everything a block drops when it is broken with this item.
-pub fn drops(state: u16, item: u16, random: &mut Random, mut give: impl FnMut(Stack)) {
-    let block = Block::of(state);
-    if !drops_for(block, item) {
-        return;
+pub fn drops(state: u16, item: u16, random: &mut Random, give: impl FnMut(Stack)) {
+    if drops_for(Block::of(state), item) {
+        leftovers(state, item, random, give);
     }
+}
+
+/// The same, but it doesn't matter whether the item is the right one for the block.
+pub(crate) fn leftovers(state: u16, item: u16, random: &mut Random, mut give: impl FnMut(Stack)) {
+    let block = Block::of(state);
     let rows = match block.drops {
         Drops::Nothing => return,
         Drops::One(item) => return give(Stack::new(item.into(), 1)),

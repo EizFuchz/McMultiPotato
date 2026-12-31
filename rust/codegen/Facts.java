@@ -35,10 +35,12 @@ public class Facts {
 
         StringJoiner hardness = new StringJoiner(",\n"), tools = new StringJoiner(",\n");
         StringJoiner heights = new StringJoiner(",\n"), conductors = new StringJoiner(",\n");
+        StringJoiner resistances = new StringJoiner(",\n");
         StringJoiner supports = new StringJoiner(",\n"), shades = new StringJoiner(",\n"), fluids = new StringJoiner(",\n");
         for (var block : BuiltInRegistries.BLOCK) {
             var name = BuiltInRegistries.BLOCK.getKey(block);
             hardness.add("\"" + name + "\": " + block.defaultDestroyTime());
+            resistances.add("\"" + name + "\": " + block.getExplosionResistance());
             var shape = block.defaultBlockState().getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             heights.add("\"" + name + "\": " + (shape.isEmpty() ? 0 : shape.max(Direction.Axis.Y)));
             if (block.defaultBlockState().isRedstoneConductor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) conductors.add("\"" + name + "\"");
@@ -54,7 +56,7 @@ public class Facts {
             var name = BuiltInRegistries.ITEM.getKey(item);
             leftovers.add("\"" + name + "\": \"" + left.item().getRegisteredName() + "\"");
         }
-        out.println("{\"hardness\": {\n" + hardness + "},\n\"heights\": {\n" + heights + "},\n\"needs_tool\": [\n" + tools
+        out.println("{\"hardness\": {\n" + hardness + "},\n\"resistances\": {\n" + resistances + "},\n\"heights\": {\n" + heights + "},\n\"needs_tool\": [\n" + tools
             + "],\n\"conductors\": [\n" + conductors + "],\n\"crafting_leftovers\": {\n" + leftovers
             + "},\n\"shades\": [\n" + shades + "],\n\"fluids\": {\n" + fluids + "},\n\"supports\": {\n" + supports + "},\n\"lights\": [\n" + lights() + "]}");
         out.close();

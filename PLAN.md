@@ -14,12 +14,47 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.4.2** (2026-12-30) keeps what players carry, see below.
 - **Milestone 6: the first parts of survival mode are released as v0.5.0** (2026-12-30): mining, crafting, chests, furnaces, farming, and flowing water and lava. All of it works with a real 26.3 client on the board, see below.
 - **Animals: done** (2026-12-30). A real 26.3 client dealt with them on the board, see below.
-- **Fighting** (2026-12-31) is built and works with simulated players on the board. It still has to be tried with real clients, see below.
-- **Next:** monsters. Milestone 7 is deferred and may never be built.
+- **Fighting** (2026-12-31): what one player can try alone works with a real 26.3 client on the board. Fights between real players still have to be tried, see below.
+- **Monsters** (2026-12-31) are built and work with simulated players on the board. They still have to be tried with a real client, see below.
+- **Next:** v0.6.0 with all three, once they are tried. Milestone 7 is deferred and may never be built.
+
+### Monsters
+
+Tested with simulated players on the PC and on the board. The original game's code understands everything that the server sends about monsters. Not tried with a real client yet.
+
+- **Zombies, skeletons, creepers and spiders** appear in the dark in groups of up to four: at night on the surface, and at any time in dark places that someone has dug or built. They are at least 24 blocks away from every player then.
+- **They hunt players** in survival mode whom they can see, and find a way around walls. Zombies call others for help. Skeletons keep their distance and shoot arrows, which shields stop. Creepers hiss for 1.5 seconds before they explode, and calm down if the player gets away. Spiders climb walls, leap, and are peaceful in the sun.
+- **The sun burns** zombies and skeletons, unless they stand in the shade or in water. Skeletons look for shade.
+- **Explosions** hurt and push everyone around, break blocks as far as these allow it, and empty chests.
+- **They drop** what they do in the original game, the rare things only if a player had to do with it.
+- **There are day and night now.** The time is stored, and only goes on while someone plays. `/time set day`, `noon`, `night`, `midnight` or a number changes it.
+- **`/difficulty peaceful`** removes all monsters, heals players and keeps them fed. `/difficulty normal` brings them back.
+- **Spawn eggs** work for all four, but not in a peaceful world.
+
+What is missing: all other monsters, weapons and armour for zombies, fights among monsters, and experience. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit.
+
+Two constants limit how many there are, and a bigger board can raise them: 16 monsters (`MAX_MONSTERS`, at most 12 for one player), and 32 animals (`MAX_ANIMALS`, 40 before). Where herds already fill all 32 places, spawn eggs for animals do nothing.
+
+| Check | Result |
+|---|---|
+| Four players in one place who fight 16 monsters, with 20 to 30 animals around, on the board | 99% of ticks at most 32 to 50 ms late in three runs, the latest 93 ms |
+| The same with creepers that explode beside the players | 99% at most 47 ms late, the latest 109 ms |
+| Four players far away from each other at night | 99% at most 28 ms late, the latest 100 ms |
+| One player at night | 99% at most 21 ms late |
+| A recording with all four, an explosion and arrows, read by the original game's code | no errors |
+| Highest use of the 90.6 KB Wi-Fi heap | 72.1 KB |
+| Deepest calls on the first core | need 15.8 of the 20.2 KB of stack |
+| Size of the firmware | 1,240 of the 1,280 KB it can have, 37 more than before |
+
+- **Everyone looks at the ground, and that was too slow.** Where a lot has been built, finding out about one block meant reading 11 stored pages on average, and up to 35. With 16 monsters that added up to delays of over a second. The ground is now remembered in cubes of 4 × 4 × 4 blocks: all changes in one are read at once, and only once. That took the longest delay from 567 to 58 ms in the same test.
+- **An explosion is spread over several ticks.** Damage comes at once. Then the server looks up 2,197 blocks, sends out the rays, and removes the blocks in layers.
+- **Looking for players is rationed.** Monsters look at players nearby every 4 ticks, and at others every 12. After looking for a way, they wait for at least half a second.
+- **The memory for finished chunks moved** to where the bootloader was, which left 8 KB more for the monsters and for the stack.
+- **The firmware is almost as large as it can be.** A table for checksums took 16 KB and is now 64 bytes long. The remaining 40 KB are not enough for many more steps of this size on this board.
 
 ### Fighting
 
-Tested with simulated players on the PC and on the board. The original game's code understands everything that the server sends during a fight. Not tried with real clients yet.
+What one player can try alone works with a real 26.3 client on the board. The rest is only tested with simulated players on the PC and on the board. The original game's code understands everything that the server sends during a fight.
 
 - **Players can hurt each other** in survival mode. Damage, the time since the last blow, critical hits, and how far a blow throws someone are as in the original game. Swords also hit those beside the target.
 - **Armour protects** as well as it should, wears out, and breaks. Netherite makes players harder to move, and fire doesn't harm it. The client shows how full the bar is, and others see and hear what someone puts on.
@@ -53,7 +88,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **Spawn eggs** work, on the ground and on a grown animal of the same kind.
 - **Cold and warm places** have their own kinds of cows, pigs and chickens, and sheep in other colours.
 
-What is missing: other animals, leads, name tags, and saddles. Eggs can't be thrown. There are at most 40 animals around all players together, which is one constant (`MAX_MOBS`) that a bigger board can raise.
+What is missing: other animals, leads, name tags, and saddles. Eggs can't be thrown. There are at most 32 animals around all players together (40 when the tests below were made).
 
 | Check | Result |
 |---|---|
@@ -181,7 +216,7 @@ Every player has a game mode of their own. New players and existing worlds start
 - **Placing uses things up.** Buckets can be filled and emptied, and right-clicking puts armour on. Armour protects since the step about fighting.
 - **`/kill`** helps whoever is stuck.
 
-What is missing: monsters, experience, and enchantments. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
+What is missing: experience and enchantments. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
 
 | Check | Result |
 |---|---|
@@ -516,6 +551,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
+| The firmware fills 1,240 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

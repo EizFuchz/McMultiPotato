@@ -1,18 +1,22 @@
 //! Shows a client the other players, items on the ground, and blocks that fall.
 
 use crate::{
+    arrows::{Arrow, Arrows, MAX_ARROWS},
+    blocks::Pos,
     body::MAX_HEALTH,
     bytes::{Put, Writer},
     falling::{Falling, FallingBlocks, MAX_FALLING},
     game::{MAX_PLAYERS, Player},
     generated::ids::{
+        item::BOW,
         packet::play::clientbound::*,
-        registry::{ENTITY_FALLING_BLOCK, ENTITY_ITEM, ENTITY_PLAYER},
+        registry::{ENTITY_ARROW, ENTITY_FALLING_BLOCK, ENTITY_ITEM, ENTITY_PLAYER},
     },
     herds::Species,
     inventory::{HELMET, OTHER_HAND, Stack},
     loose::{Loose, MAX_LOOSE, Pile},
     mobs::{MAX_MOBS, Mob, Mobs},
+    monsters::mood,
 };
 
 /// The number of the detail of an entity that says whether it uses an item.
@@ -345,7 +349,72 @@ impl KnownFalling {
     }
 }
 
-/// Which animals a client knows.
+/// Which arrows a client knows: the number of each entity, or 0, and its last revision.
+pub struct KnownArrows([(u16, u8); MAX_ARROWS]);
+
+impl KnownArrows {
+    pub const fn new() -> Self {
+        Self([(0, 0); _])
+    }
+
+    /// Tells the client what changed since the last time. It lets them fly on its own.
+    pub fn send(&mut self, player: &[f64; 3], arrows: &Arrows, out: &mut Writer) {
+        const SPACE: usize = 160;
+        const DISTANCE: f64 = 64.0;
+        for (known, arrow) in self.0.iter_mut().zip(arrows.list()) {
+            if out.space() < SPACE {
+                return;
+            }
+            let near = |place: i32, player: f64| (f64::from(place) - player).abs() < DISTANCE;
+            let is_near =
+                |a: &&Arrow| near(a.spot.cell.x, player[0]) && near(a.spot.cell.z, player[2]);
+            let arrow = arrow.as_ref().filter(is_near);
+            let now = arrow.map_or((0, 0), |arrow| (arrow.id, arrow.revision));
+            if *known == now {
+                continue;
+            }
+            if known.0 != now.0 && known.0 != 0 {
+                disappear(known.0, out);
+            }
+            let is_new = known.0 != now.0;
+            *known = now;
+            let Some(arrow) = arrow else { continue };
+            let (id, at) = (arrow.id.into(), arrow.spot.exact());
+            if is_new {
+                let directions = [arrow.pitch.byte(), arrow.yaw.byte(), 0];
+                let by = arrow.by.into();
+                add_entity(id, ENTITY_ARROW, &at, arrow.speed, directions, by, out);
+            } else {
+                out.packet(true, |p| {
+                    p.varint(ENTITY_POSITION_SYNC);
+                    p.varint(id);
+                    p.varint(0); // directly
+                    at.iter().for_each(|&c| p.f64(c));
+                    p.f32(arrow.yaw.in_degrees());
+                    p.f32(arrow.pitch.in_degrees());
+                    p.bool(arrow.stuck);
+                });
+                out.packet(true, |p| {
+                    p.varint(SET_ENTITY_MOTION);
+                    p.varint(id);
+                    write_speed(arrow.speed, p);
+                });
+            }
+            if arrow.stuck || !is_new {
+                out.packet(true, |p| {
+                    const STUCK: [u8; 2] = [10, 8];
+                    p.varint(SET_ENTITY_DATA);
+                    p.varint(id);
+                    p.put(&STUCK);
+                    p.bool(arrow.stuck);
+                    p.u8(0xFF); // the end
+                });
+            }
+        }
+    }
+}
+
+/// Which animals and monsters a client knows.
 pub struct KnownMobs {
     /// The number of the entity, or 0, and the last revisions of its place and looks.
     known: [(u16, u8, u8); MAX_MOBS],
@@ -359,7 +428,7 @@ impl KnownMobs {
     }
 
     /// Tells the client what changed since the last time, as far as there is space.
-    pub fn send(&mut self, mobs: &Mobs, is_visible: impl Fn(&[f64; 3]) -> bool, out: &mut Writer) {
+    pub fn send(&mut self, mobs: &Mobs, is_visible: impl Fn(Pos) -> bool, out: &mut Writer) {
         const SPACE: usize = 160;
         for (known, mob) in self.known.iter_mut().zip(mobs.list()) {
             if out.space() < SPACE {
@@ -367,7 +436,7 @@ impl KnownMobs {
             }
             let mob = mob.as_ref().filter(|mob| {
                 let is_known = mob.id == known.0;
-                (is_known || mob.dying == 0) && is_visible(&mob.motion.spot.exact())
+                (is_known || mob.dying == 0) && is_visible(mob.motion.spot.cell)
             });
             let number = mob.map_or(0, |mob| mob.id);
             if known.0 != number && known.0 != 0 {
@@ -384,6 +453,15 @@ impl KnownMobs {
                 let kind = mob.species.traits().kind;
                 add_entity(mob.id.into(), kind, &at, [0.0; 3], directions, 0, out);
                 show_looks(mob, out);
+                if mob.species == Species::Skeleton {
+                    out.packet(true, |p| {
+                        const MAIN_HAND: u8 = 0;
+                        p.varint(SET_EQUIPMENT);
+                        p.varint(mob.id.into());
+                        p.u8(MAIN_HAND);
+                        Stack::new(BOW.into(), 1).write(p);
+                    });
+                }
             } else {
                 if known.1 != now.1 {
                     move_mob(mob, now.1.wrapping_sub(known.1) == 1, out);
@@ -436,13 +514,23 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
     const CHICKEN_KIND: [u8; 2] = [18, 30];
     const WOOL: [u8; 2] = [18, 0];
     const SHEARED: u8 = 0x10;
+    const HANDS: [u8; 2] = [8, 0];
+    const MOOD: [u8; 2] = [15, 0];
+    const SWELLING: [u8; 2] = [16, 1];
     out.packet(true, |p| {
         p.varint(SET_ENTITY_DATA);
         p.varint(mob.id.into());
         p.put(&FLAGS);
         p.u8(mob.burns().into());
-        p.put(&YOUNG);
-        p.bool(mob.is_young());
+        if mob.species.is_monster() {
+            p.put(&HANDS);
+            p.u8(mob.is_in(mood::DRAWS).into());
+            p.put(&MOOD);
+            p.u8(if mob.is_in(mood::ATTACKS) { 4 } else { 0 });
+        } else {
+            p.put(&YOUNG);
+            p.bool(mob.is_young());
+        }
         let coat = &mob.coat;
         let climate = coat.climate as u8;
         match mob.species {
@@ -453,6 +541,15 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
                 p.put(&WOOL);
                 p.u8(coat.colour | if coat.sheared { SHEARED } else { 0 });
             }
+            Species::Zombie => {
+                p.put(&YOUNG);
+                p.bool(mob.is_young());
+            }
+            Species::Creeper => {
+                p.put(&SWELLING);
+                p.varint(if mob.is_in(mood::SWELLS) { 1 } else { -1 });
+            }
+            Species::Skeleton | Species::Spider => {}
         }
         p.u8(0xFF); // the end
     });
@@ -493,15 +590,21 @@ fn add_entity(
     });
 }
 
-/// Writes a speed of less than one block per tick, with 15 bits in each direction.
+/// Writes a speed of up to 3 blocks per tick, with 15 bits in each direction.
 pub fn write_speed(speed: [f32; 3], p: &mut Writer) {
     const MOST: f32 = 32766.0;
+    let fastest = speed.iter().fold(0.0, |most: f32, c| most.max(c.abs()));
+    let scale = match fastest {
+        ..=1.0 => 1,
+        ..=2.0 => 2,
+        _ => 3,
+    };
     if speed.iter().all(|c| c.abs() < 0.0001) {
         return p.u8(0);
     }
-    let pack = |c: f32| ((c.clamp(-1.0, 1.0) * 0.5 + 0.5) * MOST + 0.5) as u64;
+    let pack = |c: f32| (((c / scale as f32).clamp(-1.0, 1.0) * 0.5 + 0.5) * MOST + 0.5) as u64;
     let [x, y, z] = speed.map(pack);
-    let bits = 1 | x << 3 | y << 18 | z << 33; // the 1 is the scale
+    let bits = scale | x << 3 | y << 18 | z << 33;
     p.put(&[bits as u8, (bits >> 8) as u8]);
     p.i32((bits >> 16) as i32);
 }

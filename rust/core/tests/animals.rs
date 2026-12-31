@@ -16,8 +16,9 @@ use mc_core::{
         registry::*,
     },
     herds::{self, Species, colour},
-    mobs::{MAX_MOBS, Mob},
-    walking::{Motion, Progress, Route, Search, Size, Spot, floor},
+    mining::Random,
+    mobs::{MAX_ANIMALS, Mob},
+    walking::{Footing, Motion, Progress, Route, Search, Size, Spot, floor},
 };
 
 const COW: Size = Size {
@@ -38,7 +39,7 @@ fn meadow() -> Site {
             put(&site.game, site.beside(dx, 0, dz), block::GRASS_BLOCK);
         }
     }
-    site.game.borrow_mut().mobs.limit = MAX_MOBS;
+    site.game.borrow_mut().mobs.limit = MAX_ANIMALS;
     site
 }
 
@@ -370,6 +371,36 @@ fn clients_see_animals_where_they_are() {
 }
 
 #[test]
+fn the_known_ground_is_always_right() {
+    let game = start_with_animals(&Ram::new());
+    let world = &mut game.borrow_mut().world;
+    let mut random = Random::new(1);
+    let states = [block::AIR, block::STONE, block::WATER, block::OAK_FENCE];
+    let mut solid = 0;
+    // Around the corner of four chunks, also below 0, and at places that share the memory.
+    for round in 0..30_000 {
+        let mut any = |from: i32, count: u32| from + random.below(count) as i32;
+        let at = Pos {
+            x: any(-6, 12) + 16 * any(0, 2),
+            y: any(-68, 8) + 64 * any(0, 6),
+            z: any(-6, 12) - 16 * any(0, 2),
+        };
+        let state = states[any(0, 4) as usize];
+        if round % 5 == 0 && at.is_in_world() {
+            world.set(at, state).unwrap();
+        }
+        let block = if at.is_in_world() {
+            world.block(at)
+        } else {
+            block::AIR
+        };
+        assert_eq!(world.footing(at), Footing::of(block), "{at:?}");
+        solid += u32::from(world.footing(at).height() > 0);
+    }
+    assert!(solid > 5_000);
+}
+
+#[test]
 fn a_cow_dies_after_some_hits() {
     let mut site = meadow();
     let cow = hatch(&mut site, COW_SPAWN_EGG, 2, 0);
@@ -390,9 +421,15 @@ fn a_cow_dies_after_some_hits() {
     assert_eq!(count(&packets, clientbound::DAMAGE_EVENT), 1);
 
     // It runs away. A diamond sword needs two more hits.
-    site.client.wait(20);
-    let away = now(&site, &cow).unwrap().motion.spot;
-    assert!(away.square_to(&cow.motion.spot) > 1.0);
+    let mut way = 0.0;
+    let mut last = now(&site, &cow).unwrap().motion.spot;
+    for _ in 0..20 {
+        site.client.wait(1);
+        let spot = now(&site, &cow).unwrap().motion.spot;
+        way += spot.square_to(&last).sqrt();
+        last = spot;
+    }
+    assert!(way > 2.0, "{way}");
     site.give(36, DIAMOND_SWORD, 1);
     let mut packets = Vec::new();
     for _ in 0..2 {
@@ -608,7 +645,7 @@ fn chickens_lay_eggs_and_glide() {
 fn everything_players_do_is_remembered() {
     let flash = Ram::new();
     let mut site = Site::on(&flash);
-    site.game.borrow_mut().mobs.limit = MAX_MOBS;
+    site.game.borrow_mut().mobs.limit = MAX_ANIMALS;
     let sheep = hatch(&mut site, SHEEP_SPAWN_EGG, 1, 0);
     let pig = hatch(&mut site, PIG_SPAWN_EGG, -1, 0);
     hatch(&mut site, COW_SPAWN_EGG, 0, 2);
@@ -715,7 +752,7 @@ fn players_share_the_animals() {
     }
     first.wait(5);
     let all = |game: &SharedGame| game.borrow().mobs.list().iter().flatten().count();
-    assert_eq!((eggs, all(&game)), (64, MAX_MOBS));
+    assert_eq!((eggs, all(&game)), (64, MAX_ANIMALS));
 
     // Someone who joins far away gets some too.
     let mut second = TestClient::enter(&game, "Tester_2");
@@ -739,7 +776,7 @@ fn players_share_the_animals() {
         other[0] += 100.0;
     }
     assert!(near(&other, 100.0) > 0);
-    assert!(all(&game) <= MAX_MOBS);
+    assert!(all(&game) <= MAX_ANIMALS);
 }
 
 #[test]

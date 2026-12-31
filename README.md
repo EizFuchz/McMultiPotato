@@ -4,7 +4,9 @@ A Minecraft Java Edition server written in Rust that runs entirely on an ESP32: 
 
 An unmodified Minecraft **26.3** client can join, explore an endless generated world with forests, deserts, mountains and seas, and build in it together with up to three other players. What you build survives restarts and power cuts, and players continue where they left, with the items they had.
 
-Everyone starts in creative mode. `/gamemode survival` switches to an early version of survival mode, with mining, crafting, chests, furnaces, farming, health and hunger. Players can fight each other with weapons, armour and shields. Cows, pigs, sheep and chickens live in the grassland, but there are no monsters yet. `/gamemode creative` switches back. Water and lava flow in both.
+Everyone starts in creative mode. `/gamemode survival` switches to an early version of survival mode, with mining, crafting, chests, furnaces, farming, health and hunger. Players can fight each other with weapons, armour and shields. Cows, pigs, sheep and chickens live in the grassland. Zombies, skeletons, creepers and spiders come out at night and in dark places. `/gamemode creative` switches back. Water and lava flow in both.
+
+`/time set day` or `night` changes the time, and `/difficulty peaceful` keeps monsters away.
 
 [PLAN.md](PLAN.md) has the status, measurements, design and next steps.
 

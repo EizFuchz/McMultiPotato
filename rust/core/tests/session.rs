@@ -91,11 +91,12 @@ fn joins_and_gets_every_chunk_once() {
     let ids: Vec<i32> = first.iter().map(|p| p.0).collect();
     use packet::play::clientbound::*;
     assert_eq!(
-        ids[..9],
+        ids[..10],
         [
             LOGIN,
             PLAYER_INFO_UPDATE,
             SET_TIME,
+            CHANGE_DIFFICULTY,
             COMMANDS,
             PLAYER_POSITION,
             GAME_EVENT,
@@ -157,8 +158,9 @@ fn keeps_the_connection_alive_and_notices_silence() {
     for _ in 0..60 {
         client.now += 10_000;
         let packets = client.read();
-        assert_eq!(packets.len(), 1);
-        assert_eq!(packets[0].0, packet::play::clientbound::KEEP_ALIVE);
+        let ids = packets.iter().map(|packet| packet.0);
+        let others = ids.filter(|&id| id != packet::play::clientbound::SET_TIME);
+        assert!(others.eq([packet::play::clientbound::KEEP_ALIVE]));
         client.write(packet::play::serverbound::KEEP_ALIVE, |p| p.i64(0));
         client.read();
     }

@@ -119,7 +119,8 @@ impl<'a, F: Flash> World<'a, F> {
         Ok(self.sees_sky(at)? || self.is_near_light(at, needed)?)
     }
 
-    fn sees_sky(&mut self, at: Pos) -> Result<bool, Failed> {
+    /// Whether there is nothing above a place that gives shade.
+    pub(crate) fn sees_sky(&mut self, at: Pos) -> Result<bool, Failed> {
         self.columns = self.columns.wrapping_add(PILLAR);
         let mut known = [0u32; 384 / 32];
         let mut is_covered = false;
@@ -144,7 +145,8 @@ impl<'a, F: Flash> World<'a, F> {
         }))
     }
 
-    fn is_near_light(&mut self, at: Pos, needed: u8) -> Result<bool, Failed> {
+    /// Whether lights nearby make a place at least this bright.
+    pub(crate) fn is_near_light(&mut self, at: Pos, needed: u8) -> Result<bool, Failed> {
         let reach = i32::from(15u8.saturating_sub(needed));
         let mut lights = [None; 8];
         let mut count = 0;

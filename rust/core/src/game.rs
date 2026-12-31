@@ -1,12 +1,15 @@
 //! What all players share: the world, who is there, and the news everyone gets.
 
 use crate::{
+    arrows::Arrows,
+    blasts::Blast,
     blocks::{
         self, Block, Blocks, Changes, Click, Direction, Draft, Pos, Property, flags, is_climbable,
         is_replaceable, is_wet,
     },
     body::{Body, Cause, MAX_AIR, Posture, pos},
     bytes::{Put, Writer},
+    clock::Clock,
     containers::{Containers, Kind, MAX_FURNACES, Opened, ender_chest},
     edits::{Chunk, Edits, Failed, Flash},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
@@ -224,6 +227,8 @@ pub struct Parts {
     area: Area,
     ground: Ground,
     mobs: Mobs,
+    arrows: Arrows,
+    blast: Blast,
 }
 
 impl Parts {
@@ -236,6 +241,8 @@ impl Parts {
             area: Area::new(),
             ground: Ground::new(),
             mobs: Mobs::new(),
+            arrows: Arrows::new(),
+            blast: Blast::new(),
         }
     }
 }
@@ -255,6 +262,9 @@ pub struct Game<'a, F> {
     pub pile: &'a mut Pile,
     pub falling: FallingBlocks,
     pub mobs: &'a mut Mobs,
+    pub arrows: &'a mut Arrows,
+    pub(crate) blast: &'a mut Blast,
+    pub clock: Clock,
     pub containers: &'a mut Containers,
     /// Counts steps of 50 ms.
     pub ticks: u32,
@@ -282,9 +292,12 @@ impl<'a, F: Flash> Game<'a, F> {
             area,
             ground,
             mobs,
+            arrows,
+            blast,
         } = parts;
         let terrain = Terrain::new(seed);
         let mut world = World::new(terrain, edits, area, ground);
+        let clock = Clock::load(&mut world.edits);
         // If that fails, the furnaces go on once someone opens them.
         let _ = containers.restore(&mut world);
         Self {
@@ -295,6 +308,9 @@ impl<'a, F: Flash> Game<'a, F> {
             pile,
             falling: FallingBlocks::new(),
             mobs,
+            arrows,
+            blast,
+            clock,
             containers,
             ticks: 0,
             next_tick: None,
@@ -380,7 +396,8 @@ impl<'a, F: Flash> Game<'a, F> {
             let items = self.pile.items().iter().flatten().map(|item| item.id);
             let blocks = self.falling.get().iter().flatten().map(|b| b.id.into());
             let mobs = self.mobs.list().iter().flatten().map(|mob| mob.id.into());
-            let mut used = players.chain(items).chain(blocks).chain(mobs);
+            let arrows = self.arrows.list().iter().flatten().map(|a| a.id.into());
+            let mut used = players.chain(items).chain(blocks).chain(mobs).chain(arrows);
             if !used.any(|used| used == id) {
                 return id;
             }
@@ -415,6 +432,10 @@ impl<'a, F: Flash> Game<'a, F> {
         self.rounds += 1;
         if self.rounds.is_multiple_of(ROUNDS) {
             return self.save(self.rounds / ROUNDS % MAX_PLAYERS);
+        }
+        const MINUTE: usize = 120;
+        if self.rounds % MINUTE == 1 {
+            self.clock.store(&mut self.world.edits)?;
         }
         const EVERY: usize = 4;
         let furnace = self.rounds / EVERY % MAX_FURNACES;
@@ -487,14 +508,18 @@ impl<'a, F: Flash> Game<'a, F> {
         const TICK_MS: u64 = 50;
         /// After a longer pause, the time in between is skipped.
         const MOST_MS: u64 = 500;
+        /// If there is more to catch up with, everything else gets a turn in between.
+        const AT_ONCE: usize = 2;
         let mut next = self
             .next_tick
             .unwrap_or(now)
             .max(now.saturating_sub(MOST_MS));
         let mut result = Ok(());
-        while next <= now {
-            next += TICK_MS;
-            result = result.and(self.tick());
+        for _ in 0..AT_ONCE {
+            if next <= now {
+                next += TICK_MS;
+                result = result.and(self.tick());
+            }
         }
         self.next_tick = Some(next);
         result
@@ -502,10 +527,16 @@ impl<'a, F: Flash> Game<'a, F> {
 
     fn tick(&mut self) -> Result<(), Failed> {
         self.ticks = self.ticks.wrapping_add(1);
+        self.clock.tick();
+        const EVERY: u32 = 200;
+        if self.ticks.is_multiple_of(EVERY) {
+            self.tell_time();
+        }
         self.pile.tick(&mut self.world);
         let mut result = self.let_fall().and(self.burn());
         result = result.and(self.flow()).and(self.grow());
-        result = result.and(self.live_on());
+        result = result.and(self.live_on()).and(self.fly_arrows());
+        result = result.and(self.go_on_exploding());
         for slot in 0..MAX_PLAYERS {
             let Some(player) = &mut self.players[slot] else {
                 continue;
@@ -550,6 +581,30 @@ impl<'a, F: Flash> Game<'a, F> {
             }
         }
         result
+    }
+
+    fn tell_time(&mut self) {
+        let clock = self.clock;
+        self.news.publish(None, |p| clock.tell(p));
+    }
+
+    /// Moves on to a time of the day, in ticks since sunrise.
+    pub fn set_time(&mut self, of_day: u32) -> Result<(), Failed> {
+        self.clock.set(of_day);
+        self.tell_time();
+        self.clock.store(&mut self.world.edits)
+    }
+
+    /// Decides whether there are monsters.
+    pub fn set_peaceful(&mut self, peaceful: bool) -> Result<(), Failed> {
+        self.clock.peaceful = peaceful;
+        let clock = self.clock;
+        self.news.publish(None, |p| clock.tell_difficulty(p));
+        self.say(&[match peaceful {
+            true => "The world is peaceful now",
+            false => "The difficulty is normal now",
+        }]);
+        self.clock.store(&mut self.world.edits)
     }
 
     /// Opens a block that has a window.
@@ -892,6 +947,9 @@ impl<'a, F: Flash> Game<'a, F> {
         };
         player.body.guard = player.body.guard.saturating_sub(1);
         let hunger = player.body.digest();
+        if self.clock.peaceful {
+            player.body.recover(self.ticks);
+        }
         // Not everyone at the same time.
         let ticks = self.ticks.wrapping_add(3 * slot as u32);
         let posture = player.posture();
@@ -1394,7 +1452,7 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Shows the ores next to a block that was removed.
-    fn reveal_ores(&mut self, removed: Pos) -> Result<(), Failed> {
+    pub(crate) fn reveal_ores(&mut self, removed: Pos) -> Result<(), Failed> {
         for at in Direction::ALL.map(|direction| removed.next(direction)) {
             let Some(ore) = self.world.terrain.ore(at.x, at.y, at.z) else {
                 continue;

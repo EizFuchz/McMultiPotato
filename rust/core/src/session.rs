@@ -9,9 +9,10 @@ use core::{
 };
 
 use crate::{
-    blocks::{Direction, item_for},
+    blocks::{Direction, Pos, item_for},
     body::MAX_AIR,
     bytes::{Put, Reader, Text, Writer},
+    clock,
     edits::{Failed, Flash},
     fighting::DISARMED,
     game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, unpack},
@@ -27,7 +28,7 @@ use crate::{
     },
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
-    others::{Items, KnownFalling, KnownMobs, Others, USES, list_player, write_speed},
+    others::{Items, KnownArrows, KnownFalling, KnownMobs, Others, USES, list_player, write_speed},
     varint,
     world::World,
 };
@@ -58,7 +59,6 @@ const LIGHT_MS: u64 = 2_000;
 
 /// Players can't go further from the middle of the world than this.
 const WORLD_LIMIT: f64 = 29_999_984.0;
-const NOON: i32 = 6000;
 /// How often others are seen to move.
 const LOOK_MS: u64 = 50;
 
@@ -284,6 +284,7 @@ struct Play {
     items: Items,
     falling: KnownFalling,
     mobs: KnownMobs,
+    arrows: KnownArrows,
     shown: Shown,
     /// The player came back to life, and the client doesn't know yet.
     respawned: bool,
@@ -537,15 +538,8 @@ fn write_join<F>(slot: usize, game: &Game<F>, out: &mut Writer) {
         });
     }
     list_player(out, player);
-    out.packet(true, |p| {
-        p.varint(SET_TIME);
-        p.i64(0); // age of the world
-        p.varint(1);
-        p.varint(registry::CLOCK_OVERWORLD);
-        p.varint(NOON);
-        p.f32(0.0);
-        p.f32(0.0); // the clock stands still
-    });
+    out.packet(true, |p| game.clock.tell(p));
+    out.packet(true, |p| game.clock.tell_difficulty(p));
     write_commands(out);
     write_position(player, 1, out);
 }
@@ -571,16 +565,25 @@ fn write_commands(out: &mut Writer) {
     const WORD: u8 = 1;
     const COMPLETE: u8 = 4;
     /// Each with the numbers of the words that can follow.
-    const WORDS: [(u8, &[u8], &str); 4] = [
+    const WORDS: [(u8, &[u8], &str); 13] = [
         (WORD, &[2, 3], "gamemode"),
         (WORD | COMPLETE, &[], "survival"),
         (WORD | COMPLETE, &[], "creative"),
         (WORD | COMPLETE, &[], "kill"),
+        (WORD, &[6], "time"),
+        (WORD, &[7, 8, 9, 10], "set"),
+        (WORD | COMPLETE, &[], "day"),
+        (WORD | COMPLETE, &[], "noon"),
+        (WORD | COMPLETE, &[], "night"),
+        (WORD | COMPLETE, &[], "midnight"),
+        (WORD, &[12, 13], "difficulty"),
+        (WORD | COMPLETE, &[], "peaceful"),
+        (WORD | COMPLETE, &[], "normal"),
     ];
     out.packet(true, |p| {
         p.varint(packet::play::clientbound::COMMANDS);
         p.varint(1 + WORDS.len() as i32);
-        p.put(&[0, 2, 1, 4]); // the start, and what can follow
+        p.put(&[0, 4, 1, 4, 5, 11]); // the start, and what can follow
         for (kind, next, word) in WORDS {
             p.u8(kind);
             p.varint(next.len() as i32);
@@ -650,6 +653,7 @@ impl Play {
             items: Items::new(),
             falling: KnownFalling::new(),
             mobs: KnownMobs::new(),
+            arrows: KnownArrows::new(),
             shown: Shown::new(player.map_or(Mode::Creative, |player| player.mode)),
             respawned: false,
             teleports: 1,
@@ -793,15 +797,39 @@ impl Play {
                     self.placed = false;
                 }
             }
-            CHAT_COMMAND => match packet.string()?.trim() {
-                "gamemode survival" => game.set_mode(self.slot, Mode::Survival),
-                "gamemode creative" => game.set_mode(self.slot, Mode::Creative),
-                "kill" => game.give_up(self.slot),
-                _ => {
-                    player.hint =
-                        Some("There is only /gamemode survival, /gamemode creative and /kill");
-                }
-            },
+            CHAT_COMMAND => {
+                let result = match packet.string()?.trim() {
+                    "gamemode survival" => {
+                        game.set_mode(self.slot, Mode::Survival);
+                        Ok(())
+                    }
+                    "gamemode creative" => {
+                        game.set_mode(self.slot, Mode::Creative);
+                        Ok(())
+                    }
+                    "kill" => {
+                        game.give_up(self.slot);
+                        Ok(())
+                    }
+                    "difficulty peaceful" => game.set_peaceful(true),
+                    "difficulty normal" => game.set_peaceful(false),
+                    other => {
+                        let time = other.strip_prefix("time set ").map(str::trim);
+                        match time.and_then(clock::time_of) {
+                            Some(time) => game.set_time(time),
+                            None => {
+                                player.hint = Some(
+                                    "There is only /gamemode survival or creative, /kill, /time \
+                                     set day, noon, night or midnight, and /difficulty peaceful \
+                                     or normal",
+                                );
+                                Ok(())
+                            }
+                        }
+                    }
+                };
+                self.failed = result.err().or(self.failed.take());
+            }
             SET_CARRIED_ITEM => player.inventory.select(packet.i16()?.into()),
             SET_CREATIVE_MODE_SLOT if creative => {
                 let slot = packet.i16()?;
@@ -963,6 +991,7 @@ impl Play {
                 self.window.show_progress(progress, out);
             }
             self.falling.send(&player.at, &game.falling, out);
+            self.arrows.send(&player.at, game.arrows, out);
         }
         if now >= self.next_look && out.space() >= 1024 {
             self.next_look = now + LOOK_MS;
@@ -972,6 +1001,10 @@ impl Play {
                 dx.abs().max(dz.abs()) <= VIEW_DISTANCE
             };
             self.others.send(self.slot, &game.players, is_visible, out);
+            let is_visible = |at: Pos| {
+                let (dx, dz) = ((at.x >> 4) - x, (at.z >> 4) - z);
+                dx.abs().max(dz.abs()) <= VIEW_DISTANCE
+            };
             self.mobs.send(game.mobs, is_visible, out);
             if let Some(player) = &game.players[self.slot] {
                 self.items.send(&player.at, game.pile, out);
@@ -1017,11 +1050,13 @@ impl Play {
             });
         }
         if let Some(impact) = player.stance.impact.take() {
-            out.packet(true, |p| {
-                p.varint(HURT_ANIMATION);
-                p.varint(player.id);
-                p.f32(impact.tilt);
-            });
+            if let Some(tilt) = impact.tilt {
+                out.packet(true, |p| {
+                    p.varint(HURT_ANIMATION);
+                    p.varint(player.id);
+                    p.f32(tilt);
+                });
+            }
             out.packet(true, |p| {
                 p.varint(SET_ENTITY_MOTION);
                 p.varint(player.id);

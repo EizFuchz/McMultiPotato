@@ -1,0 +1,663 @@
+//! Monsters: when they come and go, and how each kind attacks.
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use common::{
+    client::{Packet, Ram, SharedGame, TestClient, start_with_animals},
+    site::{At, Site, above, click, find, look, put},
+};
+use mc_core::{
+    blocks::{Block, Blocks, Pos, flags},
+    bytes::{Put, Reader},
+    game::Player,
+    generated::ids::{
+        block,
+        item::*,
+        packet::play::{clientbound, serverbound},
+        registry::*,
+    },
+    herds::Species,
+    mobs::Mob,
+    monsters::{MAX_MONSTERS, mood},
+};
+
+const UP: i32 = 1;
+
+/// A platform at night, where nothing comes by itself.
+fn night() -> Site {
+    let mut site = Site::new();
+    site.client.command("time set midnight");
+    site
+}
+
+/// Lets a monster come out of a spawn egg on some block.
+fn summon(site: &mut Site, species: Species, at: At) -> Mob {
+    let limit = |limit| site.game.borrow_mut().mobs.monster_limit = limit;
+    limit(MAX_MONSTERS);
+    let before: Vec<u16> = monsters(&site.game).iter().map(|mob| mob.id).collect();
+    let own = with(site, |p| p.at);
+    site.client.command("gamemode creative");
+    site.client.stand(above((at.0, at.1, at.2 + 2)), 0.0, 0.0);
+    site.client.hold(species.egg().into());
+    site.client.click(at, UP, [0.5, 1.0, 0.5]);
+    site.client.hold(0);
+    site.client.stand(own, 0.0, 0.0);
+    site.client.command("gamemode survival");
+    site.game.borrow_mut().mobs.monster_limit = 0;
+    let now = monsters(&site.game);
+    let new: Vec<_> = now.iter().filter(|m| !before.contains(&m.id)).collect();
+    assert_eq!(new.len(), 1, "{species:?}");
+    assert_eq!(new[0].species, species);
+    let mut mob = *new[0];
+    if mob.is_young() {
+        // They are faster, which only disturbs here.
+        kill(site, &mob);
+        mob = summon(site, species, at);
+    }
+    mob
+}
+
+fn kill(site: &mut Site, mob: &Mob) {
+    site.client.command("difficulty peaceful");
+    site.client.wait(11);
+    site.client.command("difficulty normal");
+    assert!(now(&site.game, mob).is_none());
+}
+
+fn monsters(game: &SharedGame) -> Vec<Mob> {
+    game.borrow().mobs.monsters().copied().collect()
+}
+
+fn now(game: &SharedGame, mob: &Mob) -> Option<Mob> {
+    monsters(game).into_iter().find(|other| other.id == mob.id)
+}
+
+fn with<T>(site: &Site, act: impl FnOnce(&mut Player) -> T) -> T {
+    act(site.game.borrow_mut().players[0].as_mut().unwrap())
+}
+
+fn count(packets: &[Packet], id: i32) -> usize {
+    packets.iter().filter(|packet| packet.0 == id).count()
+}
+
+/// The kinds of damage that someone suffered.
+fn harm(packets: &[Packet], id: i32) -> Vec<i32> {
+    let events = packets.iter().filter(|p| p.0 == clientbound::DAMAGE_EVENT);
+    let events = events.map(|(_, contents)| {
+        let mut p = Reader(contents);
+        (p.varint().unwrap(), p.varint().unwrap())
+    });
+    events.filter(|e| e.0 == id).map(|e| e.1).collect()
+}
+
+fn sounds(packets: &[Packet]) -> BTreeSet<i32> {
+    let sounds = packets.iter().filter(|p| p.0 == clientbound::SOUND);
+    sounds
+        .map(|(_, contents)| Reader(contents).varint().unwrap() - 1)
+        .collect()
+}
+
+/// How far a monster is from the player.
+fn away(site: &Site, mob: &Mob) -> f64 {
+    let at = with(site, |p| p.at);
+    let mob = now(&site.game, mob).unwrap().motion.spot.exact();
+    let square = |i: usize| (mob[i] - at[i]).powi(2);
+    (square(0) + square(1) + square(2)).sqrt()
+}
+
+/// Makes the platform longer to one side.
+fn runway(site: &Site, long: i32) {
+    for dx in -4..=long {
+        for dz in -4..=4 {
+            put(&site.game, site.beside(dx, 0, dz), block::STONE);
+        }
+    }
+}
+
+#[test]
+fn time_passes_and_is_remembered() {
+    let flash = Ram::new();
+    let mut site = Site::on(&flash);
+    let time = |packets: &[Packet]| {
+        let mut p = find(packets, clientbound::SET_TIME)?;
+        let head = (p.i64(), p.varint(), p.varint());
+        let (_, Some(1), Some(CLOCK_OVERWORLD)) = head else {
+            panic!("{head:?}")
+        };
+        let time = p.varint();
+        assert_eq!((p.f32(), p.f32(), p.0.len()), (Some(0.0), Some(1.0), 0));
+        time
+    };
+    let first = time(&site.client.wait(200)).unwrap();
+    assert!((1100..1300).contains(&first), "{first}");
+    for (word, expected) in [("night", 13_000), ("18000", 18_000), ("day", 25_000)] {
+        site.client.command(&format!("time set {word}"));
+        let told = time(&site.client.read());
+        assert_eq!(told, Some(expected), "it never goes back");
+    }
+    site.client.command("time set never");
+    let hint = site.client.read();
+    assert!(time(&hint).is_none() && count(&hint, clientbound::SYSTEM_CHAT) == 1);
+    site.client.command("time set night");
+    site.client.command("difficulty peaceful");
+    drop(site);
+
+    let site = Site::on(&flash);
+    let clock = site.game.borrow().clock;
+    assert!((13_000..13_500).contains(&clock.of_day()) && clock.peaceful);
+}
+
+#[test]
+fn zombies_hunt_players() {
+    let mut site = night();
+    runway(&site, 14);
+    let at = site.beside(13, 0, 0);
+    let zombie = summon(&mut site, Species::Zombie, at);
+    let own = with(&site, |p| p.id);
+    let mut packets = site.client.wait(30);
+    let far = away(&site, &zombie);
+    assert!(far < 13.0, "it comes closer: {far}");
+    packets.extend(site.client.wait(120));
+    assert!(away(&site, &zombie) < 2.0);
+    let blows = harm(&packets, own);
+    assert!((1..=8).contains(&blows.len()), "{blows:?}");
+    assert!(blows.iter().all(|&kind| kind == DAMAGE_MOB_ATTACK));
+    assert!(count(&packets, clientbound::ANIMATE) >= blows.len());
+
+    // Each blow takes one and a half hearts, and there is one second between them.
+    with(&site, |p| (p.body.health, p.body.food) = (20.0, 17));
+    let packets = site.client.wait(100);
+    let blows = harm(&packets, own).len();
+    assert!((3..=5).contains(&blows), "{blows}");
+    assert_eq!(site.health().0, 20.0 - 3.0 * blows as f32);
+
+    // It can kill, and everyone reads who it was.
+    with(&site, |p| p.body.health = 1.0);
+    let packets = site.client.wait(30);
+    let story = find(&packets, clientbound::PLAYER_COMBAT_KILL).unwrap().0;
+    let story = String::from_utf8_lossy(story).into_owned();
+    assert!(story.contains("death.attack.mob\t"), "{story:?}");
+    assert!(story.contains("translate\0\u{17}entity.minecraft.zombie\0"));
+
+    // Nobody hunts the dead.
+    site.client.wait(20);
+    let packets = site.client.wait(100);
+    assert!(harm(&packets, own).is_empty());
+    let zombie = now(&site.game, &zombie).expect("it stays");
+    assert!(!zombie.is_in(mood::ATTACKS));
+}
+
+#[test]
+fn walls_and_the_creative_mode_protect_players() {
+    let mut site = night();
+    runway(&site, 10);
+    // It can't see through a wall across the whole platform.
+    for dz in -4..=4 {
+        for dy in 1..=3 {
+            put(&site.game, site.beside(5, dy, dz), block::STONE);
+        }
+    }
+    let at = site.beside(9, 0, 0);
+    let zombie = summon(&mut site, Species::Zombie, at);
+    let own = with(&site, |p| p.id);
+    assert!(harm(&site.client.wait(200), own).is_empty());
+    assert!(away(&site, &zombie) > 4.0);
+    // Without the wall, it comes. In creative mode it loses interest again.
+    for dz in -4..=4 {
+        for dy in 1..=3 {
+            put(&site.game, site.beside(5, dy, dz), block::AIR);
+        }
+    }
+    assert!(!harm(&site.client.wait(200), own).is_empty());
+    site.client.command("gamemode creative");
+    assert!(harm(&site.client.wait(100), own).is_empty());
+}
+
+#[test]
+fn players_get_something_for_killing_monsters() {
+    let mut site = night();
+    let mut found = BTreeSet::new();
+    let species = [
+        Species::Zombie,
+        Species::Spider,
+        Species::Skeleton,
+        Species::Creeper,
+    ];
+    for round in 0..12 {
+        let at = site.beside(2, 0, 0);
+        let mob = summon(&mut site, species[round % 4], at);
+        site.give(36, NETHERITE_SWORD, 1);
+        for _ in 0..10 {
+            site.client.wait(13);
+            with(&site, |p| p.body.health = 20.0);
+            if now(&site.game, &mob).is_none_or(|mob| mob.dying > 0) {
+                break;
+            }
+            let place = now(&site.game, &mob).unwrap().motion.spot.exact();
+            site.client
+                .stand([place[0] - 1.5, 201.0, place[2]], -90.0, 0.0);
+            site.client
+                .write(serverbound::ATTACK, |p| p.varint(mob.id.into()));
+            site.client.write(serverbound::PUNCH, |_| {});
+        }
+        site.client.wait(22);
+        assert!(now(&site.game, &mob).is_none(), "{:?}", mob.species);
+        let game = site.game.borrow();
+        let items = game.pile.items().iter().flatten().map(|i| i.stack.item);
+        found.extend(items.filter(|&item| item != 0));
+    }
+    let known = [
+        ROTTEN_FLESH,
+        BONE,
+        ARROW,
+        STRING,
+        SPIDER_EYE,
+        GUNPOWDER,
+        BOW,
+        IRON_INGOT,
+        CARROT,
+        POTATO,
+        COBBLESTONE,
+    ];
+    let inventory: Vec<u16> = (9..45).map(|slot| site.slot(slot).item).collect();
+    found.extend(inventory.into_iter().filter(|&i| i != 0));
+    found.remove(&NETHERITE_SWORD);
+    assert!(found.iter().all(|item| known.contains(item)), "{found:?}");
+    assert!(found.len() >= 3, "{found:?}");
+}
+
+#[test]
+fn skeletons_shoot() {
+    let mut site = night();
+    runway(&site, 12);
+    let at = site.beside(9, 0, 0);
+    let skeleton = summon(&mut site, Species::Skeleton, at);
+    let own = with(&site, |p| p.id);
+    let packets = site.client.wait(25);
+    let gear = find(&packets, clientbound::SET_EQUIPMENT).unwrap().0;
+    let mut gear = Reader(gear);
+    assert_eq!(gear.varint(), Some(skeleton.id.into()));
+    assert_eq!(
+        [gear.varint(), gear.varint(), gear.varint()],
+        [Some(0), Some(1), Some(BOW.into())]
+    );
+    let packets = site.client.wait(300);
+    let new: Vec<_> = packets
+        .iter()
+        .filter(|p| p.0 == clientbound::ADD_ENTITY)
+        .filter_map(|(_, contents)| {
+            let mut p = Reader(contents);
+            let id = p.varint()?;
+            p.uuid()?;
+            (p.varint()? == ENTITY_ARROW).then_some((id, p))
+        })
+        .collect();
+    assert!((3..=6).contains(&new.len()), "{} arrows", new.len());
+    assert!(sounds(&packets).contains(&SOUND_SKELETON_SHOOT));
+    let hits = harm(&packets, own);
+    assert!(
+        hits.len() >= 2 && hits.iter().all(|&h| h == DAMAGE_ARROW),
+        "{hits:?}"
+    );
+    let distance = away(&site, &skeleton);
+    assert!((3.0..16.0).contains(&distance), "{distance}");
+
+    // One that misses gets stuck in the wall, and falls when the block is gone.
+    let wall = || (-4..=4).flat_map(|dz| (1..=5).map(move |dy| (dy, dz)));
+    for (dy, dz) in wall() {
+        put(&site.game, site.beside(-4, dy, dz), block::STONE);
+    }
+    let limit = (0..40).find(|_| {
+        site.client.stand(above(site.beside(-3, 0, 3)), 0.0, 0.0);
+        site.client.wait(10);
+        site.client.stand(above(site.beside(-3, 0, -3)), 0.0, 0.0);
+        with(&site, |p| p.body.health = 20.0);
+        site.client.wait(10);
+        let game = site.game.borrow();
+        let mut arrows = game.arrows.list().iter().flatten();
+        arrows.any(|arrow| arrow.stuck && arrow.spot.cell.x == site.floor.0 - 3)
+    });
+    assert!(limit.is_some(), "every arrow hits");
+    kill(&mut site, &skeleton);
+    let in_wall = |site: &Site| -> Vec<_> {
+        let game = site.game.borrow();
+        let arrows = game.arrows.list().iter().flatten();
+        let stuck = arrows.filter(|a| a.stuck && a.spot.cell.x == site.floor.0 - 3);
+        stuck.map(|arrow| (arrow.id, arrow.spot.cell.y)).collect()
+    };
+    let before = in_wall(&site);
+    assert!(before.iter().any(|(_, y)| *y > site.floor.1 + 1));
+    for (dy, dz) in wall() {
+        put(&site.game, site.beside(-4, dy, dz), block::AIR);
+    }
+    let packets = site.client.wait(30);
+    let after = in_wall(&site);
+    assert!(
+        after.iter().all(|(_, y)| *y == site.floor.1 + 1),
+        "{after:?}"
+    );
+    assert!(find(&packets, clientbound::ENTITY_POSITION_SYNC).is_some());
+}
+
+#[test]
+fn shields_stop_arrows() {
+    const OTHER_HAND: usize = 45;
+    const EAST: f32 = -90.0;
+    let mut site = night();
+    runway(&site, 12);
+    let at = site.beside(9, 0, 0);
+    summon(&mut site, Species::Skeleton, at);
+    let own = with(&site, |p| p.id);
+    site.give(OTHER_HAND, SHIELD, 1);
+    site.client.stand(above(site.floor), EAST, 0.0);
+    site.client.write(serverbound::USE_ITEM, |p| {
+        p.varint(1);
+        p.varint(100);
+        p.f32(EAST);
+        p.f32(0.0);
+    });
+    let packets = site.client.wait(250);
+    assert!(sounds(&packets).contains(&SOUND_SHIELD_BLOCK));
+    assert_eq!(harm(&packets, own), []);
+    assert!(site.slot(OTHER_HAND).damage > 0);
+    // It doesn't help from behind.
+    site.client.stand(above(site.floor), -EAST, 0.0);
+    let packets = site.client.wait(150);
+    assert!(harm(&packets, own).contains(&DAMAGE_ARROW));
+}
+
+#[test]
+fn creepers_explode() {
+    let mut site = night();
+    runway(&site, 10);
+    for dx in -4..=10 {
+        for dz in -4..=4 {
+            put(&site.game, site.beside(dx, 0, dz), block::DIRT);
+            put(&site.game, site.beside(dx, -1, dz), block::OBSIDIAN);
+        }
+    }
+    let at = site.beside(7, 0, 0);
+    let creeper = summon(&mut site, Species::Creeper, at);
+    let own = with(&site, |p| p.id);
+    let mut packets = Vec::new();
+    for _ in 0..300 {
+        packets.extend(site.client.wait(1));
+        if now(&site.game, &creeper).is_none() {
+            break;
+        }
+    }
+    assert!(now(&site.game, &creeper).is_none());
+    assert!(sounds(&packets).contains(&SOUND_CREEPER_PRIMED));
+    let mut blast = find(&packets, clientbound::EXPLODE).unwrap();
+    let middle = [(); 3].map(|()| blast.f64().unwrap());
+    assert_eq!(middle[1], 201.0);
+    assert_eq!(blast.f32(), Some(3.0));
+    assert_eq!(harm(&packets, own), [DAMAGE_PLAYER_EXPLOSION]);
+    let health = site.health().0;
+    assert!((0.0..10.0).contains(&health), "that hurts: {health}");
+    assert!(find(&packets, clientbound::SET_ENTITY_MOTION).is_some());
+
+    // The hole appears within the next ticks, but obsidian holds.
+    let holes = |site: &Site, dy| {
+        let all = (-4..=10).flat_map(|dx| (-4..=4).map(move |dz| (dx, dz)));
+        all.filter(|&(dx, dz)| look(&site.game, site.beside(dx, dy, dz)) == block::AIR)
+            .count()
+    };
+    site.client.wait(20);
+    let hole = holes(&site, 0);
+    assert!((8..40).contains(&hole), "{hole}");
+    assert_eq!(holes(&site, -1), 0);
+    let known = &site.client.changes;
+    let shown = known
+        .iter()
+        .filter(|&(at, &state)| at.1 == 200 && state == block::AIR);
+    assert_eq!(shown.count(), hole, "clients know about it");
+    let dirt = {
+        let game = site.game.borrow();
+        let items = game.pile.items().iter().flatten();
+        let dirt = items.filter(|i| i.stack.item == DIRT);
+        dirt.map(|i| u32::from(i.stack.count)).sum::<u32>() + site.count(DIRT)
+    };
+    assert!(dirt > 0 && dirt < hole as u32, "most of it is lost: {dirt}");
+}
+
+#[test]
+fn creepers_calm_down_when_the_player_leaves() {
+    let mut site = night();
+    runway(&site, 12);
+    let at = site.beside(2, 0, 0);
+    let creeper = summon(&mut site, Species::Creeper, at);
+    let packets = site.client.wait(20);
+    assert!(sounds(&packets).contains(&SOUND_CREEPER_PRIMED));
+    site.client.stand(above(site.beside(11, 0, 4)), 0.0, 0.0);
+    site.client.wait(12);
+    assert!(now(&site.game, &creeper).is_some());
+    site.client.command("gamemode creative");
+    let packets = site.client.wait(100);
+    assert!(find(&packets, clientbound::EXPLODE).is_none());
+    assert!(now(&site.game, &creeper).is_some());
+}
+
+#[test]
+fn explosions_empty_chests_and_break_what_hangs_on_them() {
+    let mut site = night();
+    let chest = site.beside(3, 1, 0);
+    put(&site.game, chest, block::CHEST);
+    site.client.click(chest, UP, [0.5, 1.0, 0.5]);
+    site.client.wait(1);
+    site.give(36, DIAMOND, 8);
+    site.client.wait(1);
+    const HOTBAR: i16 = 54;
+    click(&mut site.client, [1, 0], (HOTBAR, 0, 1), &[], (0, 0));
+    site.client
+        .write(serverbound::CONTAINER_CLOSE, |p| p.varint(1));
+    site.client.wait(1);
+    assert_eq!(site.count(DIAMOND), 0);
+    for dz in [-2, 2] {
+        put(&site.game, site.beside(4, 0, dz), block::DIRT);
+        put(&site.game, site.beside(4, 1, dz), block::TORCH);
+    }
+    let at = site.beside(4, 0, 0);
+    summon(&mut site, Species::Creeper, at);
+    let packets = site.client.wait(120);
+    assert!(find(&packets, clientbound::EXPLODE).is_some());
+    site.client.wait(20);
+    assert_eq!(look(&site.game, chest), block::AIR);
+    let game = site.game.borrow();
+    let items = game.pile.items().iter().flatten();
+    let diamonds = items.filter(|i| i.stack.item == DIAMOND);
+    let lying: u32 = diamonds.map(|i| u32::from(i.stack.count)).sum();
+    drop(game);
+    assert_eq!(lying + site.count(DIAMOND), 8);
+}
+
+#[test]
+fn spiders_climb_and_are_peaceful_in_the_sun() {
+    let mut site = night();
+    runway(&site, 10);
+    // The player stands on a pillar.
+    for dy in 1..=4 {
+        put(&site.game, site.beside(0, dy, 0), block::STONE);
+    }
+    let top = site.beside(0, 4, 0);
+    site.client.stand(above(top), 0.0, 0.0);
+    let at = site.beside(8, 0, 0);
+    let spider = summon(&mut site, Species::Spider, at);
+    let own = with(&site, |p| p.id);
+    let packets = site.client.wait(200);
+    assert!(!harm(&packets, own).is_empty(), "it climbs up");
+    assert_eq!(kinds(&harm(&packets, own)), [DAMAGE_MOB_ATTACK]);
+
+    site.client.command("time set noon");
+    with(&site, |p| p.body.health = 20.0);
+    site.client.wait(400); // it takes a while to calm down
+    with(&site, |p| p.body.health = 20.0);
+    assert!(harm(&site.client.wait(200), own).is_empty());
+    // Until someone hurts it.
+    let place = now(&site.game, &spider).unwrap().motion.spot.exact();
+    site.client.stand(place, 0.0, 0.0);
+    site.client
+        .write(serverbound::ATTACK, |p| p.varint(spider.id.into()));
+    assert!(!harm(&site.client.wait(60), own).is_empty());
+}
+
+fn kinds(all: &[i32]) -> Vec<i32> {
+    BTreeSet::from_iter(all.iter().copied())
+        .into_iter()
+        .collect()
+}
+
+#[test]
+fn the_sun_burns_zombies_and_skeletons() {
+    let mut site = night();
+    let places = [(-3, -3), (3, -3), (3, 3)];
+    site.client.command("gamemode creative");
+    let mobs = [Species::Zombie, Species::Skeleton, Species::Creeper];
+    let mut all = Vec::new();
+    for (species, (dx, dz)) in mobs.into_iter().zip(places) {
+        // Walls keep them where they are.
+        for (x, z) in [(dx + 1, dz), (dx - 1, dz), (dx, dz + 1), (dx, dz - 1)] {
+            for dy in 1..=2 {
+                put(&site.game, site.beside(x, dy, z), block::GLASS);
+            }
+        }
+        let at = site.beside(dx, 0, dz);
+        all.push(summon(&mut site, species, at));
+        site.client.command("gamemode creative");
+    }
+    // One of them has a roof.
+    let at = site.beside(-3, 0, 3);
+    let safe = summon(&mut site, Species::Zombie, at);
+    site.client.command("gamemode creative");
+    for (x, z) in [(-2, 3), (-4, 3), (-3, 4), (-3, 2)] {
+        for dy in 1..=2 {
+            put(&site.game, site.beside(x, dy, z), block::GLASS);
+        }
+    }
+    put(&site.game, site.beside(-3, 4, 3), block::STONE);
+    site.client.wait(100);
+    let health = |mob: &Mob| now(&site.game, mob).map(|mob| mob.health);
+    assert!(all.iter().all(|mob| health(mob) == Some(mob.health)));
+    site.client.command("time set day");
+    let packets = site.client.wait(700);
+    let left = all
+        .iter()
+        .map(|mob| now(&site.game, mob).is_some())
+        .collect::<Vec<_>>();
+    assert_eq!(left, [false, false, true]);
+    assert_eq!(kinds(&harm(&packets, all[0].id.into())), [DAMAGE_ON_FIRE]);
+    let safe = now(&site.game, &safe).unwrap();
+    assert_eq!(safe.health, 20.0);
+}
+
+/// Lets a player stand somewhere in the generated world for a while, and calls `check` for every
+/// monster that appears.
+fn observe(game: &SharedGame, client: &mut TestClient, ticks: u32, mut check: impl FnMut(&Mob)) {
+    let mut known = BTreeSet::new();
+    for _ in 0..ticks {
+        client.wait(1);
+        for mob in monsters(game) {
+            if known.insert(mob.id) {
+                check(&mob);
+            }
+        }
+    }
+}
+
+#[test]
+fn monsters_come_at_night() {
+    let game = start_with_animals(&Ram::new());
+    game.borrow_mut().mobs.limit = 0;
+    let mut client = TestClient::enter(&game, "Tester_1");
+    let (x, y, z) = game.borrow().spawn;
+    let at = [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5];
+    client.stand(at, 0.0, 0.0);
+    observe(&game, &mut client, 400, |mob| panic!("{mob:?}"));
+
+    client.command("time set night");
+    let mut found = [0; 4];
+    observe(&game, &mut client, 1200, |mob| {
+        found[mob.species as usize - Species::Zombie as usize] += 1;
+        let Pos { x, y, z } = mob.motion.spot.cell;
+        let far = (f64::from(x) - at[0]).hypot(f64::from(z) - at[2]);
+        assert!((23.0..90.0).contains(&far), "{far}");
+        let below = game.borrow_mut().world.block(Pos { x, y: y - 1, z });
+        assert!(Block::of(below).has(flags::FULL));
+    });
+    println!("{found:?}");
+    let count = monsters(&game).len();
+    assert!((8..=12).contains(&count), "{count}");
+    assert!(found.iter().filter(|&&n| n > 0).count() >= 3);
+
+    // They stay where the player is, and leave with the night's end or the wish for peace.
+    client.stand([at[0] + 500.0, at[1], at[2]], 0.0, 0.0);
+    client.wait(11);
+    let near = |mob: &Mob| f64::from(mob.motion.spot.cell.x) > at[0] + 400.0;
+    assert!(monsters(&game).iter().all(near));
+    client.wait(400);
+    assert!(monsters(&game).len() > 4);
+    client.command("difficulty peaceful");
+    client.wait(11);
+    observe(&game, &mut client, 200, |mob| panic!("{mob:?}"));
+}
+
+#[test]
+fn caves_are_dark_at_day() {
+    let game = start_with_animals(&Ram::new());
+    game.borrow_mut().mobs.limit = 0;
+    let mut client = TestClient::enter(&game, "Tester_1");
+    let (x, y, z) = game.borrow().spawn;
+    let at = [f64::from(x) + 0.5, y.into(), f64::from(z) + 0.5];
+    client.stand(at, 0.0, 0.0);
+    // A tunnel deep below, 30 blocks away.
+    let deep = y - 30;
+    let dig = |lights: bool| {
+        for dx in 30..46 {
+            for dz in 0..4 {
+                for dy in 0..3 {
+                    let is_light = lights && dy == 2 && dx % 5 == 0 && dz == 1;
+                    let state = if is_light {
+                        block::GLOWSTONE
+                    } else {
+                        block::AIR
+                    };
+                    put(&game, (x + dx, deep + dy, z + dz), state);
+                }
+            }
+        }
+    };
+    dig(true);
+    observe(&game, &mut client, 1500, |mob| panic!("{mob:?}"));
+    dig(false);
+    let mut found = 0;
+    observe(&game, &mut client, 1500, |mob| {
+        found += 1;
+        assert!((deep..deep + 3).contains(&mob.motion.spot.cell.y));
+    });
+    println!("{found} in the tunnel");
+    assert!(found > 0);
+}
+
+#[test]
+fn a_peaceful_world_heals() {
+    let mut site = Site::new();
+    site.client.command("difficulty peaceful");
+    let told = site.client.read();
+    let mut difficulty = find(&told, clientbound::CHANGE_DIFFICULTY).unwrap();
+    assert_eq!((difficulty.varint(), difficulty.0), (Some(0), &[1][..]));
+    with(&site, |p| (p.body.health, p.body.food) = (5.0, 5));
+    site.client.wait(100);
+    let (health, food) = site.health();
+    assert!(
+        (9.0..12.0).contains(&health) && food >= 14,
+        "{health} {food}"
+    );
+    // Nothing comes out of the eggs of monsters.
+    site.game.borrow_mut().mobs.monster_limit = MAX_MONSTERS;
+    site.give(36, ZOMBIE_SPAWN_EGG, 1);
+    site.client.click(site.beside(2, 0, 0), UP, [0.5, 1.0, 0.5]);
+    assert!(monsters(&site.game).is_empty());
+    assert_eq!(site.slot(36).count, 1);
+}

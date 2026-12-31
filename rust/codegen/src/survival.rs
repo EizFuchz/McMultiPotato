@@ -396,6 +396,8 @@ impl<'a> Survival<'a> {
             ..0.0 => "NONE".into(),
             hardness => format!("{}", (hardness * 100.0).round()),
         };
+        let resistance = self.facts["resistances"][&full_name].as_f64();
+        let resistance = (resistance.ok_or("no resistance")? * 10.0).round();
         let needs_tool = self.facts["needs_tool"].as_array();
         let needs_tool = needs_tool.is_some_and(|l| l.iter().any(|n| *n == *full_name));
         let table = self.data.join(format!("loot_table/blocks/{name}.json"));
@@ -414,7 +416,10 @@ impl<'a> Survival<'a> {
             }
         };
         let groups = self.memberships[number];
-        let code = format!("hardness: {hardness}, groups: {groups}, drops: {drops}");
+        let code = format!(
+            "hardness: {hardness}, resistance: {}, groups: {groups}, drops: {drops}",
+            resistance.min(255.0)
+        );
         Ok((code, needs_tool))
     }
 

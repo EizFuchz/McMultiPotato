@@ -5,10 +5,11 @@
 use crate::{
     blocks::{Blocks, is_climbable, is_wet},
     body::{Body, Cause},
-    bytes::{Put, Writer},
+    bytes::{Put, Word, Writer},
     edits::{Failed, Flash},
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
     generated::ids::{packet::play::clientbound, registry::*},
+    herds::Species,
     inventory::{ARMOUR, HELMET},
     items::{
         Item,
@@ -29,11 +30,27 @@ pub const DISARMED: u16 = 100;
 /// The group of sounds that players make.
 pub(crate) const PLAYERS: i32 = 7;
 
+/// Someone who can hurt others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    Player(Name),
+    Monster(Species),
+}
+
+impl Who {
+    fn word(&self) -> Word<'_> {
+        match self {
+            Self::Player(name) => Word::Name(name.as_str()),
+            Self::Monster(species) => Word::Entity(species.name()),
+        }
+    }
+}
+
 /// Who hurts someone.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Foe {
     pub id: i32,
-    pub name: Name,
+    pub who: Who,
     pub at: Spot,
     /// Whether the weapon knocks shields down.
     pub disarms: bool,
@@ -58,7 +75,7 @@ impl Target {
 pub struct Death {
     pub cause: Cause,
     /// Who had to do with it.
-    pub by: Option<Name>,
+    pub by: Option<Who>,
     /// The tick in which it happened.
     pub since: u32,
 }
@@ -66,14 +83,17 @@ pub struct Death {
 impl Death {
     /// Writes the story in the client's own words and language.
     pub fn tell(&self, name: &Name, p: &mut Writer) {
-        let by = self.by.as_ref().map(Name::as_str);
-        let ending = match by {
-            Some(_) if self.cause != Cause::Player => ".player",
+        let is_direct = matches!(self.cause, Cause::Player | Cause::Monster | Cause::Arrow);
+        let ending = match self.by {
+            Some(_) if !is_direct => ".player",
             _ => "",
         };
-        let names = [name.as_str(), by.unwrap_or_default()];
-        let names = &names[..1 + usize::from(by.is_some())];
-        p.translated(&["death.attack.", self.cause.story(), ending], names);
+        let name = Word::Name(name.as_str());
+        let key = ["death.attack.", self.cause.story(), ending];
+        match &self.by {
+            Some(by) => p.translated(&key, &[name, by.word()]),
+            None => p.translated(&key, &[name]),
+        }
     }
 }
 
@@ -82,8 +102,8 @@ impl Death {
 pub struct Impact {
     /// Where it throws the player.
     pub speed: [f32; 3],
-    /// The direction it came from, for tilting the view.
-    pub tilt: f32,
+    /// The direction it came from, for tilting the view, if it hurt.
+    pub tilt: Option<f32>,
 }
 
 /// What matters about a player only in a fight.
@@ -91,7 +111,7 @@ pub struct Impact {
 pub struct Stance {
     pub impact: Option<Impact>,
     /// Who hurt the player last, and when.
-    foe: Option<(Name, u32)>,
+    foe: Option<(Who, u32)>,
     /// When the player's shield was knocked down.
     disarmed: Option<u32>,
     /// Whether the client doesn't know that yet.
@@ -110,6 +130,11 @@ impl Player {
         const MOST: u32 = 60;
         self.loading
             .is_some_and(|since| ticks.wrapping_sub(since) < MOST)
+    }
+
+    /// Whether monsters can hurt the player.
+    pub(crate) fn is_prey(&self, ticks: u32) -> bool {
+        self.death.is_none() && self.mode == Mode::Survival && !self.is_loading(ticks)
     }
 
     pub(crate) fn can_block(&self, ticks: u32) -> bool {
@@ -139,7 +164,7 @@ impl Player {
         let away = away_from(from, &to).unwrap_or(Turn::degrees(self.yaw).way());
         knock(&mut speed, self.body.on_ground, self.shaken(KNOCK), away);
         let came_from = Turn::along(-away[0], -away[1]);
-        let tilt = came_from.in_degrees() + 90.0 - self.yaw;
+        let tilt = Some(came_from.in_degrees() + 90.0 - self.yaw);
         Impact { speed, tilt }
     }
 
@@ -157,7 +182,7 @@ pub(crate) fn away_from(from: &Spot, to: &Spot) -> Option<[f32; 2]> {
 }
 
 /// How much of a blow gets through armour.
-fn soften(amount: f32, armour: f32, toughness: f32) -> f32 {
+pub(crate) fn soften(amount: f32, armour: f32, toughness: f32) -> f32 {
     let held = armour - amount / (2.0 + toughness / 4.0);
     // Not `clamp`: if it could panic, the program would need 20 KB more to print these numbers.
     let held = held.max(armour * 0.2).min(20.0);
@@ -194,7 +219,7 @@ impl<F: Flash> Game<'_, F> {
         let Some(player) = &self.players[slot] else {
             return false;
         };
-        if player.death.is_some() || player.mode == Mode::Creative || player.is_loading(ticks) {
+        if !player.is_prey(ticks) {
             return false;
         }
         let has_helmet = !player.inventory.get(HELMET).is_empty();
@@ -222,7 +247,7 @@ impl<F: Flash> Game<'_, F> {
         }
         body.last_harm = amount;
         if let Some(foe) = by {
-            player.stance.foe = Some((foe.name, ticks));
+            player.stance.foe = Some((foe.who, ticks));
         }
         if is_fresh && is_blocked {
             let (at, pitch) = (player.at, self.shield_pitch());
@@ -323,7 +348,7 @@ impl<F: Flash> Game<'_, F> {
         let foe = foe.filter(|(_, since)| self.ticks.wrapping_sub(*since) < MEMORY);
         let death = Death {
             cause,
-            by: foe.map(|(name, _)| name),
+            by: foe.map(|(who, _)| who),
             since: self.ticks,
         };
         player.death = Some(death);
@@ -380,7 +405,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Where someone is and how much space they take, unless they are dead.
-    fn place_of(&self, target: Target) -> Option<(Spot, Size)> {
+    pub(crate) fn place_of(&self, target: Target) -> Option<(Spot, Size)> {
         match target {
             Target::Player(slot) => {
                 let player = self.players[slot].as_ref()?;
@@ -394,6 +419,14 @@ impl<F: Flash> Game<'_, F> {
                 let mob = self.mobs.list()[i].as_ref()?;
                 (mob.dying == 0).then(|| (mob.motion.spot, mob.size()))
             }
+        }
+    }
+
+    /// The number of the entity.
+    pub(crate) fn id_of(&self, target: Target) -> Option<i32> {
+        match target {
+            Target::Player(slot) => self.players[slot].as_ref().map(|player| player.id),
+            Target::Mob(i) => self.mobs.list()[i].as_ref().map(|mob| mob.id.into()),
         }
     }
 
@@ -472,7 +505,7 @@ impl<F: Flash> Game<'_, F> {
         let weapon = Item::of(player.inventory.held().item);
         let foe = Foe {
             id: player.id,
-            name: player.name,
+            who: Who::Player(player.name),
             at: Spot::new(player.at),
             disarms: weapon.has(DISARMS),
         };

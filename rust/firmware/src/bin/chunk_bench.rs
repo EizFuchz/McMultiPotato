@@ -19,6 +19,7 @@ use firmware::{update, wifi};
 use log::info;
 use mc_core::{
     bytes::Writer,
+    checksum::crc32,
     chunk::{self, Scratch},
     session::SEND_BUFFER,
     terrain::Terrain,
@@ -75,7 +76,7 @@ async fn main(spawner: Spawner) -> ! {
     loop {
         let (mut whole, mut columns, mut trees) =
             (Times::default(), Times::default(), Times::default());
-        let mut checksum = crc32fast::Hasher::new();
+        let mut checksum = 0;
         let mut bytes = 0;
         for i in 0..CHUNKS {
             // Spread over all kinds of landscape.
@@ -84,7 +85,7 @@ async fn main(spawner: Spawner) -> ! {
             whole.measure(|| chunk::write(&mut out, scratch, &terrain, x, z));
             let len = out.len();
             bytes += len;
-            checksum.update(&buffer[..len]);
+            checksum = crc32(checksum, &buffer[..len]);
 
             columns.measure(|| {
                 for i in 0..256 {
@@ -101,7 +102,7 @@ async fn main(spawner: Spawner) -> ! {
             columns.average(),
             trees.average(),
             bytes / CHUNKS as usize,
-            checksum.finalize(),
+            checksum,
         );
         Timer::after_secs(1).await;
     }

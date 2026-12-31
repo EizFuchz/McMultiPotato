@@ -20,15 +20,18 @@ const CHECK: u32 = 10;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {
     Anvil,
+    Arrow,
     Burning,
     Cactus,
     Campfire,
     Drowning,
+    Explosion,
     Fall,
     Fire,
     HotFloor,
     Hunger,
     Lava,
+    Monster,
     /// The player wanted it.
     Own,
     /// Another player.
@@ -42,15 +45,18 @@ impl Cause {
     pub fn number(self) -> i32 {
         match self {
             Self::Anvil => DAMAGE_FALLING_ANVIL,
+            Self::Arrow => DAMAGE_ARROW,
             Self::Burning => DAMAGE_ON_FIRE,
             Self::Cactus => DAMAGE_CACTUS,
             Self::Campfire => DAMAGE_CAMPFIRE,
             Self::Drowning => DAMAGE_DROWN,
+            Self::Explosion => DAMAGE_PLAYER_EXPLOSION,
             Self::Fall => DAMAGE_FALL,
             Self::Fire => DAMAGE_IN_FIRE,
             Self::HotFloor => DAMAGE_HOT_FLOOR,
             Self::Hunger => DAMAGE_STARVE,
             Self::Lava => DAMAGE_LAVA,
+            Self::Monster => DAMAGE_MOB_ATTACK,
             Self::Own | Self::Void => DAMAGE_OUT_OF_WORLD,
             Self::Player => DAMAGE_PLAYER_ATTACK,
             Self::Wall => DAMAGE_IN_WALL,
@@ -75,14 +81,17 @@ impl Cause {
     pub fn story(self) -> &'static str {
         match self {
             Self::Anvil => "anvil",
+            Self::Arrow => "arrow",
             Self::Burning => "onFire",
             Self::Cactus => "cactus",
             Self::Campfire | Self::Fire => "inFire",
             Self::Drowning => "drown",
+            Self::Explosion => "explosion",
             Self::Fall => "fall",
             Self::HotFloor => "hotFloor",
             Self::Hunger => "starve",
             Self::Lava => "lava",
+            Self::Monster => "mob",
             Self::Own => "genericKill",
             Self::Player => "player",
             Self::Void => "outOfWorld",
@@ -220,6 +229,16 @@ impl Body {
             self.timer = 0;
         }
         None
+    }
+
+    /// Heals and feeds a player in a peaceful world.
+    pub fn recover(&mut self, ticks: u32) {
+        if ticks.is_multiple_of(10) {
+            self.food = (self.food + 1).min(MAX_FOOD);
+        }
+        if ticks.is_multiple_of(20) && !self.is_dead() {
+            self.heal(1.0);
+        }
     }
 
     /// Finds the block that the eyes are in, and notes whether it is water. Also returns how tall

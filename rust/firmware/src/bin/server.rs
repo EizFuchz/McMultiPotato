@@ -64,7 +64,9 @@ async fn main(spawner: Spawner) {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     let watchdog = restart::if_it_hangs(peripherals.RTC_TIMER);
     esp_log::init_uart!(peripherals);
-    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE);
+    const HEAP_BYTES: usize =
+        esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE - chunks::RECLAIMED_BYTES;
+    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: HEAP_BYTES);
     esp_rtos::start(TimerGroup::new(peripherals.TIMG0).timer0);
 
     static RESOURCES: StaticCell<StackResources<{ MAX_PLAYERS + 4 }>> = StaticCell::new();

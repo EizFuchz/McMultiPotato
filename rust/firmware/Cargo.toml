@@ -31,7 +31,6 @@ test = false
 
 # The esp-* versions belong together. Update them as a set (see `esp-generate`).
 [dependencies]
-crc32fast = { version = "1", default-features = false }
 embassy-executor = "0.10.0"
 embassy-futures = "0.1"
 embassy-net = { version = "0.9.1", features = ["dhcpv4", "medium-ethernet", "multicast", "tcp", "udp"] }

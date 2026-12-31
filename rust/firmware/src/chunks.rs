@@ -1,5 +1,7 @@
 //! Works out chunks on the second core, so that they don't hold up anything else.
 
+use core::mem::MaybeUninit;
+
 use embassy_executor::Spawner;
 use embassy_net::tcp::{Error, TcpSocket};
 use embassy_sync::{
@@ -25,6 +27,9 @@ const STACK_BYTES: usize = 8 * 1024;
 
 type Buffer = [u8; SEND_BUFFER];
 
+/// How much this takes of the memory that belonged to the bootloader. The heap gets the rest.
+pub const RECLAIMED_BYTES: usize = size_of::<[Buffer; BUFFERS]>();
+
 /// A chunk that a player waits for.
 struct Job {
     player: usize,
@@ -41,9 +46,16 @@ static DONE: [Signal<CriticalSectionRawMutex, Job>; MAX_PLAYERS] =
 
 /// Starts the second core. Needs a running `esp_rtos` scheduler.
 pub fn start(cpu_control: CPU_CTRL<'static>, terrain: Terrain) {
-    static MEMORY: ConstStaticCell<[Buffer; BUFFERS]> =
-        ConstStaticCell::new([[0; SEND_BUFFER]; BUFFERS]);
-    for buffer in MEMORY.take() {
+    #[esp_hal::ram(reclaimed)]
+    static mut MEMORY: MaybeUninit<[Buffer; BUFFERS]> = MaybeUninit::uninit();
+    // SAFETY: There is only one `CPU_CTRL`, so this runs once, and nothing else uses the memory.
+    // Any bytes are fine in there, but they have to be written once.
+    let memory = unsafe {
+        let memory = &raw mut MEMORY;
+        memory.write_bytes(0, 1);
+        (*memory).assume_init_mut()
+    };
+    for buffer in memory {
         let _ = FREE.try_send(buffer); // has space for all of them
     }
 

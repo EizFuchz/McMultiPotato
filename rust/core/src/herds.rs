@@ -44,10 +44,21 @@ pub enum Species {
     Cow,
     Pig,
     Sheep,
+    Zombie,
+    Skeleton,
+    Creeper,
+    Spider,
 }
 
 impl Species {
-    pub const ALL: [Self; 4] = [Self::Chicken, Self::Cow, Self::Pig, Self::Sheep];
+    /// The order decides about the numbers that are stored.
+    pub const ANIMALS: [Self; 4] = [Self::Chicken, Self::Cow, Self::Pig, Self::Sheep];
+    pub const MONSTERS: [Self; 4] = [Self::Zombie, Self::Skeleton, Self::Creeper, Self::Spider];
+
+    /// Nothing about monsters is stored.
+    pub fn is_monster(self) -> bool {
+        Self::MONSTERS.contains(&self)
+    }
 }
 
 /// The climates that animals look different in, as in the registries of the game.
@@ -163,7 +174,7 @@ impl Record {
     /// `None` if there is no animal.
     fn from_numbers(region: Chunk, numbers: &[u16; PARTS]) -> Option<Self> {
         let [kind, x, z, y, state, age] = *numbers;
-        let species = *Species::ALL.get(usize::from(kind & 15).checked_sub(1)?)?;
+        let species = *Species::ANIMALS.get(usize::from(kind & 15).checked_sub(1)?)?;
         let cell = |region: i32, number: u16| region * REGION + i32::from(number >> 10);
         let part = |number: u16| f32::from(number & 1023) / STEPS;
         Some(Self {

@@ -448,7 +448,9 @@ fn everyone_reads_who_won() {
         let text = find(packets, id).unwrap().0;
         String::from_utf8_lossy(text).into_owned()
     };
-    let names = "with\u{8}\0\0\0\u{2}\0\u{8}Tester_2\0\u{8}Tester_1\0";
+    let name = |name| format!("\u{8}\0\u{4}text\0\u{8}{name}\0");
+    let names = ["Tester_2", "Tester_1"].map(name).concat();
+    let names = format!("with\n\0\0\0\u{2}{names}\0");
     duel.strong_hit();
     duel.with(1, |p| p.body.health = 5.0);
     duel.wait(20);
@@ -456,9 +458,9 @@ fn everyone_reads_who_won() {
     let [own, other] = duel.wait(1);
     let chat = story(&own, clientbound::SYSTEM_CHAT);
     assert!(chat.contains("death.attack.player\t\0\u{4}with"));
-    assert!(chat.contains(names), "{chat:?}");
+    assert!(chat.contains(&names), "{chat:?}");
     let screen = story(&other, clientbound::PLAYER_COMBAT_KILL);
-    assert!(screen.contains(names));
+    assert!(screen.contains(&names));
 
     // Just after coming back, nobody can hurt the player.
     duel.other
@@ -479,5 +481,5 @@ fn everyone_reads_who_won() {
     let [own, _] = duel.wait(1);
     let chat = story(&own, clientbound::SYSTEM_CHAT);
     assert!(chat.contains("death.attack.genericKill.player"), "{chat:?}");
-    assert!(chat.contains(names));
+    assert!(chat.contains(&names));
 }

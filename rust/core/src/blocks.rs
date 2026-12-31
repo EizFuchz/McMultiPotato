@@ -132,6 +132,8 @@ pub struct Block {
     pub properties: &'static [PropertyInfo],
     /// In hundredths. [`NONE`] means that players can't break it.
     pub hardness: u16,
+    /// How much of an explosion it holds, in tenths. That is also the most that fits here.
+    pub resistance: u8,
     /// The groups it is in that tools differ on, one bit each.
     pub groups: u32,
     pub drops: Drops,

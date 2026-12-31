@@ -3260,6 +3260,7 @@ pub mod item {
 pub mod registry {
     pub const DIMENSION_OVERWORLD: i32 = 0;
     pub const CLOCK_OVERWORLD: i32 = 0;
+    pub const DAMAGE_ARROW: i32 = 0;
     pub const DAMAGE_CACTUS: i32 = 2;
     pub const DAMAGE_CAMPFIRE: i32 = 3;
     pub const DAMAGE_DROWN: i32 = 6;
@@ -3269,9 +3270,11 @@ pub mod registry {
     pub const DAMAGE_IN_FIRE: i32 = 21;
     pub const DAMAGE_IN_WALL: i32 = 22;
     pub const DAMAGE_LAVA: i32 = 24;
+    pub const DAMAGE_MOB_ATTACK: i32 = 28;
     pub const DAMAGE_ON_FIRE: i32 = 31;
     pub const DAMAGE_OUT_OF_WORLD: i32 = 32;
     pub const DAMAGE_PLAYER_ATTACK: i32 = 34;
+    pub const DAMAGE_PLAYER_EXPLOSION: i32 = 35;
     pub const DAMAGE_STARVE: i32 = 40;
     pub const VARIANT_COLD: i32 = 0;
     pub const VARIANT_TEMPERATE: i32 = 1;
@@ -3279,13 +3282,18 @@ pub mod registry {
     pub const ATTRIBUTE_ARMOR: i32 = 1;
     pub const ATTRIBUTE_ATTACK_SPEED: i32 = 5;
     pub const COMPONENT_DAMAGE: i32 = 3;
+    pub const ENTITY_ARROW: i32 = 6;
     pub const ENTITY_CHICKEN: i32 = 26;
     pub const ENTITY_COW: i32 = 30;
+    pub const ENTITY_CREEPER: i32 = 32;
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
     pub const ENTITY_ITEM: i32 = 72;
     pub const ENTITY_PIG: i32 = 101;
     pub const ENTITY_PLAYER: i32 = 159;
     pub const ENTITY_SHEEP: i32 = 114;
+    pub const ENTITY_SKELETON: i32 = 118;
+    pub const ENTITY_SPIDER: i32 = 127;
+    pub const ENTITY_ZOMBIE: i32 = 154;
     pub const MENU_BLAST_FURNACE: i32 = 10;
     pub const MENU_CHEST: i32 = 2;
     pub const MENU_CRAFTING: i32 = 12;
@@ -3293,6 +3301,9 @@ pub mod registry {
     pub const MENU_FURNACE: i32 = 14;
     pub const MENU_SMOKER: i32 = 22;
     pub const PARTICLE_DAMAGE: i32 = 14;
+    pub const PARTICLE_EXPLOSION: i32 = 29;
+    pub const PARTICLE_POOF: i32 = 69;
+    pub const PARTICLE_SMOKE: i32 = 72;
     pub const PARTICLE_SWEEP: i32 = 77;
     pub const SOUND_BARREL_CLOSE: i32 = 140;
     pub const SOUND_BARREL_OPEN: i32 = 141;
@@ -3306,10 +3317,13 @@ pub mod registry {
     pub const SOUND_COPPER_CHEST_WEATHERED_OPEN: i32 = 408;
     pub const SOUND_ENDER_CHEST_CLOSE: i32 = 587;
     pub const SOUND_ENDER_CHEST_OPEN: i32 = 588;
+    pub const SOUND_ARROW_HIT: i32 = 85;
     pub const SOUND_CHICKEN_AMBIENT: i32 = 356;
     pub const SOUND_CHICKEN_EGG: i32 = 352;
     pub const SOUND_COW_AMBIENT: i32 = 450;
     pub const SOUND_COW_MILK: i32 = 449;
+    pub const SOUND_CREEPER_PRIMED: i32 = 481;
+    pub const SOUND_GENERIC_EXPLODE: i32 = 703;
     pub const SOUND_PIG_AMBIENT: i32 = 1272;
     pub const SOUND_PIG_EAT: i32 = 1275;
     pub const SOUND_PLAYER_ATTACK_CRIT: i32 = 1306;
@@ -3320,6 +3334,11 @@ pub mod registry {
     pub const SOUND_PLAYER_ATTACK_WEAK: i32 = 1311;
     pub const SOUND_SHEEP_AMBIENT: i32 = 1442;
     pub const SOUND_SHEEP_SHEAR: i32 = 1445;
+    pub const SOUND_SKELETON_AMBIENT: i32 = 1483;
+    pub const SOUND_SKELETON_SHOOT: i32 = 1495;
+    pub const SOUND_SPIDER_AMBIENT: i32 = 1582;
+    pub const SOUND_ZOMBIE_AMBIENT: i32 = 1873;
+    pub const SOUND_FLINTANDSTEEL_USE: i32 = 646;
     pub const SOUND_SHIELD_BLOCK: i32 = 1459;
     pub const SOUND_SHIELD_BREAK: i32 = 1460;
 }

@@ -11,11 +11,15 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod arrows;
+pub mod blasts;
 pub mod blocks;
 pub mod body;
 pub mod bytes;
 pub mod cache;
+pub mod checksum;
 pub mod chunk;
+pub mod clock;
 pub mod containers;
 pub mod crafting;
 pub mod deflate;
@@ -32,12 +36,14 @@ pub mod loose;
 mod math;
 pub mod mining;
 pub mod mobs;
+pub mod monsters;
 pub mod names;
 mod noise;
 mod ores;
 mod others;
 pub mod places;
 pub mod session;
+mod sight;
 pub mod terrain;
 pub mod varint;
 mod view;

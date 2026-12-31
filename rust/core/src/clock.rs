@@ -1,0 +1,165 @@
+//! The time of day, which decides how bright it is outside, and when monsters come.
+//!
+//! The clock only runs while someone plays.
+
+use crate::{
+    bytes::{Put, Writer},
+    edits::{Chunk, Edits, Failed, Flash},
+    generated::ids::{
+        packet::play::clientbound::{CHANGE_DIFFICULTY, SET_TIME},
+        registry::CLOCK_OVERWORLD,
+    },
+};
+
+/// Ticks in a day.
+pub const DAY: u32 = 24_000;
+
+/// The time is stored as if it were blocks of this chunk, which is far outside the world.
+const STORED: Chunk = (i32::MAX - 3, 0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Clock {
+    /// Ticks since the first day began.
+    time: u32,
+    /// Whether there are no monsters, and nobody goes hungry.
+    pub peaceful: bool,
+}
+
+impl Clock {
+    /// In the morning of the first day.
+    pub const fn new() -> Self {
+        Self {
+            time: 1000,
+            peaceful: false,
+        }
+    }
+
+    /// The time when the world was used last.
+    pub fn load<F: Flash>(edits: &mut Edits<F>) -> Self {
+        let mut numbers = [0; 3];
+        let is_known = edits.load_numbers(STORED, &mut numbers).is_ok() && numbers != [0; 3];
+        if !is_known {
+            return Self::new();
+        }
+        let [low, high, peaceful] = numbers;
+        Self {
+            time: u32::from(high) << 16 | u32::from(low),
+            peaceful: peaceful != 0,
+        }
+    }
+
+    pub fn store<F: Flash>(&self, edits: &mut Edits<F>) -> Result<(), Failed> {
+        let time = [self.time as u16, (self.time >> 16) as u16];
+        edits.store_numbers(STORED, 0, &[time[0], time[1], self.peaceful.into()])
+    }
+
+    pub fn tick(&mut self) {
+        self.time = self.time.wrapping_add(1);
+    }
+
+    /// Ticks since sunrise.
+    pub fn of_day(&self) -> u32 {
+        self.time % DAY
+    }
+
+    /// Moves on to the next time when it is this late in the day.
+    pub fn set(&mut self, of_day: u32) {
+        let wait = (of_day % DAY + DAY - self.of_day()) % DAY;
+        self.time = self.time.wrapping_add(wait);
+    }
+
+    /// How bright it is under the open sky, from 4 to 15.
+    pub fn sky(&self) -> u8 {
+        const DUSK: u32 = 11_867;
+        const NIGHT: u32 = 13_670;
+        const DAWN: u32 = 22_330;
+        const LONG: u32 = NIGHT - DUSK;
+        const DARKEST: u32 = 11;
+        // The morning reaches a little into the next day.
+        let time = (self.of_day() + DAY - 133) % DAY + 133;
+        let darkness = match time {
+            ..DUSK => 0,
+            DUSK..NIGHT => DARKEST * (time - DUSK) / LONG,
+            NIGHT..DAWN => DARKEST,
+            DAWN.. => DARKEST * (LONG - (time - DAWN)) / LONG,
+        };
+        15 - darkness as u8
+    }
+
+    /// Whether the sun is strong enough to burn monsters.
+    pub fn is_sunny(&self) -> bool {
+        !(12_542..23_460).contains(&self.of_day())
+    }
+
+    /// Writes a packet that sets a client's clock. It goes on by itself from there.
+    pub fn tell(&self, p: &mut Writer) {
+        p.varint(SET_TIME);
+        p.i64(self.time.into()); // age of the world
+        p.varint(1);
+        p.varint(CLOCK_OVERWORLD);
+        p.varint(self.time as i32);
+        p.f32(0.0); // nothing of the next tick
+        p.f32(1.0); // at normal speed
+    }
+
+    /// Writes a packet about the difficulty, which clients only show in a menu.
+    pub fn tell_difficulty(&self, p: &mut Writer) {
+        const PEACEFUL: i32 = 0;
+        const NORMAL: i32 = 2;
+        p.varint(CHANGE_DIFFICULTY);
+        p.varint(if self.peaceful { PEACEFUL } else { NORMAL });
+        p.bool(true); // it can't be changed in the menu
+    }
+}
+
+/// The time that a word or a number stands for, in ticks since sunrise.
+pub fn time_of(word: &str) -> Option<u32> {
+    Some(match word {
+        "day" => 1000,
+        "noon" => 6000,
+        "night" => 13_000,
+        "midnight" => 18_000,
+        number => number.parse().ok()?,
+    })
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The times are those at which the original's level of light changes.
+    #[test]
+    fn it_gets_dark_and_bright_again() {
+        let at = |of_day| {
+            let mut clock = Clock::new();
+            clock.set(of_day);
+            assert_eq!(clock.of_day(), of_day);
+            clock
+        };
+        let cases = [
+            (0, 15),
+            (12_700, 10),
+            (133, 15),
+            (6000, 15),
+            (11_867, 15),
+            (13_670, 4),
+            (18_000, 4),
+            (22_330, 4),
+        ];
+        for (time, sky) in cases {
+            assert_eq!(at(time).sky(), sky, "at {time}");
+        }
+        for time in 0..DAY {
+            let step = at(time).sky().abs_diff(at((time + 1) % DAY).sky());
+            assert!(step <= 1, "it changes too fast at {time}");
+        }
+        assert!(at(12_541).is_sunny() && !at(12_542).is_sunny());
+        assert!(!at(23_459).is_sunny() && at(23_460).is_sunny());
+    }
+}

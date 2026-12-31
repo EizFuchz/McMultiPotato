@@ -59,10 +59,11 @@ impl Flash for Ram {
 
 pub type SharedGame = Rc<RefCell<Game<'static, Ram>>>;
 
-/// Starts a server with what is stored in `flash`, but without animals.
+/// Starts a server with what is stored in `flash`, but without animals and monsters.
 pub fn start(flash: &Ram) -> SharedGame {
     let game = start_with_animals(flash);
     game.borrow_mut().mobs.limit = 0;
+    game.borrow_mut().mobs.monster_limit = 0;
     game
 }
 
@@ -288,7 +289,10 @@ impl TestClient {
         let mut packets = Vec::new();
         for i in 0..ticks / 10 {
             self.now += 500;
-            self.game.borrow_mut().advance(self.now).unwrap();
+            // Each call only catches up with a few ticks.
+            for _ in 0..10 {
+                self.game.borrow_mut().advance(self.now).unwrap();
+            }
             if i % 20 == 0 {
                 self.write(packet::play::serverbound::KEEP_ALIVE, |p| p.i64(0));
                 packets.extend(self.read());

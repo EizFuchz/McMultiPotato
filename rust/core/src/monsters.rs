@@ -1,0 +1,704 @@
+//! Monsters: how they appear in the dark, hunt players, and burn in the sun.
+//!
+//! The rules and numbers are those of the original game at normal difficulty. There are far fewer
+//! of them than there, so they stay closer to the players. Nothing about them is stored: they are
+//! gone when nobody is near.
+
+use crate::{
+    blasts::CREEPER,
+    blocks::{Block, Blocks, Direction, Pos, flags},
+    body::Cause,
+    bytes::Put,
+    edits::{Chunk, Failed, Flash},
+    fighting::{Foe, Who},
+    game::{Game, MAX_PLAYERS},
+    generated::ids::{block::AIR, packet::play::clientbound::ANIMATE, registry::*},
+    herds::{Climate, Coat, NEW_BORN, Record, Species},
+    math::{Turn, root},
+    mobs::{DEATH, EYES, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
+    sight,
+    walking::{Footing, Matter, Motion, Spot},
+    world::pos_of,
+};
+
+/// How many there can be at the same time. Players share them.
+pub const MAX_MONSTERS: usize = 16;
+/// One player never gets more than this.
+const MOST_EACH: usize = 12;
+/// They appear further away than this from every player, in blocks, ...
+const NEAREST: f32 = 24.0;
+/// ... but not further than this along X and Z ...
+const REACH: i32 = 56;
+/// ... and are gone as soon as all players are this far away.
+const GONE: f32 = 88.0;
+/// The group of sounds that they make.
+pub(crate) const HOSTILE: i32 = 5;
+
+/// What a monster shows in the way it stands, one bit each.
+pub mod mood {
+    /// It uses the item in its hand.
+    pub const DRAWS: u8 = 1;
+    /// It is about to explode.
+    pub const SWELLS: u8 = 2;
+    /// It raises its arms, or aims.
+    pub const ATTACKS: u8 = 4;
+}
+
+/// What a monster knows about the player it hunts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Hunt {
+    pub slot: u8,
+    /// Whether it saw the player when it looked last.
+    sees: bool,
+    /// How often in a row it didn't, and how often it takes until it forgets them.
+    missed: u8,
+    patience: u8,
+    /// Ticks until the next blow or shot.
+    pause: u8,
+    /// Ticks until it may look for the way again.
+    rest: u8,
+    /// Ticks since it began to draw its bow, or 0.
+    draws: u8,
+    /// For how many ticks it has seen the player, or not seen them if it is below zero.
+    watched: i8,
+    /// Ticks since it chose a side to step to. Below zero, it doesn't.
+    swayed: i8,
+    /// To the left, and backwards.
+    sides: [bool; 2],
+}
+
+impl Hunt {
+    /// How often it looks for the player, in ticks.
+    const LOOKS: u32 = 4;
+    /// For how many ticks it hunts someone it doesn't see any more.
+    const MEMORY: u32 = 60;
+    /// The same after that player has hurt it.
+    const ANGER: u32 = 300;
+
+    fn new(slot: usize, memory: u32) -> Self {
+        Self {
+            slot: slot as u8,
+            sees: true,
+            missed: 0,
+            patience: (memory / Self::LOOKS) as u8,
+            pause: 0,
+            rest: 0,
+            draws: 0,
+            watched: 0,
+            swayed: -1,
+            sides: [false; 2],
+        }
+    }
+}
+
+/// Monsters of one kind that are about to appear close to each other.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pack {
+    species: Species,
+    at: Pos,
+    left: u8,
+}
+
+impl Pack {
+    pub const fn none() -> Self {
+        Self {
+            species: Species::Zombie,
+            at: Pos { x: 0, y: 0, z: 0 },
+            left: 0,
+        }
+    }
+}
+
+impl Mob {
+    fn set_mood(&mut self, mood: u8) {
+        if self.mood != mood {
+            self.mood = mood;
+            self.change_looks();
+        }
+    }
+
+    /// Whether it does something that belongs to an attack.
+    pub fn is_in(&self, mood: u8) -> bool {
+        self.mood & mood != 0
+    }
+
+    fn give_up(&mut self) {
+        self.task = Task::Nothing;
+        self.stop();
+        self.set_mood(0);
+    }
+
+    /// Gets angry at the player with this place.
+    fn start_hunting(&mut self, slot: usize, memory: u32) {
+        match &mut self.task {
+            Task::Hunt(hunt) if usize::from(hunt.slot) == slot => {
+                hunt.patience = hunt.patience.max((memory / Hunt::LOOKS) as u8);
+            }
+            _ => {
+                self.stop();
+                self.task = Task::Hunt(Hunt::new(slot, memory));
+            }
+        }
+    }
+}
+
+impl<F: Flash> Game<'_, F> {
+    /// Everything a monster does now and then besides hunting. Returns whether it stays.
+    #[inline(never)]
+    pub(crate) fn look_out(&mut self, mob: &mut Mob, people: &People) -> Result<bool, Failed> {
+        const FAR: f32 = 32.0;
+        const LONG: u16 = 600;
+        // Dead players count too, so that nothing vanishes before they are back.
+        let players = self.players.iter().flatten();
+        let away = players.map(|player| mob.motion.spot.square_to(&Spot::new(player.at)));
+        let nearest_one = away.fold(f32::MAX, f32::min);
+        let is_bored = mob.idle > LONG && nearest_one > FAR * FAR;
+        let leaves = self.clock.peaceful || nearest_one > GONE * GONE;
+        if leaves || is_bored && self.random.below(80) == 0 {
+            return Ok(false);
+        }
+        let mut eyes = mob.motion.spot;
+        eyes.rise(mob.eyes());
+        let cares = mob.species != Species::Creeper;
+        let in_sun = cares && self.clock.is_sunny() && self.world.sees_sky(eyes.cell)?;
+        let hunts = matches!(mob.task, Task::Hunt(_));
+        if in_sun && mob.species == Species::Spider {
+            // Spiders are peaceful in the light, but take a while to remember that.
+            if hunts && self.random.below(10) == 0 {
+                mob.give_up();
+            }
+            return Ok(true);
+        }
+        if in_sun && mob.motion.depth <= 0.0 && self.random.below(3) == 0 {
+            mob.set_fire(160);
+        }
+        if hunts {
+            return Ok(true);
+        }
+        let sight = mob.species.traits().sight;
+        let prey = nearest(mob, people, sight, |person| {
+            const SNEAKING: f32 = 0.8;
+            let sight = sight * if person.sneaks { SNEAKING } else { 1.0 };
+            person.is_prey && mob.motion.spot.square_to(&person.spot) < sight * sight
+        });
+        if let Some(person) = prey.copied()
+            && self.sees(mob, &person)
+        {
+            mob.start_hunting(person.slot, Hunt::MEMORY);
+        } else if in_sun && mob.burns() && mob.species == Species::Skeleton && !mob.is_going() {
+            self.seek_shade(mob)?;
+        }
+        Ok(true)
+    }
+
+    /// Lets a monster go to some place nearby that the sun doesn't reach.
+    fn seek_shade(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        const TRIES: usize = 3;
+        let from = mob.motion.spot.cell;
+        for _ in 0..TRIES {
+            let mut some = |most: i32| self.random.below(2 * most as u32) as i32 - most;
+            let at = Pos {
+                x: from.x + some(10),
+                y: from.y + some(3),
+                z: from.z + some(10),
+            };
+            if self.can_stand(at) && !self.world.sees_sky(at)? {
+                mob.head_for(at);
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether there is ground below a place and nothing in it.
+    fn can_stand(&mut self, at: Pos) -> bool {
+        let here = self.world.footing(at);
+        let is_free = here.height() == 0 && matches!(here.matter(), Matter::Plain | Matter::Tuft);
+        is_free && self.world.footing(at.next(Direction::Down)).height() > 0
+    }
+
+    fn sees(&mut self, mob: &Mob, person: &Person) -> bool {
+        let (mut eyes, mut other) = (mob.motion.spot, person.spot);
+        eyes.rise(mob.eyes());
+        other.rise(EYES);
+        let way = eyes.to(&other);
+        sight::first_block(&mut self.world, &eyes, way).is_none()
+    }
+
+    fn foe(mob: &Mob) -> Foe {
+        Foe {
+            id: mob.id.into(),
+            who: Who::Monster(mob.species),
+            at: mob.motion.spot,
+            disarms: false,
+        }
+    }
+
+    /// Lets a monster get angry at someone who hurt it, together with other zombies around.
+    pub(crate) fn provoke(&mut self, mob: &mut Mob, by: i32) {
+        const HEIGHT: f32 = 10.0;
+        let ticks = self.ticks;
+        let is_prey = |slot: &usize| {
+            let player = self.players[*slot].as_ref();
+            player.is_some_and(|player| player.id == by && player.is_prey(ticks))
+        };
+        let Some(slot) = (0..MAX_PLAYERS).find(is_prey) else {
+            return;
+        };
+        mob.start_hunting(slot, Hunt::ANGER);
+        if mob.species != Species::Zombie {
+            return;
+        }
+        let sight = mob.species.traits().sight;
+        for other in self.mobs.monsters_mut() {
+            let [x, y, z] = mob.motion.spot.to(&other.motion.spot);
+            let is_near = x.abs() < sight && y.abs() < HEIGHT && z.abs() < sight;
+            let is_free = other.dying == 0 && !matches!(other.task, Task::Hunt(_));
+            if other.species == mob.species && is_near && is_free {
+                other.start_hunting(slot, Hunt::ANGER);
+            }
+        }
+    }
+
+    /// Goes on with a hunt for one tick. Returns where the monster steps aside to.
+    #[inline(never)]
+    pub(crate) fn hunt(
+        &mut self,
+        mob: &mut Mob,
+        people: &People,
+    ) -> Result<Option<[f32; 2]>, Failed> {
+        let Task::Hunt(mut hunt) = mob.task else {
+            mob.swell = mob.swell.saturating_sub(1);
+            mob.set_mood(0);
+            return Ok(None);
+        };
+        let sight = mob.species.traits().sight;
+        let person = people[usize::from(hunt.slot)].filter(|person| {
+            let away = mob.motion.spot.square_to(&person.spot);
+            person.is_prey && away < sight * sight
+        });
+        let Some(person) = person else {
+            mob.give_up();
+            return Ok(None);
+        };
+        let ticks = self.ticks.wrapping_add(mob.id.into());
+        if ticks.is_multiple_of(Hunt::LOOKS) {
+            // Looking far takes long, and doesn't matter as much.
+            const CLOSE: f32 = 8.0 * 8.0;
+            let is_close = mob.motion.spot.square_to(&person.spot) < CLOSE;
+            if is_close || ticks.is_multiple_of(3 * Hunt::LOOKS) {
+                hunt.sees = self.sees(mob, &person);
+            }
+            hunt.missed = if hunt.sees { 0 } else { hunt.missed + 1 };
+            if hunt.missed > hunt.patience {
+                mob.give_up();
+                return Ok(None);
+            }
+        }
+        hunt.pause = hunt.pause.saturating_sub(1);
+        hunt.rest = hunt.rest.saturating_sub(1);
+        let mut aside = None;
+        match mob.species {
+            Species::Creeper => self.swell(mob, &mut hunt, &person)?,
+            Species::Skeleton => aside = self.aim(mob, &mut hunt, &person),
+            _ => self.pounce(mob, &mut hunt, &person),
+        }
+        mob.task = Task::Hunt(hunt);
+        Ok(aside)
+    }
+
+    /// Goes to a player.
+    fn chase(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) {
+        /// The way is only looked for again when there is something to gain, ...
+        const PAUSE: u8 = 10;
+        /// ... and not so often if the last one didn't lead there.
+        const LONG_PAUSE: u8 = 30;
+        let goal = person.spot.cell;
+        let [x, y, z] = mob.motion.spot.to(&person.spot);
+        let is_beside = x.abs().max(z.abs()) < 1.6 && y.abs() < 1.0;
+        let climbs = mob.species == Species::Spider;
+        if !mob.is_going() && (is_beside || climbs) {
+            mob.go_straight_to(goal);
+        }
+        let missed_by = |end: Pos| {
+            let far = (end.x - goal.x).abs().max((end.z - goal.z).abs());
+            far.max((end.y - goal.y).abs())
+        };
+        if hunt.rest == 0 && !is_beside {
+            let missed_by = mob.destination().map_or(2, missed_by);
+            if missed_by > 1 {
+                mob.head_for(goal);
+            }
+            hunt.rest = if missed_by > 4 { LONG_PAUSE } else { PAUSE };
+        }
+    }
+
+    /// How zombies and spiders attack.
+    fn pounce(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) {
+        const REACH: f32 = 0.828;
+        const HALF: f32 = 0.3;
+        const HEIGHT: f32 = 1.8;
+        const PAUSE: u8 = 20;
+        let [x, y, z] = mob.motion.spot.to(&person.spot);
+        let away = x * x + y * y + z * z;
+        let size = mob.size();
+        let reach = size.half + REACH + HALF;
+        let touches = x.abs().max(z.abs()) < reach && y < size.height && -y < HEIGHT;
+        if touches && hunt.sees && hunt.pause == 0 {
+            hunt.pause = PAUSE;
+            let id = mob.id.into();
+            self.news.publish(None, |p| {
+                const SWINGS: u8 = 0;
+                p.varint(ANIMATE);
+                p.varint(id);
+                p.u8(SWINGS);
+            });
+            let harm = mob.species.traits().harm;
+            let foe = Self::foe(mob);
+            let felt = self.hurt(person.slot, Cause::Monster, harm, Some(&foe));
+            if felt
+                && mob.burns()
+                && self.random.below(100) < 45
+                && let Some(player) = &mut self.players[person.slot]
+            {
+                const BURNS: u16 = 40;
+                player.body.fire = player.body.fire.max(BURNS);
+            }
+        }
+        let leaps = mob.species == Species::Spider
+            && mob.motion.on_ground
+            && (4.0..16.0).contains(&away)
+            && self.random.below(6) == 0;
+        if leaps {
+            const FAR: f32 = 0.4;
+            const HIGH: f32 = 0.4;
+            let long = root(x * x + z * z).max(0.01);
+            let speed = &mut mob.motion.speed;
+            speed[0] = speed[0] * 0.2 + x / long * FAR;
+            speed[2] = speed[2] * 0.2 + z / long * FAR;
+            speed[1] = HIGH;
+            mob.motion.on_ground = false;
+        }
+        let is_raised = mob.species == Species::Zombie && hunt.pause < PAUSE / 2;
+        mob.set_mood(if is_raised { mood::ATTACKS } else { 0 });
+        self.chase(mob, hunt, person);
+    }
+
+    /// How creepers attack.
+    fn swell(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) -> Result<(), Failed> {
+        const STARTS: f32 = 3.0 * 3.0;
+        const STOPS: f32 = 7.0 * 7.0;
+        const FUSE: u8 = 30;
+        let away = mob.motion.spot.square_to(&person.spot);
+        let swells = mob.is_in(mood::SWELLS);
+        if !hunt.sees || away >= if swells { STOPS } else { STARTS } {
+            mob.swell = mob.swell.saturating_sub(1);
+            mob.set_mood(0);
+            self.chase(mob, hunt, person);
+            return Ok(());
+        }
+        if !swells {
+            mob.stop();
+            mob.set_mood(mood::SWELLS);
+        }
+        if mob.swell == 0 {
+            let at = mob.motion.spot.exact();
+            self.play(SOUND_CREEPER_PRIMED, HOSTILE, at, 1.0, 0.5);
+        }
+        mob.swell = (mob.swell + 1).min(FUSE);
+        if mob.swell == FUSE && self.blast.is_over() {
+            mob.dying = DEATH + 1; // nothing is left of it
+            return self.explode(CREEPER, &Self::foe(mob));
+        }
+        Ok(())
+    }
+
+    /// How skeletons attack. Returns where to step to.
+    fn aim(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) -> Option<[f32; 2]> {
+        const FAR: f32 = 15.0 * 15.0;
+        const ENOUGH: i8 = 20;
+        const LOST: i8 = -60;
+        const DRAWN: u8 = 20;
+        const PAUSE: u8 = 40;
+        const TURNS: f32 = 30.0;
+        let [x, y, z] = mob.motion.spot.to(&person.spot);
+        let away = x * x + y * y + z * z;
+        if hunt.sees != (hunt.watched > 0) {
+            hunt.watched = 0;
+        }
+        hunt.watched = match hunt.sees {
+            true => hunt.watched.saturating_add(1),
+            false => hunt.watched.saturating_sub(1),
+        };
+        if away > FAR || hunt.watched < ENOUGH {
+            hunt.swayed = -1;
+            self.chase(mob, hunt, person);
+        } else {
+            hunt.swayed += 1;
+            mob.stop();
+        }
+        if hunt.swayed >= ENOUGH {
+            for side in &mut hunt.sides {
+                *side ^= self.random.below(10) < 3;
+            }
+            hunt.swayed = 0;
+        }
+
+        if hunt.draws > 0 {
+            hunt.draws = hunt.draws.saturating_add(1);
+            if !hunt.sees && hunt.watched < LOST {
+                hunt.draws = 0;
+            } else if hunt.sees && hunt.draws > DRAWN {
+                (hunt.draws, hunt.pause) = (0, PAUSE);
+                self.shoot_at(mob, person);
+            }
+        } else if hunt.pause == 0 && hunt.watched >= LOST {
+            hunt.draws = 1;
+        }
+        let draws = if hunt.draws > 0 { mood::DRAWS } else { 0 };
+        mob.set_mood(mood::ATTACKS | draws);
+
+        if hunt.swayed < 0 {
+            return None;
+        }
+        if away > FAR * 0.75 {
+            hunt.sides[1] = false;
+        } else if away < FAR * 0.25 {
+            hunt.sides[1] = true;
+        }
+        mob.turn_to(Turn::along(x, z), TURNS);
+        let ahead = mob.facing();
+        let [left, back] = hunt.sides.map(|side| if side { -1.0 } else { 1.0 });
+        // Both parts are equally fast.
+        const HALF: f32 = 0.707;
+        let way = [
+            (ahead[0] * back - ahead[1] * left) * HALF,
+            (ahead[1] * back + ahead[0] * left) * HALF,
+        ];
+        let mut next = mob.motion.spot;
+        next.shift(way);
+        Some(if self.can_stand(next.cell) {
+            way
+        } else {
+            ahead
+        })
+    }
+
+    fn shoot_at(&mut self, mob: &Mob, person: &Person) {
+        const SPEED: f32 = 1.6;
+        const SPREAD: f32 = 0.0172 * 6.0;
+        /// Where it aims at, from the feet.
+        const CHEST: f32 = 0.6;
+        let mut from = mob.motion.spot;
+        from.rise(mob.eyes() - 0.1);
+        let [x, y, z] = from.to(&person.spot);
+        let far = root(x * x + z * z);
+        // Arrows fall on the way.
+        let way = [x, y + CHEST + far * 0.2, z];
+        let long = root(way.iter().map(|c| c * c).sum()).max(0.01);
+        let mut luck = |spread: f32| {
+            let mut part = || self.random.below(1000) as f32 / 1000.0;
+            (part() - part()) * spread
+        };
+        let speed = way.map(|c| (c / long + luck(SPREAD)) * SPEED);
+        let harm = 2.0 + 0.22 + luck(0.574);
+        self.shoot(mob.id, from, speed, harm);
+        let pitch = 1.0 / (0.8 + self.random.below(400) as f32 / 1000.0);
+        let at = mob.motion.spot.exact();
+        self.play(SOUND_SKELETON_SHOOT, HOSTILE, at, 1.0, pitch);
+    }
+
+    /// Lets monsters appear in the dark.
+    #[inline(never)]
+    pub(crate) fn bring_monsters(&mut self, people: &People) -> Result<(), Failed> {
+        const EVERY: u32 = 4;
+        const PACK: u8 = 4;
+        if self.clock.peaceful || !self.ticks.is_multiple_of(EVERY) {
+            return Ok(());
+        }
+        let Some(place) = self.mobs.free_for_monster() else {
+            return Ok(());
+        };
+        if self.mobs.pack.left == 0 {
+            let online = people.iter().flatten().count();
+            let lucky = self.random.below(online as u32) as usize;
+            let Some(&person) = people.iter().flatten().nth(lucky) else {
+                return Ok(());
+            };
+            let share = (self.mobs.monster_limit / online).min(MOST_EACH);
+            if self.monsters_of(people, person.slot) >= share {
+                return Ok(());
+            }
+            let Some(at) = self.dark_place(&person)? else {
+                return Ok(());
+            };
+            let species = match self.random.below(390) {
+                0..100 => Species::Spider,
+                100..200 => Species::Skeleton,
+                200..300 => Species::Creeper,
+                _ => Species::Zombie,
+            };
+            self.mobs.pack = Pack {
+                species,
+                at,
+                left: PACK,
+            };
+        }
+        self.mobs.pack.left -= 1;
+        let Pack { species, at, left } = self.mobs.pack;
+        let mut at = at;
+        if left + 1 < PACK {
+            // The others are around the first one.
+            let Some(beside) = self.random_place(at, 5, 1) else {
+                return Ok(());
+            };
+            at = beside;
+        }
+        if self.is_haunted(at, species, people)? {
+            self.add_monster(place, species, at);
+        } else if left + 1 == PACK {
+            self.mobs.pack.left = 0;
+        }
+        Ok(())
+    }
+
+    fn monsters_of(&self, people: &People, slot: usize) -> usize {
+        let monsters = self.mobs.monsters();
+        monsters
+            .filter(|mob| owner(people, &mob.motion.spot) == Some(slot))
+            .count()
+    }
+
+    pub(crate) fn add_monster(&mut self, place: usize, species: Species, at: Pos) {
+        let is_young = species == Species::Zombie && self.random.below(20) == 0;
+        let record = Record {
+            species,
+            coat: Coat {
+                climate: Climate::Temperate,
+                colour: 0,
+                sheared: false,
+            },
+            spot: Spot::on(at),
+            yaw: Turn(self.random.below(1 << 16) as u16),
+            health: species.traits().health,
+            age: if is_young { NEW_BORN } else { 0 },
+        };
+        self.add(place, &record, crate::herds::Home::New);
+    }
+
+    /// Picks a place around a player where monsters might appear.
+    fn dark_place(&mut self, person: &Person) -> Result<Option<Pos>, Failed> {
+        /// Brighter than this, nothing appears under the open sky.
+        const TOO_BRIGHT: u8 = 8;
+        let mut side = || self.random.below(2 * REACH as u32 + 1) as i32 - REACH;
+        let Pos { x, z, .. } = person.spot.cell;
+        let (x, z) = (x + side(), z + side());
+        if self.ticks & 4 == 0 {
+            return self.built_place((x >> 4, z >> 4));
+        }
+        if self.clock.sky() >= TOO_BRIGHT {
+            return Ok(None);
+        }
+        let y = i32::from(self.world.terrain.column(x, z).ground) + 1;
+        Ok(self.random_place(Pos { x, y, z }, 5, 2))
+    }
+
+    /// Picks a place in a chunk where someone has built or dug. In the generated world, there is
+    /// nothing dark besides these.
+    fn built_place(&mut self, chunk: Chunk) -> Result<Option<Pos>, Failed> {
+        /// The fewer there are, the more often it finds nothing.
+        const MANY: u32 = 100;
+        const DEEPEST: i32 = 3;
+        let (mut found, mut count) = (None, 0);
+        let random = &mut self.random;
+        self.world.edits.for_each(chunk, |position, state| {
+            count += 1;
+            if random.below(count) == 0 {
+                found = Some((position, state));
+            }
+        })?;
+        let Some((position, state)) = found.filter(|_| self.random.below(MANY) < count) else {
+            return Ok(None);
+        };
+        let mut at = pos_of(chunk, position);
+        if state != AIR {
+            at = at.next(Direction::Up);
+        }
+        for _ in 0..DEEPEST {
+            if self.can_stand(at) {
+                return Ok(Some(at));
+            }
+            at = at.next(Direction::Down);
+        }
+        Ok(None)
+    }
+
+    /// Whether a monster can appear somewhere.
+    fn is_haunted(&mut self, at: Pos, species: Species, people: &People) -> Result<bool, Failed> {
+        let spot = Spot::on(at);
+        let away = |person: &Person| person.spot.square_to(&spot);
+        let nearest = people.iter().flatten().map(away).fold(f32::MAX, f32::min);
+        if !(NEAREST * NEAREST..GONE * GONE).contains(&nearest) || !self.can_stand(at) {
+            return Ok(false);
+        }
+        let below = Block::of(self.world.block(at.next(Direction::Down)));
+        let is_firm = below.has(flags::FULL) && below.has(flags::OPAQUE);
+        let size = species.traits().size;
+        if !is_firm || !Motion::new(spot).has_space(&mut self.world, size) {
+            return Ok(false);
+        }
+        self.is_dark(at)
+    }
+
+    /// Whether it is dark enough for monsters. Light from blocks also goes through walls here, and
+    /// so does daylight for a few blocks, because it would take too long to follow it.
+    fn is_dark(&mut self, at: Pos) -> Result<bool, Failed> {
+        const ANY: u8 = 1;
+        let sky = self.clock.sky();
+        let most = self.random.below(8) as u8;
+        if self.world.sees_sky(at)? {
+            if sky > most || self.random.below(32) < 15 {
+                return Ok(false);
+            }
+        } else if sky > most + 4 && self.is_near_daylight(at)? {
+            return Ok(false);
+        }
+        Ok(!self.world.is_near_light(at, ANY)?)
+    }
+
+    fn is_near_daylight(&mut self, at: Pos) -> Result<bool, Failed> {
+        const AROUND: [[i32; 2]; 16] = [
+            [2, 0],
+            [0, 2],
+            [-2, 0],
+            [0, -2],
+            [5, 0],
+            [0, 5],
+            [-5, 0],
+            [0, -5],
+            [3, 3],
+            [-3, 3],
+            [3, -3],
+            [-3, -3],
+            [8, 0],
+            [0, 8],
+            [-8, 0],
+            [0, -8],
+        ];
+        for [x, z] in AROUND {
+            let beside = Pos {
+                x: at.x + x,
+                z: at.z + z,
+                ..at
+            };
+            if self.world.sees_sky(beside)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+const _: () = assert!(MAX_ANIMALS + MAX_MONSTERS == MAX_MOBS);
+const _: () = assert!(Hunt::ANGER / Hunt::LOOKS <= u8::MAX as u32);
+const _: () = assert!(Footing::FULL == 16);
