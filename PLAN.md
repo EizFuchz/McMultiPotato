@@ -56,6 +56,14 @@ Not released. Board 1 runs it.
 | Free on the stack at the deepest calls | 2.7 KB | 3.2 KB |
 | Size of the firmware | 1,083 KB | 1,092 KB |
 
+**Tried with four simulated players on board 1:**
+
+| Check | Result |
+|---|---|
+| One hour of building, digging, riding, fighting and TNT, with everything up to boats | 14,920 actions, 7,578 blocks compared after joining again, none lost or different. 99% of all ticks are late by at most 14 ms |
+| A minute of fire, one in the sea and one with arrows, and two of brewing and potions | the same as on the PC, and no problems. The original's own code reads everything that one player was sent |
+| Sending a chunk of the sea, with plants | 3.5 ms on average, 1.0 KB |
+
 **Not tried:** four data lines for the flash chip instead of two. That needs a permanent setting in the chip, which is different for each manufacturer.
 
 An hour with four players who fly, build, fight, open chests and light TNT, on board 1: 55 visits, 8,897 changes and 205 explosions without a mistake. 99% of ticks were at most 13 ms late, the latest 93 ms.
@@ -245,7 +253,7 @@ What is missing: animals and monsters don't glow. Wind charging, weaving, oozing
 | Everything that can be brewed out of a bottle of water | 135 bottles: each potion except luck, to drink, to throw and to linger |
 | All 46 potions, drunk by a player | each effect has the right strength and duration |
 | Four simulated players brew five steps each, and drink and throw 230 potions in between, on the PC | everything came out as it should |
-| Four simulated players shoot 88 arrows of all kinds at each other for a minute, and throw 22 lingering potions, on the PC | nothing went wrong |
+| Four simulated players shoot 96 arrows of all kinds at each other for a minute, and throw 22 lingering potions, on the PC | nothing went wrong |
 | The original's own code reads everything that one player was sent in both | no mistakes |
 | Free on the stack at the deepest calls | 1.8 KB. Changes are planned in a function of their own now, which also made the firmware 5 KB smaller |
 | Size of the firmware | 1,197 of 1,280 KB: 10 KB more |
