@@ -3,8 +3,8 @@
 mod common;
 
 use common::{
-    client::Ram,
-    site::{At, Site, above, put},
+    client::{Ram, TestClient, start},
+    site::{At, Site, above, click, look, put},
 };
 use mc_core::{
     blocks::Pos,
@@ -156,4 +156,55 @@ fn items_stay_on_top_of_low_blocks() {
         assert_eq!(*stack, other);
         assert!((from[1] - to[1]).abs() < 0.001, "{stack:?} {from:?} {to:?}");
     }
+}
+
+/// Before an update, the board stores what just happened. Without that, it takes some seconds.
+#[test]
+fn a_planned_restart_loses_nothing() {
+    const TAKE: (i16, u8, i32) = (36, 0, 0);
+    const GRID: (i16, u8, i32) = (1, 0, 0);
+    const TO_CHEST: (i16, u8, i32) = (54, 0, 1);
+    const FROM_CHEST: (i16, u8, i32) = (0, 0, 1);
+    let flash = Ram::new();
+    let mut site = Site::on(&flash);
+    let (chest, away) = (site.beside(2, 1, 0), site.beside(-4, 0, 4));
+    put(&site.game, chest, block::CHEST);
+    // Some wood lies in the crafting grid, some stone in an open chest, and dirt still falls.
+    site.give(36, OAK_LOG, 9);
+    click(&mut site.client, [0, 0], TAKE, &[], (0, 0));
+    click(&mut site.client, [0, 0], GRID, &[], (0, 0));
+    assert_eq!(site.count(OAK_LOG), 0);
+    site.give(36, STONE, 12);
+    site.client.stand(above(site.beside(1, 0, 1)), 90.0, 0.0);
+    site.client.click(chest, 1, [0.5; 3]);
+    site.client.read();
+    click(&mut site.client, [1, 0], TO_CHEST, &[], (0, 0));
+    assert_eq!(site.count(STONE), 0);
+    drop(&site, away, Stack::new(DIRT.into(), 7));
+    site.client.wait(1);
+    site.game.borrow_mut().store_all();
+
+    let game = start(&flash);
+    let _client = TestClient::enter(&game, "Tester_1");
+    let at = game.borrow().players[0].as_ref().unwrap().at;
+    assert_eq!(at, above(site.beside(1, 0, 1)));
+
+    let mut site = Site::on(&flash);
+    assert_eq!(look(&site.game, chest), block::CHEST);
+    site.client.click(chest, 1, [0.5; 3]);
+    site.client.read();
+    click(&mut site.client, [1, 0], FROM_CHEST, &[], (0, 0));
+    assert_eq!(site.count(STONE), 12);
+    let on_ground = |item: u16| {
+        let lies = lies(&site);
+        let same = lies.iter().filter(|(stack, _)| stack.item == item);
+        same.map(|(stack, _)| u32::from(stack.count)).sum::<u32>()
+    };
+    assert_eq!(on_ground(DIRT), 7);
+    assert_eq!(site.count(OAK_LOG) + on_ground(OAK_LOG), 9);
+    pass(&mut site, 3);
+    let fallen = lies(&site)
+        .into_iter()
+        .find(|(stack, _)| stack.item == DIRT);
+    assert_eq!(fallen.unwrap().1[1], f64::from(away.1 + 1));
 }

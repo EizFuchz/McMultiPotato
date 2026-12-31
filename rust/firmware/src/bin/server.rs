@@ -11,7 +11,7 @@ use embassy_net::{Stack, StackResources, tcp::TcpSocket};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_backtrace as _;
-use esp_hal::{clock::CpuClock, rtc_cntl::Rwdt, timer::timg::TimerGroup};
+use esp_hal::{clock::CpuClock, rtc_cntl::Rwdt, system::software_reset, timer::timg::TimerGroup};
 use firmware::{
     chunks, names, restart, settings,
     status::{self, write_all},
@@ -142,6 +142,10 @@ async fn tidy_up(shared: &'static SharedMutex) {
         for _ in 0..5 {
             Timer::after_millis(100).await;
             let _ = shared.lock().await.game.make_space();
+            if restart::is_due() {
+                shared.lock().await.game.store_all();
+                software_reset();
+            }
         }
         let _ = shared.lock().await.game.tidy_up();
     }

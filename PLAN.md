@@ -277,7 +277,14 @@ What is missing: names, and that each repair costs more than the last one, becau
 - **Their 5 minutes start again** after a restart.
 - **A power cut right after picking something up** can leave it in both places or in none, because players are stored separately, about every 32 seconds.
 
-It leaves 1.6 KB of the stack free, and the firmware is 1 KB larger, 1,200 of 1,280 KB.
+**An update over Wi-Fi loses nothing any more.** Right before the restart, all players leave and everything is stored: where they are, what they carry, open chests, furnaces, animals, boats and items on the ground. Before, up to 32 seconds could be lost. This works from the update after this one, because the old version does the storing.
+
+| Check | Result |
+|---|---|
+| Six stacks on the ground, the PC server is killed and started again | all there, in the same places |
+| A restart as after an update, in a test: wood in the crafting grid, stone in an open chest, dirt that still falls | all of it is there, and the player is in the right place |
+| Free on the stack at the deepest calls | 1.6 KB |
+| Size of the firmware | 1,201 of 1,280 KB: 2 KB more |
 
 **Fixed: the PC version sometimes closed a connection for no reason.** Windows can report that reading "is still in progress" when nothing has come yet. Boards don't have this problem.
 
@@ -1030,7 +1037,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,200 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,201 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

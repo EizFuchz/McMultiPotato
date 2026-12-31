@@ -24,7 +24,7 @@ use esp_hal::peripherals::FLASH;
 use log::{info, warn};
 use mc_core::{checksum::crc32, settings::KEY_BYTES};
 
-use crate::status;
+use crate::{restart, status};
 
 const PORT: u16 = 5003;
 const SECTOR: usize = 4096;
@@ -78,7 +78,7 @@ pub async fn serve(
                     socket.close();
                     let _ = socket.flush().await;
                     Timer::after(Duration::from_millis(500)).await;
-                    esp_hal::system::software_reset();
+                    restart::soon().await;
                 }
                 Err(reason) => {
                     warn!("Update refused: {reason}");

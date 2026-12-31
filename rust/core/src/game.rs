@@ -36,7 +36,7 @@ use crate::{
     leaves::holds_leaves,
     loose::{BATCHES, Loose, Pile},
     mining::{self, Random},
-    mobs::Mobs,
+    mobs::{MAX_ANIMALS, Mobs},
     places::{self, Condition, Place},
     shots::Shots,
     terrain::Terrain,
@@ -591,6 +591,26 @@ impl<'a, F: Flash> Game<'a, F> {
     /// Stores how a player is doing, and what they have open. Both at the same time, because items
     /// may have moved from one to the other.
     #[inline(never)]
+    /// Stores everything right before a restart. All players leave.
+    pub fn store_all(&mut self) {
+        for slot in 0..MAX_PLAYERS {
+            self.leave(slot);
+        }
+        // If something fails, the rest is still worth trying.
+        let _ = self.clock.store(&mut self.world.edits);
+        let _ = self.boats.store(&mut self.world.edits, true);
+        self.pile.settle();
+        for batch in 0..BATCHES {
+            let _ = self.pile.store(&mut self.world.edits, batch);
+        }
+        for furnace in 0..MAX_FURNACES {
+            let _ = (self.containers).save_furnace(&mut self.world.edits, furnace);
+        }
+        for _ in 0..MAX_ANIMALS {
+            let _ = self.store_next_mob();
+        }
+    }
+
     pub(crate) fn save(&mut self, slot: usize) -> Result<(), Failed> {
         self.store_closed(slot)?;
         let Some(player) = &self.players[slot] else {

@@ -307,6 +307,14 @@ impl Pile {
         Ok(())
     }
 
+    /// Lets everything be stored next time, also what still falls.
+    pub(crate) fn settle(&mut self) {
+        for item in self.items.iter_mut().flatten() {
+            item.age = item.age.max(SETTLED);
+            item.resting = true;
+        }
+    }
+
     /// Stores a part of the items, if some of them have come to rest or are gone.
     #[inline(never)]
     pub(crate) fn store<F: Flash>(
