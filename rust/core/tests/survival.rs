@@ -1015,3 +1015,27 @@ fn tools_change_blocks() {
         upper + COPPER_DOOR - WAXED_COPPER_DOOR
     );
 }
+
+#[test]
+fn a_lot_of_sand_falls_at_once() {
+    let mut site = Site::new();
+    let places = |from: i32| {
+        let across = (-3..3).flat_map(|x| (-3..3).map(move |z| (x, z)));
+        across.flat_map(move |(x, z)| (0..8).map(move |y| (x, from + y, z)))
+    };
+    for (x, y, z) in places(4) {
+        put(&site.game, site.beside(x, y, z), block::SAND);
+    }
+    let standing = above(site.beside(4, 0, 0));
+    site.client.stand(standing, 90.0, 0.0);
+    site.client.command("gamemode creative");
+    site.client.dig(site.beside(2, 4, 0));
+    site.client.wait(400);
+    for (x, y, z) in places(4).filter(|place| place.1 > 8) {
+        let at = site.beside(x, y, z);
+        assert_eq!(look(&site.game, at), block::AIR, "{x} {y} {z}");
+    }
+    let is_sand =
+        |&(x, y, z): &(i32, i32, i32)| look(&site.game, site.beside(x, y, z)) == block::SAND;
+    assert_eq!(places(1).filter(is_sand).count(), 6 * 6 * 8 - 1);
+}

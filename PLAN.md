@@ -51,6 +51,8 @@ Not released yet, and still to be tried with a real client. Tested with simulate
 - **Put plants into flower pots, carve pumpkins with shears, put lily pads on water, and pick glow berries.**
 - **Others hear and see it**, also what tools do to blocks.
 - **Long chains of blocks fall completely.** Before, at most 32 blocks could change at once, and the rest of a taller cactus stayed in the air.
+- **Scaffolding collapses completely,** with everything on it, and leaves all of its items behind.
+- **Any amount of sand can fall.** In v0.6.0, once 24 blocks were about to fall at the same moment, each waited for the others, and nothing fell anymore until the next restart.
 
 Fire itself is still missing: flint and steel only light what is made for it.
 
@@ -66,14 +68,17 @@ Fire itself is still missing: flint and steel only light what is made for it.
 
 | Check | Result |
 |---|---|
-| Four players at night on the board, with up to 9 monsters around each | 99% of ticks at most 39 ms late, the latest 58 ms |
-| Two players who build at random, 1,500 actions on the board | half of them confirmed within 25 ms, all within 132 ms, and both see the same |
-| A simulated player who uses everything new on the board | half of the 127 actions confirmed within 30 ms, all within 94 ms |
+| Four players at night on the board, with up to 9 monsters around each | 99% of ticks at most 22 ms late, the latest 68 ms |
+| Two players who build at random, 1,000 actions on the board | half of them confirmed within 23 ms, 99% within 75 ms, all within 182 ms, and both see the same |
+| Scaffolding with 517 pieces collapses on the board | gone after 0.2 s, one tick up to 183 ms late |
+| A simulated player who uses everything new on the board | half of the 127 actions confirmed within 16 ms, all within 77 ms |
 | Signs and campfires, read by the original game's code | 22 packets, no errors |
 | A world from v0.6.0 | unchanged, apart from grass that grew |
-| Deepest calls on the first core | need 13.0 of the 17.0 KB of stack |
-| Size of the firmware | 1,214 of the 1,280 KB it can have: 95 less through the setting, 65 more for what is new |
+| Deepest calls on the first core | need 13.7 of the 16.6 KB of stack |
+| Size of the firmware | 1,227 of the 1,280 KB it can have: 95 less through the setting, 78 more for what is new |
 
+- **Scaffolding is worked out in one go.** In the original game, every piece counts up its distance step by step when the support is gone, until it is too far away. Here, that read the same pages of the flash up to 10,900 times in one tick, and everyone had to wait for almost a second. But a change never matters more than 6 steps to the side. So the server looks up a box around it once, works out all distances from below to above, and stores the result together. That takes about 300 reads instead of 94,000 for 518 pieces.
+- **Looking up a block remembers its neighbours.** The search for one block goes through the changes in its chunk, the newest first, and stops when it finds it. It passes many neighbours on the way, which are often needed next. A cache of 1.1 KB keeps them now. In a comparison with the same actions of four players, 99% of actions need at most 14 instead of 23 ms for reading. A first version always read to the end, to know all neighbours at once. Actions got faster, but ticks had to read 45% more.
 - **Texts of signs come after the chunk.** The client forgets them whenever it gets the block again, and that happens twice: with the chunk, and when it works out the light once more.
 - **Every stored change is looked at when a chunk is sent**, to find signs. Now the server only compares the number with four ranges, instead of asking what block it is. At night, in one run each, 99% of ticks were at most 39 instead of 46 ms late, and the latest 58 instead of 146 ms.
 - **A real sign or campfire was not needed to check the data:** the original game's code loaded what the server sent, as its client does, and shows the same texts and food.
@@ -631,7 +636,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,214 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,227 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

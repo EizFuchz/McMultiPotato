@@ -2,14 +2,19 @@
 
 mod common;
 
+use std::collections::HashMap;
+
 use common::client::{Packet, Ram, SharedGame, TestClient, start};
 use mc_core::{
     blocks::{Block, Blocks, FIRST_HEAD, Pos, Property, item_for},
     bytes::{Put, Reader},
     generated::{
         blocks::{BLOCKS, ITEMS},
-        ids::{block, packet::play},
+        ids::{block, item, packet::play},
     },
+    inventory::Stack,
+    mining::Random,
+    world::Grid,
 };
 
 const NORTH: i32 = 2;
@@ -1254,4 +1259,271 @@ fn players_keep_their_items() {
     assert_eq!(slots.len(), 6);
     assert!(!slots.iter().any(|s| s.0 == 38 || s.0 == 45));
     assert_eq!(selected, None, "the first place is the usual one");
+}
+
+/// Scaffolding in a box above a stone floor, and what the original's rules make of it.
+struct Scaffold {
+    corner: At,
+    size: At,
+}
+
+impl Scaffold {
+    fn places(&self) -> impl Iterator<Item = At> + use<> {
+        let ((x, y, z), (sx, sy, sz)) = (self.corner, self.size);
+        let across = move |y| (0..sx).flat_map(move |i| (0..sz).map(move |j| (x + i, y, z + j)));
+        (0..sy).flat_map(move |i| across(y + i))
+    }
+
+    /// The distance of every piece from its support, starting from nothing. 7 is too far.
+    fn distances(&self, game: &SharedGame) -> HashMap<At, u8> {
+        let is_piece = |at| Block::of(look(game, at)).default == block::SCAFFOLDING;
+        let pieces: Vec<At> = self.places().filter(|&at| is_piece(at)).collect();
+        let mut distances: HashMap<At, u8> = pieces.iter().map(|&at| (at, 7)).collect();
+        // From below to above, and in each layer at most six steps to the side.
+        for layer in pieces.chunk_by(|a, b| a.1 == b.1) {
+            for &at in layer {
+                let below = step(at, DOWN);
+                let stands = look(game, below) == block::STONE;
+                let below = distances.get(&below).copied();
+                distances.insert(at, below.unwrap_or(if stands { 0 } else { 7 }));
+            }
+            for _ in 0..6 {
+                for &at in layer {
+                    let beside = [NORTH, EAST, SOUTH, WEST].map(|side| step(at, side));
+                    let beside = beside.iter().filter_map(|at| distances.get(at));
+                    let nearest = beside.min().map_or(7, |distance| distance + 1);
+                    let distance = distances.get_mut(&at).unwrap();
+                    *distance = nearest.min(*distance);
+                }
+            }
+        }
+        distances
+    }
+
+    /// Puts it up from what is wanted, without the pieces that would break.
+    fn build(&self, game: &SharedGame, wanted: impl Fn(At) -> bool) {
+        let (x, y, z) = self.corner;
+        let block = Block::of(block::SCAFFOLDING);
+        for at in self.places() {
+            if at.1 == y {
+                put(game, (at.0, y - 1, at.2), block::STONE);
+            }
+            if wanted((at.0 - x, at.1 - y, at.2 - z)) {
+                put(game, at, block.default);
+            }
+        }
+        let distances = self.distances(game);
+        for (&at, &distance) in &distances {
+            let is_bottom = distance > 0 && !distances.contains_key(&step(at, DOWN));
+            let state = block.with(block.default, Property::Distance, distance);
+            let state = block.with(state, Property::Bottom, u8::from(!is_bottom));
+            put(game, at, if distance < 7 { state } else { block::AIR });
+        }
+    }
+
+    /// How many pieces there are, how many of them should have broken, and how many have a wrong
+    /// distance.
+    fn check(&self, game: &SharedGame) -> (usize, usize, usize) {
+        let distances = self.distances(game);
+        let is_wrong = |at| value(look(game, at), Property::Distance) != distances[&at];
+        let floating = distances
+            .values()
+            .filter(|&&distance| distance == 7)
+            .count();
+        let wrong = distances.keys().filter(|&&at| is_wrong(at)).count();
+        (distances.len(), floating, wrong)
+    }
+}
+
+/// Digs a piece of scaffolding from next to it.
+fn dig_piece(site: &mut Site, at: At) {
+    let [x, y, z] = [at.0, at.1, at.2].map(f64::from);
+    site.client.stand([x + 0.5, y, z + 2.5], 180.0, 0.0);
+    site.client.dig(at);
+    site.client.read();
+}
+
+#[test]
+fn big_scaffolding_breaks_completely() {
+    let diamond = |x: i32, z: i32| (x - 6).abs() + (z - 6).abs() <= 6;
+    let is_middle = |x: i32, z: i32| (x, z) == (6, 6);
+    let are_beside = |x: i32, z: i32| (4..8).contains(&x) && (4..8).contains(&z);
+    type Shape<'a> = (&'a str, usize, &'a dyn Fn(At) -> bool);
+    let shapes: [Shape; 4] = [
+        ("a tower", 12, &|(x, _, z)| is_middle(x, z)),
+        ("a platform", 96, &|(x, y, z)| {
+            is_middle(x, z) || y == 5 && diamond(x, z)
+        }),
+        ("many platforms", 852, &|(x, y, z)| {
+            is_middle(x, z) || y > 1 && diamond(x, z)
+        }),
+        ("towers side by side", 144, &|(x, y, z)| {
+            are_beside(x, z) && y < 9
+        }),
+    ];
+    for (name, size, shape) in shapes {
+        let mut site = Site::new();
+        let (x, y, z) = site.stone;
+        let scaffold = Scaffold {
+            corner: (x - 6, y + 1, z - 12),
+            size: (13, 12, 13),
+        };
+        scaffold.build(&site.game, shape);
+        assert_eq!(scaffold.check(&site.game), (size, 0, 0), "{name}");
+        let bottom = scaffold.places().take(13 * 13);
+        for at in bottom {
+            if look(&site.game, at) != block::AIR {
+                dig_piece(&mut site, at);
+            }
+        }
+        site.client.wait(100);
+        assert_eq!(scaffold.check(&site.game), (0, 0, 0), "{name}");
+    }
+}
+
+#[test]
+fn only_scaffolding_with_support_stays() {
+    let mut random = Random::new(7);
+    let mut broken = 0;
+    for round in 0..40 {
+        let mut site = Site::new();
+        let (x, y, z) = site.stone;
+        let scaffold = Scaffold {
+            corner: (x - 10, y + 1, z - 10),
+            size: (20, 6, 20),
+        };
+        let columns: Vec<u32> = (0..400).map(|_| random.below(100)).collect();
+        let layers: Vec<u32> = (0..6).map(|_| random.below(100)).collect();
+        let holes: Vec<u32> = (0..2400).map(|_| random.below(100)).collect();
+        scaffold.build(&site.game, |(x, y, z)| {
+            let is_column = columns[(20 * x + z) as usize] < 4;
+            let hole = holes[(400 * y + 20 * x + z) as usize];
+            is_column || hole < layers[y as usize]
+        });
+        // Most pieces that stand on the ground, and some others.
+        for (i, at) in scaffold.places().enumerate() {
+            let chance = if i < 400 { 90 } else { 2 };
+            let is_piece = Block::of(look(&site.game, at)).default == block::SCAFFOLDING;
+            if is_piece && random.below(100) < chance {
+                dig_piece(&mut site, at);
+            }
+        }
+        let before = scaffold.check(&site.game);
+        site.client.wait(200);
+        let (left, floating, wrong) = scaffold.check(&site.game);
+        assert_eq!((floating, wrong), (0, 0), "round {round}, {left} left");
+        broken += before.0 - left;
+    }
+    println!("{broken} pieces broke after the last one was dug away");
+    assert!(broken > 1000);
+}
+
+#[test]
+fn everything_on_scaffolding_comes_down_with_it() {
+    let mut site = Site::new();
+    let (x, y, z) = site.stone;
+    let scaffold = Scaffold {
+        corner: (x - 6, y + 1, z - 12),
+        size: (13, 7, 13),
+    };
+    let is_in_reach = |x: i32, z: i32| (x - 6).abs() + (z - 6).abs() <= 6;
+    scaffold.build(&site.game, |(x, y, z)| {
+        (x, z) == (6, 6) && y < 5 || y == 4 && is_in_reach(x, z)
+    });
+    let (cx, cy, cz) = scaffold.corner;
+    let platform = (0..13).flat_map(|i| (0..13).map(move |j| (i, j)));
+    let platform: Vec<At> = platform
+        .filter(|&(i, j)| is_in_reach(i, j))
+        .map(|(i, j)| (cx + i, cy + 4, cz + j))
+        .collect();
+    let lantern = Block::of(block::LANTERN);
+    let lantern = lantern.with(lantern.default, Property::Hanging, 0);
+    for (i, &at) in platform.iter().enumerate() {
+        match i % 8 {
+            0 => put(&site.game, step(at, UP), block::TORCH),
+            _ => put(&site.game, step(at, UP), block::SAND),
+        }
+        if i % 8 == 4 && at.0 != cx + 6 {
+            put(&site.game, step(at, DOWN), lantern);
+        }
+    }
+    let pieces = scaffold.check(&site.game).0;
+    site.client.command("gamemode survival");
+    dig_piece(&mut site, scaffold.places().nth(6 * 13 + 6).unwrap());
+    site.client.wait(1);
+    let digs = site.client.wait(200);
+    assert!(!digs.is_empty());
+    assert_eq!(scaffold.check(&site.game), (0, 0, 0));
+    let mut sand = 0;
+    for (i, &at) in platform.iter().enumerate() {
+        assert_eq!(look(&site.game, step(at, DOWN)), block::AIR, "a lantern");
+        assert_eq!(look(&site.game, step(at, UP)), block::AIR);
+        let ground = look(&site.game, (at.0, cy, at.2));
+        assert!(ground == block::SAND || i % 8 == 0 && ground == block::AIR);
+        sand += usize::from(ground == block::SAND);
+    }
+    assert_eq!(sand, platform.len() - platform.len().div_ceil(8));
+    // The player may have picked up some of it.
+    let game = site.game.borrow();
+    let count = |stack: Stack| match stack.item == item::SCAFFOLDING {
+        true => usize::from(stack.count),
+        false => 0,
+    };
+    let lying = game.pile.items().iter().flatten();
+    let lying: usize = lying.map(|loose| count(loose.stack)).sum();
+    let player = game.players[0].as_ref().unwrap();
+    let carried: usize = (0..46).map(|i| count(player.inventory.get(i))).sum();
+    assert_eq!(lying + carried, pieces);
+}
+
+#[test]
+fn the_world_remembers_the_right_blocks() {
+    let game = start(&Ram::new());
+    let world = &mut game.borrow_mut().world;
+    let (x, y, z) = world.terrain.spawn();
+    let mut random = Random::new(3);
+    let mut changed = HashMap::new();
+    let mut corner = [x, y, z];
+    for round in 0..60_000 {
+        if round % 500 == 0 {
+            // Near the ground, and at the borders of chunks.
+            corner = [x, y, z].map(|c| c + random.below(40) as i32 - 20);
+        }
+        let mut near = |c: i32| c + random.below(11) as i32;
+        let at = Pos {
+            x: near(corner[0]),
+            y: near(corner[1]),
+            z: near(corner[2]),
+        };
+        match random.below(40) {
+            0..4 => {
+                let state = [block::AIR, block::STONE, block::SAND][random.below(3) as usize];
+                world.set(at, state).unwrap();
+                changed.insert((at.x, at.y, at.z), state);
+            }
+            4 => {
+                let mut grid = Grid::new(at, [5, 3, 4]);
+                for i in 0..random.below(20) as i32 {
+                    let at = Pos {
+                        x: at.x + i % 5,
+                        y: at.y + i % 3,
+                        z: at.z + i % 4,
+                    };
+                    grid.set(at, 1);
+                    changed.insert((at.x, at.y, at.z), block::DIRT);
+                }
+                world.fill(&grid, &[block::DIRT]).unwrap();
+            }
+            _ => {
+                let generated = world.terrain.block(at.x, at.y, at.z);
+                let expected = changed.get(&(at.x, at.y, at.z)).unwrap_or(&generated);
+                assert_eq!(world.block(at), *expected, "{at:?} in round {round}");
+            }
+        }
+    }
+    let top = Pos { x, y: 319, z };
+    assert_eq!(world.block(top), block::AIR);
+    assert_eq!(world.block(Pos { y: -64, ..top }), block::BEDROCK);
+    assert_eq!(world.block(Pos { y: 320, ..top }), block::AIR);
+    assert_eq!(world.block(Pos { y: -65, ..top }), block::AIR);
 }

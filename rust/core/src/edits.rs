@@ -453,6 +453,26 @@ impl<'a, F: Flash> Edits<'a, F> {
         Ok(review)
     }
 
+    /// Goes through the changes in a chunk like [`Edits::for_each`], but stops after the page with
+    /// a change for which `is_wanted` returns true. Returns whether there was one.
+    pub fn search(
+        &mut self,
+        chunk: Chunk,
+        mut is_wanted: impl FnMut(u32, u16) -> bool,
+    ) -> Result<bool, Failed> {
+        let mut walk = Walk::new(chunk);
+        while let Some(page) = self.next(&mut walk)? {
+            let mut found = false;
+            for word in changes(&page.words) {
+                found |= is_wanted(word / STATES, (word % STATES) as u16);
+            }
+            if found {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Calls `found` with the position and state of every change in a chunk, the newest first.
     /// Only the first one for each position counts.
     pub fn for_each(

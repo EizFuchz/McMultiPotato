@@ -103,28 +103,25 @@ impl FallingBlocks {
         self.blocks[place] = block;
     }
 
-    /// Whether there is space for one more.
-    pub fn has_space(&self) -> bool {
-        self.blocks.iter().any(Option::is_none)
-    }
-
-    /// Lets a block fall soon, if there is space.
-    pub fn add(&mut self, at: Pos) {
+    /// Lets a block fall soon. Returns whether there was space for it.
+    pub fn add(&mut self, at: Pos) -> bool {
         let waits = |block: &Falling| block.id == 0 && block.at == at;
         if self.blocks.iter().flatten().any(waits) {
-            return;
+            return true;
         }
-        if let Some(place) = self.blocks.iter_mut().find(|place| place.is_none()) {
-            *place = Some(Falling {
-                id: 0,
-                state: AIR,
-                at,
-                height: 0.0,
-                speed: 0.0,
-                from: at.y,
-                delay: DELAY,
-            });
-        }
+        let Some(place) = self.blocks.iter_mut().find(|place| place.is_none()) else {
+            return false;
+        };
+        *place = Some(Falling {
+            id: 0,
+            state: AIR,
+            at,
+            height: 0.0,
+            speed: 0.0,
+            from: at.y,
+            delay: DELAY,
+        });
+        true
     }
 }
 

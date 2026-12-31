@@ -832,8 +832,7 @@ impl<'a, F: Flash> Game<'a, F> {
                 continue;
             };
             if block.id == 0 {
-                // The next one above needs a place too.
-                let starts = block.is_due() && self.falling.has_space();
+                let starts = block.is_due();
                 self.falling.put(place, Some(block));
                 if starts {
                     result = result.and(self.start_falling(place, block));
@@ -929,15 +928,24 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Lets blocks around a change fall if they have nothing below them now.
     fn loosen(&mut self, changed: Pos) {
+        let mut has_scaffolding = false;
         let sides = Direction::ALL.into_iter().skip(1); // all but the one below
         for at in [changed]
             .into_iter()
             .chain(sides.map(|side| changed.next(side)))
         {
-            if falling::is_loose(self.world.block(at)) && self.has_nothing_below(at) {
-                self.falling.add(at);
+            if self.has_to_fall(at) && !self.falling.add(at) {
+                self.later.look_through((at.x >> 4, at.z >> 4));
             }
+            has_scaffolding = has_scaffolding || self.is_loose_scaffolding(at);
         }
+        if has_scaffolding {
+            self.later.note_scaffolding(changed);
+        }
+    }
+
+    pub(crate) fn has_to_fall(&mut self, at: Pos) -> bool {
+        falling::is_loose(self.world.block(at)) && self.has_nothing_below(at)
     }
 
     /// Hunger, and everything around the player that hurts.

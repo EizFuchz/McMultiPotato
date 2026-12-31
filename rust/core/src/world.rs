@@ -60,7 +60,16 @@ impl<'a, F: Flash> World<'a, F> {
     /// Stores many blocks at once. Those with the number `n` in the box get the state `n - 1`.
     pub fn fill(&mut self, grid: &Grid, states: &[u16]) -> Result<(), Failed> {
         let changes = || (grid.iter()).map(|(at, number)| (at, states[usize::from(number) - 1]));
-        store(&mut self.edits, &mut self.recent, grid.chunks(), changes)?;
+        self.store(grid.chunks(), changes)
+    }
+
+    /// Stores many blocks at once, which must all be in these chunks.
+    pub(crate) fn store<I: Iterator<Item = (Pos, u16)>>(
+        &mut self,
+        chunks: impl Iterator<Item = Chunk>,
+        changes: impl Fn() -> I,
+    ) -> Result<(), Failed> {
+        store(&mut self.edits, &mut self.recent, chunks, &changes)?;
         changes().for_each(|(at, state)| {
             self.area.note(at, state);
             self.ground.note(at, state);
@@ -207,25 +216,44 @@ pub(crate) fn chunks(corner: Pos, size: [i32; 3]) -> impl Iterator<Item = Chunk>
 }
 
 impl<F: Flash> Blocks for World<'_, F> {
+    #[inline(never)] // saves stack where this is called
     fn block(&mut self, at: Pos) -> u16 {
         if !at.is_in_world() {
             return AIR;
         }
-        if let Some(state) = self.recent.get(at) {
-            return state;
-        }
-        let stored = self.edits.get(at.x, at.y, at.z);
-        let state = match stored {
-            Ok(Some(state)) => state,
-            _ => {
-                self.columns = self.columns.wrapping_add(PILLAR);
-                self.terrain.block(at.x, at.y, at.z)
+        let wanted = position(at.x, at.y, at.z);
+        let place = place_in_cube(wanted);
+        let states = self.recent.cube(at);
+        if states[place] == UNKNOWN {
+            let found = self
+                .edits
+                .search((at.x >> 4, at.z >> 4), |position, state| {
+                    let other = &mut states[place_in_cube(position)];
+                    if position & CUBE == wanted & CUBE && *other == UNKNOWN {
+                        *other = state;
+                    }
+                    position == wanted
+                });
+            match found {
+                Ok(true) => {}
+                Ok(false) => {
+                    let unknown = states.iter_mut().filter(|state| **state == UNKNOWN);
+                    unknown.for_each(|state| *state = GENERATED);
+                }
+                Err(_) => return self.terrain.block(at.x, at.y, at.z),
             }
-        };
-        if stored.is_ok() {
-            self.recent.put(at, state);
         }
-        state
+        if states[place] == GENERATED {
+            self.columns = self.columns.wrapping_add(PILLAR);
+            let pillar = self.terrain.pillar(at.x, at.z);
+            for y in at.y & !3..=at.y | 3 {
+                let state = &mut states[place_in_cube(position(at.x, y, at.z))];
+                if *state == GENERATED {
+                    *state = pillar.block(y);
+                }
+            }
+        }
+        states[place]
     }
 }
 
@@ -302,16 +330,29 @@ impl Grid {
     }
 }
 
-/// The blocks that were looked at last.
+/// The blocks that were looked at last, and what is known about those around, in cubes of 4 by 4
+/// by 4.
 ///
-/// One action looks at the same few blocks several times, and looking one up means searching
-/// everything that was ever changed in its chunk.
+/// Looking up a block means searching the changes in its chunk, the newest first. On the way, there
+/// are often some of its neighbours, which are needed next.
 pub(crate) struct Recent {
-    places: [Pos; RECENT],
-    states: [u16; RECENT],
+    corners: [Pos; CUBES],
+    states: [[u16; 64]; CUBES],
 }
 
-const RECENT: usize = 64;
+/// Two in each direction, so that neighbours don't get in each other's way.
+const CUBES: usize = 8;
+/// These bits of a position in a chunk tell in which cube it is.
+const CUBE: u32 = !0x333;
+/// Stands for a block that has to be looked up.
+const UNKNOWN: u16 = u16::MAX;
+/// Stands for a block that nobody has changed, and that has not been worked out yet.
+const GENERATED: u16 = u16::MAX - 1;
+const _: () = assert!(crate::generated::ids::BLOCK_STATES <= GENERATED as u32);
+
+fn place_in_cube(position: u32) -> usize {
+    (position & 3 | position >> 2 & 0xC | position >> 4 & 0x30) as usize
+}
 
 impl Recent {
     const fn new() -> Self {
@@ -321,23 +362,29 @@ impl Recent {
             z: 0,
         };
         Self {
-            places: [NOWHERE; _],
-            states: [AIR; _],
+            corners: [NOWHERE; _],
+            states: [[UNKNOWN; _]; _],
         }
     }
 
-    /// Where a block belongs. Those within 4 blocks of each other don't get in each other's way.
-    fn index(at: Pos) -> usize {
-        ((at.x & 3) | (at.y & 3) << 2 | (at.z & 3) << 4) as usize
+    /// Where the cube around a block belongs, and its corner.
+    fn index(at: Pos) -> (usize, Pos) {
+        let [x, y, z] = [at.x, at.y, at.z].map(|c| c & !3);
+        let index = (x >> 2 & 1) | (y >> 1 & 2) | (z & 4);
+        (index as usize, Pos { x, y, z })
     }
 
-    fn get(&self, at: Pos) -> Option<u16> {
-        let index = Self::index(at);
-        (self.places[index] == at).then(|| self.states[index])
+    /// What is known about the cube around a block. This may forget another one.
+    fn cube(&mut self, at: Pos) -> &mut [u16; 64] {
+        let (index, corner) = Self::index(at);
+        if self.corners[index] != corner {
+            self.corners[index] = corner;
+            self.states[index] = [UNKNOWN; _];
+        }
+        &mut self.states[index]
     }
 
     fn put(&mut self, at: Pos, state: u16) {
-        let index = Self::index(at);
-        (self.places[index], self.states[index]) = (at, state);
+        self.cube(at)[place_in_cube(position(at.x, at.y, at.z))] = state;
     }
 }

@@ -783,7 +783,9 @@ impl<F: Flash> Game<'_, F> {
     /// Goes on with what was left for later.
     #[inline(never)]
     pub(crate) fn go_on(&mut self) -> Result<(), Failed> {
-        const AT_ONCE: usize = 4;
+        /// About 5 ms on the ESP32.
+        const EFFORT: u32 = 500;
+        let begin = self.world.effort();
         let mut result = Ok(());
         while let Some(at) = self.later.due(self.ticks) {
             let state = self.world.block(at);
@@ -798,8 +800,10 @@ impl<F: Flash> Game<'_, F> {
                 self.sound(None, sounds[1], at, 1.0, 1.0);
             }
         }
-        for _ in 0..AT_ONCE {
-            let Some(at) = self.later.next_unsettled() else {
+        result = result.and(self.settle_scaffolding());
+        result = result.and(self.look_for_more(EFFORT));
+        while self.world.effort().wrapping_sub(begin) < EFFORT {
+            let Some(at) = self.later.unsettled.next() else {
                 break;
             };
             let mut draft = Draft::new(&mut self.world);

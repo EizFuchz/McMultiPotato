@@ -458,15 +458,16 @@ impl Click {
 /// The last of its states.
 const WET_FARMLAND: u16 = FARMLAND + 7;
 
-/// Most blocks that change at once. Taller stacks of plants stay in the air.
+/// Most blocks that change at once. The rest of a taller stack of plants follows later.
 const MAX_CHANGES: usize = 32;
+const _: () = assert!(MAX_CHANGES <= u32::BITS as usize);
 
 /// Blocks that change together.
 pub struct Changes {
     changes: [(Pos, u16); MAX_CHANGES],
     len: usize,
-    /// How many of them have settled. If there are more, their neighbours have to wait.
-    settled: usize,
+    /// Those whose neighbours have to wait, one bit for each.
+    open: u32,
 }
 
 impl Changes {
@@ -480,9 +481,7 @@ impl Changes {
 
     /// Whether [`Draft::look_again`] has to be called for the place of the change with a number.
     pub fn is_unsettled(&self, number: usize) -> bool {
-        // Scaffolding far from its support breaks step by step.
-        let is_scaffolding = |state| Block::of(state).rule == Rule::Scaffolding;
-        number >= self.settled || is_scaffolding(self.changes[number].1)
+        self.open >> number & 1 != 0
     }
 }
 
@@ -491,7 +490,8 @@ pub struct Draft<'a, W> {
     world: &'a mut W,
     changes: [(Pos, u16); MAX_CHANGES],
     len: usize,
-    settled: usize,
+    /// Those whose neighbours don't know about them yet, one bit for each.
+    open: u32,
 }
 
 impl<W: Blocks> Blocks for Draft<'_, W> {
@@ -511,7 +511,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
             world,
             changes: [(nowhere, AIR); MAX_CHANGES],
             len: 0,
-            settled: 0,
+            open: 0,
         }
     }
 
@@ -523,7 +523,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
         Changes {
             changes: self.changes,
             len: self.len,
-            settled: self.settled,
+            open: self.open,
         }
     }
 
@@ -536,7 +536,9 @@ impl<'a, W: Blocks> Draft<'a, W> {
         if known.is_none() && self.len == MAX_CHANGES {
             return false;
         }
-        self.changes[known.unwrap_or(self.len)] = (at, state);
+        let number = known.unwrap_or(self.len);
+        self.changes[number] = (at, state);
+        self.open |= 1 << number;
         self.len += usize::from(known.is_none());
         true
     }
@@ -546,6 +548,15 @@ impl<'a, W: Blocks> Draft<'a, W> {
         let state = self.block(at);
         self.set(at, state);
         self.settle();
+    }
+
+    /// If a block is still there although what held it is gone, returns the place for
+    /// [`Draft::look_again`].
+    pub fn unsettled(&mut self, at: Pos) -> Option<Pos> {
+        let state = self.block(at);
+        let side = support(state);
+        let is_unsettled = self.adapted(at, state, side) != state;
+        is_unsettled.then(|| side.map_or(at, |side| at.next(side)))
     }
 
     /// Breaks a block, and everything that can't stay without it.
@@ -777,7 +788,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
     }
 
     /// How far scaffolding in a place is from its support. It breaks if that is 7.
-    fn scaffolding(&mut self, at: Pos, state: u16) -> u16 {
+    pub(crate) fn scaffolding(&mut self, at: Pos, state: u16) -> u16 {
         let block = Block::of(state);
         let mut distance_of = |at: Pos| {
             let state = self.block(at);
@@ -1130,20 +1141,38 @@ impl<'a, W: Blocks> Draft<'a, W> {
         state
     }
 
+    /// The state of a block after something changed. If that was on the side where it holds on, it
+    /// may have to break.
+    fn adapted(&mut self, at: Pos, state: u16, changed: Option<Direction>) -> u16 {
+        // In the original game, candles stay where they are.
+        let is_candle = Block::of(state).need == Need::Middle
+            && Block::of(state).info(Property::Amount).is_some();
+        let is_lost = changed.is_some()
+            && support(state) == changed
+            && !is_candle
+            && !self.is_held(at, state);
+        match is_lost {
+            true => without(state),
+            false => self.connected(at, state),
+        }
+    }
+
     /// Adapts blocks to their neighbours, in and around the changed places.
     fn settle(&mut self) {
+        /// Some blocks change several times. The rest has to wait.
+        const MAX_STEPS: usize = 2 * MAX_CHANGES;
         let first = self.len;
-        self.settled = 0;
-        while self.settled < self.len {
-            let (at, state) = self.changes[self.settled];
+        for _ in 0..MAX_STEPS {
+            let number = self.open.trailing_zeros() as usize;
+            if number >= self.len {
+                return;
+            }
+            let (at, state) = self.changes[number];
             // Of what changes here, only what is gone matters for others, and what loses some of
             // its sides.
-            let matters = matches!(
-                Block::of(state).rule,
-                Rule::Chorus | Rule::Scaffolding | Rule::Vine
-            );
-            if self.settled >= first && !matters && !matches!(state, AIR | WATER) {
-                self.settled += 1;
+            let matters = matches!(Block::of(state).rule, Rule::Chorus | Rule::Vine);
+            if number >= first && !matters && !matches!(state, AIR | WATER) {
+                self.open &= !(1 << number);
                 continue;
             }
             let was = if at.is_in_world() {
@@ -1155,18 +1184,13 @@ impl<'a, W: Blocks> Draft<'a, W> {
             for side in [None].into_iter().chain(around) {
                 let at = side.map_or(at, |side| at.next(side));
                 let old = self.block(at);
-                // In the original game, candles stay where they are.
-                let is_candle = Block::of(old).need == Need::Middle
-                    && Block::of(old).info(Property::Amount).is_some();
-                let lost = side.is_some_and(|side| support(old) == Some(side.opposite()))
-                    && !is_candle
-                    && !self.is_held(at, old);
-                let new = match lost {
-                    true => without(old),
-                    false => self.connected(at, old),
-                };
+                let new = self.adapted(at, old, side.map(Direction::opposite));
                 if new != old && !self.set(at, new) {
+                    self.open |= 1 << number;
                     return; // the rest has to wait
+                }
+                if side.is_none() {
+                    self.open &= !(1 << number);
                 }
             }
             // Redstone dust also connects to dust that is one block higher or lower.
@@ -1181,11 +1205,11 @@ impl<'a, W: Blocks> Draft<'a, W> {
                 if is_wire(old) {
                     let new = self.wire(at, old, is_dot(old));
                     if new != old && !self.set(at, new) {
+                        self.open |= 1 << number;
                         return;
                     }
                 }
             }
-            self.settled += 1;
         }
     }
 
@@ -1389,13 +1413,6 @@ impl<'a, W: Blocks> Draft<'a, W> {
             Rule::Stairs => {
                 let shape = self.stairs_shape(at, state, block);
                 block.with(state, Property::Stairs, shape)
-            }
-            Rule::Scaffolding => {
-                let state = self.scaffolding(at, state);
-                match block.get(state, Property::Distance) {
-                    Some(7) => without(state),
-                    _ => state,
-                }
             }
             Rule::Wire => self.wire(at, state, is_dot(state)),
             Rule::Gate => {
@@ -1722,7 +1739,7 @@ fn sides_of(state: u16) -> u16 {
 }
 
 /// Whether a side of a block is firm everywhere, so that anything can be attached to it.
-fn is_firm(state: u16, side: Direction) -> bool {
+pub(crate) fn is_firm(state: u16, side: Direction) -> bool {
     sides_of(state) >> side as u8 & 1 != 0
 }
 

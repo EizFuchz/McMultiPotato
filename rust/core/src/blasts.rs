@@ -26,7 +26,7 @@ use crate::{
 /// Blocks further away than this from the middle always stay.
 const REACH: i32 = 6;
 const SIDE: i32 = 2 * REACH + 1;
-const CELLS: usize = (SIDE * SIDE * SIDE) as usize;
+pub(crate) const CELLS: usize = (SIDE * SIDE * SIDE) as usize;
 
 /// The strength of a creeper's explosion. More than 4 would reach further than [`REACH`].
 pub(crate) const CREEPER: f32 = 3.0;
@@ -74,6 +74,11 @@ impl Blast {
 
     pub fn is_over(&self) -> bool {
         self.step == Step::Rest
+    }
+
+    /// Space that others can use for a moment while nothing explodes.
+    pub(crate) fn spare_cells(&mut self) -> Option<&mut [u8; CELLS]> {
+        self.is_over().then_some(&mut self.cells)
     }
 
     /// The first block of the box that is looked at.

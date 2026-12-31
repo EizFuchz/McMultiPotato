@@ -44,6 +44,7 @@ mod noise;
 mod ores;
 mod others;
 pub mod places;
+mod scaffolds;
 pub mod session;
 mod sight;
 pub mod signs;
