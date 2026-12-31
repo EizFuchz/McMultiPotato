@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain and thunderstorms are new.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms and more wild plants are new.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -29,7 +29,6 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 | Step | What it can use |
 |---|---|
 | Enchanting and anvils | Experience, and new windows. The effects touch much of what exists |
-| Sugar cane, pumpkins, berries and more in the generated world | The landscape itself stays the same |
 | Dropped items that survive a restart | The storage |
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
@@ -148,6 +147,16 @@ What is missing: snow that piles up and water that freezes, because every column
 | A chunk on a way through forests | 1,267 instead of 1,036 bytes, and 4.75 instead of 4.45 ms |
 | Free on the stack at the deepest calls | 2.0 KB |
 | Size of the firmware | 1,143 of 1,280 KB: 7 KB more |
+
+**More plants grow wild:** sugar cane on flat shores, patches of pumpkins on grass, sweet berries in the cold forest, and azure bluets, cornflowers, tulips and lilies of the valley. Before, most of these only came from creative mode.
+
+- **Existing worlds get them too**, because the landscape is worked out each time. Some short grass and some snow turned into something else. Everything that players built stays, and so does the ground.
+- **Sugar cane is only one block high there**, and grows once somebody planted it.
+- It costs 0.05 ms per chunk, because sugar cane has to know what is beside it.
+
+A test checks 3,600 chunks for plants that don't have what they need. There are none.
+
+What is missing: everything that is two blocks high, such as lilacs and tall grass, mushrooms, and all that grows under water.
 
 ### v0.7.1: an installer
 
@@ -871,7 +880,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,143 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,144 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

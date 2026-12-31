@@ -251,7 +251,7 @@ impl Extent {
     }
 }
 
-/// Writes how high the world is in each column, not counting plants. The client lets rain fall down
+/// Writes how high the world is in each column, not counting what rain falls through. The client lets rain fall down
 /// to there.
 #[inline(never)]
 fn heights<const N: usize>(out: &mut Deflate<N>, scratch: &mut Scratch, world: &Extent) {
@@ -263,7 +263,8 @@ fn heights<const N: usize>(out: &mut Deflate<N>, scratch: &mut Scratch, world: &
     let (heights, longs) = space.split_at_mut(256);
     let above = |y: i32| (y + 1 - MIN_Y) as u32;
     for (height, column) in heights.iter_mut().zip(&scratch.columns) {
-        *height = above(i32::from(column.ground).max(WATER_Y));
+        let pumpkin = i32::from(column.plant == block::PUMPKIN); // the only high one
+        *height = above(i32::from(column.ground).max(WATER_Y) + pumpkin);
     }
     for tree in scratch.trees.iter().flatten() {
         const REACH: i32 = 2;
@@ -386,6 +387,10 @@ fn fill_section(
                     let filler = palette.index(look.filler);
                     *known.insert((column.kind, filler, palette.index(look.top)))
                 }
+            };
+            let top = match column.has_own_top() {
+                true => palette.index(column.top()),
+                false => top,
             };
             change(ground - FILLER, stone, filler);
             change(ground, filler, top);

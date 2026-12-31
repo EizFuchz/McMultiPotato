@@ -4,9 +4,10 @@ mod common;
 
 use common::site::{At, Site, above, look, put};
 use mc_core::{
-    blocks::{Block, Blocks, Pos, Property},
+    blocks::{Block, Blocks, Draft, Pos, Property},
     generated::ids::{block::*, item, packet::play::clientbound},
     growing::{growth_speed, smothers},
+    terrain::Column,
 };
 
 /// How often each block has its turn, in ticks.
@@ -557,4 +558,43 @@ fn growth_depends_on_the_surroundings() {
     assert_eq!(field(DIRT, &|_, _| AIR), 1.0);
     assert!(smothers(STONE) && smothers(WATER) && !smothers(GLASS) && !smothers(OAK_LEAVES));
     assert!(!smothers(SNOW) && smothers(SNOW + 1));
+}
+
+/// Everything that grows wild has what it needs. Otherwise it would break as soon as something
+/// changes beside it.
+#[test]
+fn wild_plants_can_stay() {
+    let site = Site::new();
+    let world = &mut site.game.borrow_mut().world;
+    let mut counts = std::collections::BTreeMap::new();
+    let mut columns = [Column::EMPTY; 256];
+    const CHUNKS: i32 = 60;
+    for chunk_x in -CHUNKS / 2..CHUNKS / 2 {
+        for chunk_z in -CHUNKS / 2..CHUNKS / 2 {
+            // Different regions, and different edges between chunks
+            let (x, z) = (chunk_x * 16 * 7, chunk_z * 16 * 5);
+            world.terrain.chunk(x, z, &mut columns);
+            for (i, column) in columns.iter().enumerate() {
+                let (x, z) = (x + i as i32 % 16, z + i as i32 / 16);
+                let y = i32::from(column.ground) + 1;
+                if column.plant == AIR || world.block(Pos { x, y, z }) != column.plant {
+                    continue; // nothing, or below a tree
+                }
+                *counts.entry(column.plant).or_insert(0) += 1;
+                let at = Pos { x, y, z };
+                assert_eq!(world.block(Pos { y: y - 1, ..at }), column.top());
+                let needs_soil = Block::of(column.plant).soil != 0;
+                let can_stay = !needs_soil || Draft::new(world).can_grow(at, column.plant);
+                assert!(can_stay, "{} at {at:?}", column.plant);
+            }
+        }
+    }
+    let count = |plant: u16| counts.get(&plant).copied().unwrap_or(0);
+    println!("{counts:?}");
+    let chunks = CHUNKS * CHUNKS;
+    assert!((chunks / 100..chunks / 10).contains(&count(PUMPKIN)));
+    assert!(count(SWEET_BERRY_BUSH + 3) > 0);
+    assert!((chunks / 20..chunks).contains(&count(SUGAR_CANE)));
+    let flowers = [AZURE_BLUET, CORNFLOWER, RED_TULIP, LILY_OF_THE_VALLEY];
+    assert!(flowers.iter().all(|&flower| count(flower) > 0));
 }

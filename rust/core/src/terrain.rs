@@ -22,6 +22,9 @@ const TREE_CELL: i32 = 4;
 /// How far leaves reach from the trunk.
 const TREE_RADIUS: i32 = 2;
 
+/// A bush full of berries.
+const RIPE_BERRIES: u16 = block::SWEET_BERRY_BUSH + 3;
+
 const fn octave(salt: Salt, shift: u32, halvings: u32, times: i32) -> Octave {
     Octave {
         salt,
@@ -110,9 +113,33 @@ impl Column {
         (3 * ONE..48 * ONE).contains(&height)
     }
 
-    /// From fixed-point numbers, with the height in blocks above the sea, and a source of a random
-    /// number for the plants.
-    fn new(mut height: i32, temperature: i32, humidity: i32, random: impl FnOnce() -> u32) -> Self {
+    /// Whether the surface block is not that of the landscape. Grass is only white with snow on
+    /// top.
+    pub(crate) fn has_own_top(&self) -> bool {
+        self.plant == RIPE_BERRIES
+    }
+
+    /// The surface block.
+    pub fn top(&self) -> u16 {
+        match self.has_own_top() {
+            true => block::GRASS_BLOCK,
+            false => self.kind.look().top,
+        }
+    }
+
+    /// Whether it is as high as the water, so that there may be water beside it.
+    fn is_shore(&self) -> bool {
+        self.kind == Kind::Ocean && i32::from(self.ground) == WATER_Y
+    }
+
+    /// From fixed-point numbers, with the height in blocks above the sea, and a source of random
+    /// numbers for the plants, see [`Kind::plant`].
+    fn new(
+        mut height: i32,
+        temperature: i32,
+        humidity: i32,
+        random: impl Fn(Salt, u32) -> u32,
+    ) -> Self {
         if height < 0 {
             height *= 2; // deeper oceans, with the same coast
         }
@@ -222,19 +249,47 @@ impl Kind {
         }
     }
 
-    fn plant(self, random: impl FnOnce() -> u32) -> u16 {
-        let chance = || random() & 0xFF;
+    /// What grows on a column. The numbers from `random` are the same for all columns in a square
+    /// whose sides are 2^n blocks long.
+    fn plant(self, random: impl Fn(Salt, u32) -> u32) -> u16 {
+        let own = || random(Salt::Plants, 0);
+        let patch = || random(Salt::Patches, PATCH_SHIFT);
         match self {
-            Kind::Plains | Kind::Forest | Kind::BirchForest => match chance() {
-                0..26 => block::SHORT_GRASS,
-                26 => block::DANDELION,
-                27 => block::POPPY,
-                28 if matches!(self, Kind::Plains) => block::OXEYE_DAISY,
-                _ => block::AIR,
-            },
-            Kind::Desert if chance() < 3 => block::DEAD_BUSH,
+            Kind::Plains | Kind::Forest | Kind::BirchForest => {
+                let own = own();
+                match own & 0xFF {
+                    0..26 => self.rare_plant(own >> 8, patch()),
+                    26 => block::DANDELION,
+                    27 => block::POPPY,
+                    28 if matches!(self, Kind::Plains) => block::OXEYE_DAISY,
+                    _ => block::AIR,
+                }
+            }
+            Kind::Desert if own() & 0xFF < 3 => block::DEAD_BUSH,
+            Kind::Taiga if patch() & 0xFF == 0 && own() & 3 == 0 => RIPE_BERRIES,
             Kind::SnowyPlains | Kind::Taiga => block::SNOW,
             _ => block::AIR,
+        }
+    }
+
+    /// Short grass, or what grows in its place in a few patches.
+    fn rare_plant(self, own: u32, patch: u32) -> u16 {
+        use block::*;
+        const FLOWERS: [u16; 6] = [
+            AZURE_BLUET,
+            CORNFLOWER,
+            ORANGE_TULIP,
+            PINK_TULIP,
+            RED_TULIP,
+            WHITE_TULIP,
+        ];
+        match patch & 0x1FF {
+            0 => PUMPKIN,
+            rare if rare & 0xF == 1 && own & 1 == 0 => match self {
+                Kind::Plains => FLOWERS[(patch >> 16) as usize % FLOWERS.len()],
+                _ => LILY_OF_THE_VALLEY,
+            },
+            _ => SHORT_GRASS,
         }
     }
 }
@@ -325,7 +380,11 @@ pub(crate) enum Salt {
     Trees,
     Ores,
     Herds,
+    Patches,
 }
+
+/// Some plants only grow in certain squares with sides of 2^3 blocks.
+const PATCH_SHIFT: u32 = 3;
 
 /// A column of blocks with the trees that reach into it.
 pub struct Pillar {
@@ -350,7 +409,7 @@ impl Pillar {
         } else if y < ground {
             return look.filler;
         } else if y == ground {
-            return look.top;
+            return self.column.top();
         } else if y <= WATER_Y {
             return block::WATER;
         }
@@ -392,6 +451,26 @@ impl Terrain {
 
     /// Works out one column. [`Self::chunk`] does the same for a whole chunk.
     pub fn column(&self, x: i32, z: i32) -> Column {
+        let mut column = self.land(x, z);
+        if column.is_shore() && self.has_cane(x, z, |x, z| self.land(x, z).ground) {
+            column.plant = block::SUGAR_CANE;
+        }
+        column
+    }
+
+    /// Whether sugar cane grows on a shore. It needs water beside it.
+    fn has_cane(&self, x: i32, z: i32, ground: impl Fn(i32, i32) -> i16) -> bool {
+        let patch = self.random(Salt::Patches, x >> PATCH_SHIFT, z >> PATCH_SHIFT);
+        let is_lucky = patch & 3 == 0 && self.random(Salt::Plants, x, z) & 1 == 0;
+        let is_wet = |(dx, dz)| {
+            let ground = ground(x.wrapping_add(dx), z.wrapping_add(dz));
+            i32::from(ground) < WATER_Y
+        };
+        is_lucky && [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(is_wet)
+    }
+
+    /// The same as [`Self::column`], but without sugar cane.
+    fn land(&self, x: i32, z: i32) -> Column {
         let sum = |octaves: &[Octave]| -> i32 { octaves.iter().map(|o| o.at(self, x, z)).sum() };
         let mut height = SEA_TO_LAND + sum(&LAND);
         let inland = inland(height);
@@ -408,15 +487,40 @@ impl Terrain {
         if Column::has_climate(height) {
             (temperature, humidity) = (sum(&TEMPERATURE), sum(&HUMIDITY));
         }
-        Column::new(height, temperature, humidity, || {
-            self.random(Salt::Plants, x, z)
+        Column::new(height, temperature, humidity, |salt, shift| {
+            self.random(salt, x >> shift, z >> shift)
         })
     }
 
     /// Works out all columns of the chunk that starts at `x` and `z`. This is several times faster
     /// than going column by column.
-    #[inline(never)]
     pub fn chunk(&self, x: i32, z: i32, columns: &mut [Column; 256]) {
+        self.lands(x, z, columns);
+        self.plant_shores(x, z, columns);
+    }
+
+    /// Adds sugar cane to a chunk.
+    #[inline(never)]
+    fn plant_shores(&self, x: i32, z: i32, columns: &mut [Column; 256]) {
+        for i in 0..columns.len() {
+            if !columns[i].is_shore() {
+                continue;
+            }
+            let ground = |at_x: i32, at_z: i32| {
+                known(columns, x, z, at_x, at_z).map_or_else(
+                    || self.land(at_x, at_z).ground, // in another chunk
+                    |column| column.ground,
+                )
+            };
+            let (dx, dz) = (i as i32 % 16, i as i32 / 16);
+            if self.has_cane(x.wrapping_add(dx), z.wrapping_add(dz), ground) {
+                columns[i].plant = block::SUGAR_CANE;
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn lands(&self, x: i32, z: i32, columns: &mut [Column; 256]) {
         let add = |octaves: &[Octave], sums: &mut [i32; 256]| {
             for octave in octaves {
                 octave.add(self, x, z, sums);
@@ -456,9 +560,13 @@ impl Terrain {
         }
 
         for (i, column) in columns.iter_mut().enumerate() {
-            *column = Column::new(heights[i], temperatures[i], humidities[i], || {
+            *column = Column::new(heights[i], temperatures[i], humidities[i], |salt, shift| {
                 let (dx, dz) = (i as i32 % 16, i as i32 / 16);
-                self.random(Salt::Plants, x.wrapping_add(dx), z.wrapping_add(dz))
+                self.random(
+                    salt,
+                    x.wrapping_add(dx) >> shift,
+                    z.wrapping_add(dz) >> shift,
+                )
             });
         }
     }
@@ -476,12 +584,7 @@ impl Terrain {
         columns: &[Column; 256],
     ) -> impl Iterator<Item = Tree> {
         self.trees_on(x, z, 16, move |tree_x, tree_z| {
-            let (dx, dz) = (tree_x.wrapping_sub(x), tree_z.wrapping_sub(z));
-            if (0..16).contains(&dx) && (0..16).contains(&dz) {
-                columns[(dz * 16 + dx) as usize]
-            } else {
-                self.column(tree_x, tree_z)
-            }
+            known(columns, x, z, tree_x, tree_z).unwrap_or_else(|| self.land(tree_x, tree_z))
         })
     }
 
@@ -563,7 +666,7 @@ impl Terrain {
                 }
                 let (x, z) = (cx * 16 + 8, cz * 16 + 8);
                 let column = self.column(x, z);
-                let dry = i32::from(column.ground) > WATER_Y;
+                let dry = i32::from(column.ground) > WATER_Y && column.plant != block::PUMPKIN;
                 if dry && self.trees(x, z, 1).next().is_none() {
                     return (x, i32::from(column.ground) + 1, z);
                 }
@@ -571,4 +674,11 @@ impl Terrain {
         }
         (8, WATER_Y + 1, 8)
     }
+}
+
+/// One of the columns of the chunk that starts at `x` and `z`, unless it is outside.
+fn known(columns: &[Column; 256], x: i32, z: i32, at_x: i32, at_z: i32) -> Option<Column> {
+    let (dx, dz) = (at_x.wrapping_sub(x), at_z.wrapping_sub(z));
+    let is_inside = (0..16).contains(&dx) && (0..16).contains(&dz);
+    is_inside.then(|| columns[(dz * 16 + dx) as usize])
 }
