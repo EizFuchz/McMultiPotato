@@ -72,4 +72,7 @@ pub mod generated {
 
     /// Every packet of the configuration phase, ready to send.
     pub static CONFIGURATION: &[u8] = include_bytes!("generated/configuration.bin");
+
+    /// The packet with what clients have to know about recipes, ready to send.
+    pub static RECIPES: &[u8] = include_bytes!("generated/recipes.bin");
 }

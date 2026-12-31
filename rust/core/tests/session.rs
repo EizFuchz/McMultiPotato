@@ -100,9 +100,9 @@ fn joins_and_gets_every_chunk_once() {
             COMMANDS,
             PLAYER_POSITION,
             GAME_EVENT,
+            UPDATE_RECIPES,
             SYSTEM_CHAT,
-            SET_HEALTH,
-            SET_CHUNK_CACHE_CENTER
+            SET_HEALTH
         ]
     );
     assert!(!ids.contains(&KEEP_ALIVE), "the client can't answer it yet");

@@ -1,7 +1,10 @@
 //! What comes out of the crafting grid.
 
 use crate::{
-    generated::recipes::{SETS, SETS_FROM, SHAPED, SHAPELESS},
+    generated::{
+        ids::item::{NETHERITE_INGOT, NETHERITE_UPGRADE_SMITHING_TEMPLATE},
+        recipes::{CUTS, SETS, SETS_FROM, SHAPED, SHAPELESS, UPGRADES},
+    },
     inventory::Stack,
     items::Item,
 };
@@ -49,6 +52,38 @@ pub fn craft(grid: &Grid) -> Stack {
     match recipes.by_ref().filter(is_new).find(fits) {
         Some(recipe) => result(recipe),
         None => repair(grid),
+    }
+}
+
+/// What a stonecutter can make out of an item: the result, and how many.
+pub fn cuts(item: u16) -> &'static [(u16, u16, u8)] {
+    let start = CUTS.partition_point(|cut| cut.0 < item);
+    let end = CUTS.partition_point(|cut| cut.0 <= item);
+    &CUTS[start..end]
+}
+
+/// Whether something fits into one of the three places of a smithing table.
+pub fn fits_smithing(place: usize, item: u16) -> bool {
+    match place {
+        0 => item == NETHERITE_UPGRADE_SMITHING_TEMPLATE,
+        1 => UPGRADES.iter().any(|upgrade| upgrade.0 == item),
+        _ => item == NETHERITE_INGOT,
+    }
+}
+
+/// What a smithing table makes, or nothing. It is worn out as much as what it was before.
+pub fn upgrade(grid: &Grid) -> Stack {
+    let is_filled = |&place: &usize| grid[place].count > 0;
+    let better = UPGRADES.iter().find(|upgrade| upgrade.0 == grid[1].item);
+    match better {
+        Some(&(_, item)) if (0..3).all(|i| is_filled(&i) && fits_smithing(i, grid[i].item)) => {
+            Stack {
+                item,
+                count: 1,
+                ..grid[1]
+            }
+        }
+        _ => Stack::default(),
     }
 }
 

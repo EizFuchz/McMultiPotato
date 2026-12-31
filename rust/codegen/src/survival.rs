@@ -639,6 +639,8 @@ impl<'a> Survival<'a> {
         let mut shaped: BTreeMap<(usize, usize), Vec<Vec<u16>>> = BTreeMap::new();
         let mut shapeless: BTreeMap<usize, Vec<Vec<u16>>> = BTreeMap::new();
         let mut cooked: BTreeMap<usize, (usize, u8, u8)> = BTreeMap::new();
+        let cuts = self.cuts()?;
+        let mut upgrades = Vec::new();
         let mut left_out = BTreeMap::new();
         for name in json_files(&folder)? {
             let recipe: Value = read(&folder.join(format!("{name}.json")))?;
@@ -722,6 +724,19 @@ impl<'a> Survival<'a> {
                         entry.1 |= way;
                     }
                 }
+                "stonecutting" if !has_components => {}
+                "smithing_transform" if !has_components => {
+                    let [template, material] = ["template", "addition"]
+                        .map(|name| self.entries("item", &recipe[name]).unwrap_or_default());
+                    let is_usual = template.iter().eq([&self.item(UPGRADE)?])
+                        && material.iter().eq([&self.item("netherite_ingot")?]);
+                    if !is_usual || start()?[1] != 1 {
+                        return Err(format!("{name} is unusual").into());
+                    }
+                    for item in self.entries("item", &recipe["base"])? {
+                        upgrades.push([item as u16, start()?[0]]);
+                    }
+                }
                 _ => *left_out.entry(kind.to_owned()).or_insert(0) += 1,
             }
         }
@@ -783,10 +798,82 @@ impl<'a> Survival<'a> {
         for line in cooked.chunks(8) {
             writeln!(code, "    {}", line.join(" "))?;
         }
+        write!(
+            code,
+            "];\n\n\
+             /// What a stonecutter makes: the item, the result, and how many. Sorted by the item, and\n\
+             /// then in the order that clients know from `recipes.bin`.\n\
+             #[rustfmt::skip]\n\
+             pub static CUTS: [(u16, u16, u8); {}] = [\n",
+            cuts.len()
+        )?;
+        for line in cuts.chunks(8) {
+            let line = line
+                .iter()
+                .map(|[item, result, count]| format!("({item}, {result}, {count}),"));
+            writeln!(code, "    {}", line.collect::<Vec<_>>().join(" "))?;
+        }
+        write!(
+            code,
+            "];\n\n\
+             /// What a smithing table turns into something better, with a template and netherite.\n\
+             pub static UPGRADES: [(u16, u16); {}] = [\n",
+            upgrades.len()
+        )?;
+        for [item, result] in upgrades {
+            writeln!(code, "    ({item}, {result}),")?;
+        }
         code += "];\n";
         let count = shaped.values().chain(shapeless.values()).map(Vec::len);
         println!("{} recipes, {} sets", count.sum::<usize>(), sets.len());
         Ok(code)
+    }
+
+    /// The items that can go into something, by the name that clients have for these places.
+    pub fn accepted(&self) -> Result<BTreeMap<&'static str, BTreeSet<usize>>> {
+        let folder = self.data.join("recipe");
+        let mut accepted = BTreeMap::<_, BTreeSet<usize>>::new();
+        for name in json_files(&folder)? {
+            let recipe: Value = read(&folder.join(format!("{name}.json")))?;
+            let places: &[_] = match recipe["type"].as_str().map(short).ok_or("no type")? {
+                "smelting" => &[("furnace_input", "ingredient")],
+                "blasting" => &[("blast_furnace_input", "ingredient")],
+                "smoking" => &[("smoker_input", "ingredient")],
+                "campfire_cooking" => &[("campfire_input", "ingredient")],
+                "smithing_transform" => &[
+                    ("smithing_template", "template"),
+                    ("smithing_base", "base"),
+                    ("smithing_addition", "addition"),
+                ],
+                _ => &[],
+            };
+            for (place, part) in places {
+                let items = self.entries("item", &recipe[part])?;
+                accepted.entry(*place).or_default().extend(items);
+            }
+        }
+        Ok(accepted)
+    }
+
+    /// What a stonecutter makes: the item, the result, and how many.
+    pub fn cuts(&self) -> Result<Vec<[usize; 3]>> {
+        let folder = self.data.join("recipe");
+        let mut cuts = Vec::new();
+        for name in json_files(&folder)? {
+            let recipe: Value = read(&folder.join(format!("{name}.json")))?;
+            if recipe["type"] != "minecraft:stonecutting" {
+                continue;
+            }
+            let result = &recipe["result"];
+            let count = result["count"].as_u64().unwrap_or(1) as usize;
+            let result = self.item(result["id"].as_str().ok_or("no result")?)?;
+            for item in self.entries("item", &recipe["ingredient"])? {
+                cuts.push([item, result, count]);
+            }
+        }
+        // Stays in the same order for each item, because clients choose a result by its number.
+        cuts.sort_by_key(|cut| cut[0]);
+        Ok(cuts)
     }
 
     pub fn write(&self, out: &Path) -> Result<()> {
@@ -797,6 +884,8 @@ impl<'a> Survival<'a> {
 }
 
 const SETS_FROM: u16 = 0x8000;
+/// The template for things made of netherite.
+const UPGRADE: &str = "netherite_upgrade_smithing_template";
 
 /// A list, or a single value as a list of one. Nothing for a missing value.
 fn list(value: &Value) -> &[Value] {

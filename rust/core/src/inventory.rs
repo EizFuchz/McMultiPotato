@@ -6,7 +6,7 @@
 use crate::{
     bytes::{Put, Writer},
     containers::{FUEL, INPUT, Kind, OUTPUT},
-    crafting::{Grid, craft},
+    crafting::{Grid, craft, cuts, fits_smithing, upgrade},
     generated::{
         blocks::ITEMS,
         ids::{item::BUCKET, registry::COMPONENT_DAMAGE},
@@ -104,6 +104,10 @@ pub enum Window {
         rows: u8,
     },
     Furnace(Kind),
+    /// One place for a block, and the result.
+    Stonecutter,
+    /// Places for a template, a tool or a piece of armour, and netherite.
+    Smithing,
 }
 
 impl Window {
@@ -114,6 +118,18 @@ impl Window {
             Self::CraftingTable => 10,
             Self::Chest { rows } => 9 * usize::from(rows),
             Self::Furnace(_) => 3,
+            Self::Stonecutter => 2,
+            Self::Smithing => 4,
+        }
+    }
+
+    /// The slot for the result, if there is one.
+    fn result(self) -> Option<usize> {
+        match self {
+            Self::Own | Self::CraftingTable => Some(0),
+            Self::Stonecutter => Some(1),
+            Self::Smithing => Some(3),
+            Self::Chest { .. } | Self::Furnace(_) => None,
         }
     }
 
@@ -132,11 +148,12 @@ impl Window {
         }
         Some(match self {
             Self::Chest { .. } | Self::Furnace(_) if slot < own => SHELF + slot,
-            Self::Own | Self::CraftingTable if slot == 0 => RESULT,
+            _ if self.result() == Some(slot) => RESULT,
             Self::Own if slot <= 2 => GRID + slot - 1,
             Self::Own if slot < own => GRID + slot,
             Self::Own => slot,
             Self::CraftingTable if slot < own => GRID + slot - 1,
+            Self::Stonecutter | Self::Smithing if slot < own => GRID + slot,
             _ => slot - own + MAIN,
         })
     }
@@ -146,7 +163,7 @@ impl Window {
         let own = self.own_slots();
         let is_shelf = matches!(self, Self::Chest { .. } | Self::Furnace(_));
         match place {
-            RESULT => (!is_shelf).then_some(0),
+            RESULT => self.result(),
             1..SLOTS if self == Self::Own => Some(place),
             MAIN..OTHER_HAND => Some(place - MAIN + own),
             1..SLOTS => None,
@@ -158,6 +175,7 @@ impl Window {
     fn grid(self) -> core::ops::Range<usize> {
         match self {
             Self::Own | Self::CraftingTable => 1..self.own_slots(),
+            Self::Stonecutter | Self::Smithing => 0..self.own_slots() - 1,
             _ => 0..0,
         }
     }
@@ -247,6 +265,10 @@ pub struct Inventory {
     selected: u8,
     pub window: Window,
     drag: Drag,
+    /// What the open stonecutter makes: the item it was chosen for, and its number.
+    choice: Option<(u16, u8)>,
+    /// Whether something was made since the game has looked.
+    pub has_made: bool,
     /// Places the client has to be told about.
     pub news: Places,
 }
@@ -258,6 +280,8 @@ impl Default for Inventory {
             selected: 0,
             window: Window::Own,
             drag: Drag::default(),
+            choice: None,
+            has_made: false,
             news: 0,
         }
     }
@@ -465,6 +489,7 @@ impl Inventory {
         self.put(RESULT, Stack::default());
         self.stacks[SHELF..].fill(Stack::default()); // the block keeps that
         self.drag = Drag::default();
+        self.choice = None;
         if self.window != Window::Own {
             // The client has forgotten these places along with the window.
             self.news &= !(1 << RESULT) & ((1 << GRID) - 1);
@@ -548,6 +573,9 @@ impl Inventory {
         match place {
             RESULT => false,
             HELMET..MAIN => usize::from(Item::of(stack.item).slot) == place,
+            GRID..CURSOR if self.window == Window::Smithing => {
+                fits_smithing(place - GRID, stack.item)
+            }
             _ => match self.furnace_slot(place) {
                 Some(OUTPUT) => false,
                 Some(FUEL) => Item::of(stack.item).fuel > 0 || stack.item == BUCKET,
@@ -575,8 +603,29 @@ impl Inventory {
 
     fn update_result(&mut self) {
         let grid: &Grid = self.stacks[GRID..].first_chunk().expect("it is there");
-        let result = craft(grid);
+        let result = match self.window {
+            Window::Stonecutter => {
+                let input = grid[0].item;
+                self.choice = self.choice.filter(|(item, _)| *item == input);
+                let number = self.choice.map(|(_, number)| usize::from(number));
+                let cut = number.and_then(|number| cuts(input).get(number));
+                cut.map_or(Stack::default(), |cut| {
+                    Stack::new(cut.1.into(), cut.2.into())
+                })
+            }
+            Window::Smithing => upgrade(grid),
+            _ => craft(grid),
+        };
         self.put(RESULT, result);
+    }
+
+    /// Chooses what the stonecutter makes, by its number in the list for the item.
+    pub fn choose(&mut self, number: usize) {
+        let item = self.stacks[GRID].item;
+        if self.window == Window::Stonecutter && number < cuts(item).len() {
+            self.choice = Some((item, number as u8));
+            self.update_result();
+        }
     }
 
     /// Puts as much of a stack into a place as fits, but not more than `count`.
@@ -616,6 +665,7 @@ impl Inventory {
 
     /// Removes what one round of crafting needs.
     fn use_ingredients(&mut self, thrown: Thrown) {
+        self.has_made = true;
         for place in GRID..CURSOR {
             let used = self.take(place, 1);
             let mut leftover = Stack::new(Item::of(used.item).leftover.into(), 1);
@@ -728,6 +778,12 @@ impl Inventory {
             self.spread(&mut stack, storage, true);
         } else if grid.contains(&slot) {
             self.spread(&mut stack, storage, false);
+        } else if matches!(self.window, Window::Stonecutter | Window::Smithing) {
+            let fits = match self.window {
+                Window::Stonecutter => !cuts(stack.item).is_empty(),
+                _ => self.can_smith(stack),
+            };
+            self.spread(&mut stack, if fits { grid } else { other_part }, false);
         } else if self.window == Window::CraftingTable {
             self.spread(&mut stack, grid, false);
             if stack == first {
@@ -758,6 +814,11 @@ impl Inventory {
             self.change(place, stack);
         }
         true
+    }
+
+    /// Whether there is a free place for something in the smithing table.
+    fn can_smith(&self, stack: Stack) -> bool {
+        (0..3).any(|i| self.stacks[GRID + i].is_empty() && fits_smithing(i, stack.item))
     }
 
     /// Puts a stack into a range of slots: first to others of the same kind, then into a free one.

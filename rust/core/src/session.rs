@@ -22,7 +22,7 @@ use crate::{
     fighting::DISARMED,
     game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, pack, unpack},
     generated::{
-        CONFIGURATION,
+        CONFIGURATION, RECIPES,
         blocks::WITH_CONTENTS,
         ids::{
             COMPRESSION_THRESHOLD, PROTOCOL, VERSION,
@@ -267,6 +267,8 @@ enum Reply {
     LoginSuccess,
     Configuration,
     Join,
+    /// What the client has to know about recipes, right after it has joined.
+    Recipes,
     WrongVersion,
 }
 
@@ -434,11 +436,13 @@ impl Client {
 
         match self.reply.take() {
             Some(Reply::Configuration) => return Output::Static(CONFIGURATION),
+            Some(Reply::Recipes) => return Output::Static(RECIPES),
             Some(Reply::Join) => {
                 let news = game.news.now(); // includes that this player has joined
                 if let Some(slot) = game.join(&self.name, self.uuid) {
                     write_join(slot, game, out);
                     self.start_play(slot, news, game);
+                    self.reply = Some(Reply::Recipes);
                 } else {
                     out.packet(true, |p| {
                         p.varint(packet::play::clientbound::DISCONNECT);
@@ -522,7 +526,7 @@ impl Client {
                     p.put(&self.uuid); // identifies the session
                 });
             }
-            Reply::Join | Reply::Configuration => unreachable!("handled by `send`"),
+            Reply::Join | Reply::Configuration | Reply::Recipes => unreachable!("handled by `send`"),
         }
     }
 }
@@ -800,6 +804,15 @@ impl Play {
                 self.failed = result.err().or(self.failed.take());
             }
             CONTAINER_CLICK => self.click(packet, game)?,
+            CONTAINER_BUTTON_CLICK => {
+                let (window, button) = (packet.varint()?, packet.varint()?);
+                if window == self.window.number
+                    && !player.has_new_window
+                    && let Ok(choice) = usize::try_from(button)
+                {
+                    game.choose(self.slot, choice);
+                }
+            }
             CONTAINER_CLOSE => {
                 self.window.number = 0;
                 if let Err(failed) = game.close(self.slot) {

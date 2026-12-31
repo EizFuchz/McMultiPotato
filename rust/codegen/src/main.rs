@@ -189,6 +189,7 @@ const SOUNDS: &[&str] = &[
     "item.ink_sac.use",
     "item.shield.block",
     "item.shield.break",
+    "ui.stonecutter.take_result",
     "item.shovel.flatten",
 ];
 
@@ -225,6 +226,9 @@ fn main() -> Result<()> {
     let configuration = configuration(&packets, &data, &synchronized, &built_in)?;
     fs::write(out.join("configuration.bin"), &configuration)?;
     println!("configuration.bin: {} bytes", configuration.len());
+    let recipes = recipes(&packets, &survival, &built_in)?;
+    fs::write(out.join("recipes.bin"), &recipes)?;
+    println!("recipes.bin: {} bytes", recipes.len());
     Ok(())
 }
 
@@ -432,7 +436,9 @@ fn ids(
         ("MENU_CRAFTING", "menu", "crafting"),
         ("MENU_DOUBLE_CHEST", "menu", "generic_9x6"),
         ("MENU_FURNACE", "menu", "furnace"),
+        ("MENU_SMITHING", "menu", "smithing"),
         ("MENU_SMOKER", "menu", "smoker"),
+        ("MENU_STONECUTTER", "menu", "stonecutter"),
         ("PARTICLE_DAMAGE", "particle_type", "damage_indicator"),
         ("PARTICLE_EXPLOSION", "particle_type", "explosion_emitter"),
         ("PARTICLE_POOF", "particle_type", "poof"),
@@ -528,6 +534,39 @@ fn configuration(
     frame(&mut out, &tags);
 
     frame(&mut out, &packet(id("finish_configuration")?));
+    Ok(out)
+}
+
+/// What clients have to know about recipes: which items fit into furnaces and smithing tables, and
+/// what stonecutters make.
+fn recipes(packets: &Value, survival: &Survival, built_in: &Registries) -> Result<Vec<u8>> {
+    let id = &packets["play"]["clientbound"]["minecraft:update_recipes"]["protocol_id"];
+    let mut contents = packet(id.as_i64().ok_or("no packet update_recipes")? as i32);
+    let accepted = survival.accepted()?;
+    int(&mut contents, accepted.len());
+    for (place, items) in accepted {
+        string(&mut contents, &format!("minecraft:{place}"));
+        int(&mut contents, items.len());
+        for item in items {
+            int(&mut contents, item);
+        }
+    }
+    let ways = built_in["slot_display"].iter();
+    let as_stack = ways.clone().position(|way| way == "item_stack");
+    let as_stack = as_stack.ok_or("no way to show a stack")?;
+    let cuts = survival.cuts()?;
+    int(&mut contents, cuts.len());
+    for [item, result, count] in cuts {
+        int(&mut contents, 1 + 1); // a list of one item, not a tag
+        int(&mut contents, item);
+        int(&mut contents, as_stack);
+        int(&mut contents, result);
+        int(&mut contents, count);
+        contents.extend([0, 0]); // nothing special about it
+    }
+    println!("recipes: {} bytes before compression", contents.len());
+    let mut out = Vec::new();
+    frame(&mut out, &contents);
     Ok(out)
 }
 

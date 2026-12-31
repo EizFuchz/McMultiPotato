@@ -24,7 +24,7 @@ use crate::{
         effect::{GLOWING, INVISIBILITY, JUMP_BOOST, LEVITATION, SLOW_FALLING},
         item::{BOW, BUCKET, FROGSPAWN, LILY_PAD},
         packet::play::clientbound,
-        registry::SOUND_GENERIC_BURN,
+        registry::{SOUND_GENERIC_BURN, SOUND_STONECUTTER_TAKE_RESULT},
     },
     growing::{Growth, is_near},
     inventory::{self, ARMOUR, Inventory, OTHER_HAND, Stack, Thrown},
@@ -779,7 +779,7 @@ impl<'a, F: Flash> Game<'a, F> {
         let Some(opened) = player.and_then(|player| player.opened.take()) else {
             return;
         };
-        if opened.kind == Kind::CraftingTable {
+        if opened.kind.is_table() {
             return;
         }
         self.move_lid(&opened, false);
@@ -881,11 +881,38 @@ impl<'a, F: Flash> Game<'a, F> {
         self.with_inventory(slot, |inventory, thrown| {
             inventory.click(target, click, creative, thrown);
         });
+        self.hear_work(slot);
         if let (Some(opened), Some(player)) = (&opened, &self.players[slot]) {
             let earned = (self.containers).update(opened, |slot| player.inventory.shelf(slot));
             if earned > 0 {
                 self.award_part(player.at, earned);
             }
+        }
+    }
+
+    /// Lets everyone hear it when a player took something out of a stonecutter or smithing table.
+    fn hear_work(&mut self, slot: usize) {
+        const SMITHING_TABLE_USED: i32 = 1044;
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        let has_made = core::mem::take(&mut player.inventory.has_made);
+        let Some(opened) = player.opened.filter(|_| has_made) else {
+            return;
+        };
+        match opened.kind {
+            Kind::Stonecutter => {
+                self.sound(None, SOUND_STONECUTTER_TAKE_RESULT, opened.at, 1.0, 1.0);
+            }
+            Kind::SmithingTable => self.event(None, SMITHING_TABLE_USED, opened.at, 0),
+            _ => {}
+        }
+    }
+
+    /// Chooses what the open stonecutter makes.
+    pub fn choose(&mut self, slot: usize, choice: usize) {
+        if let Some(player) = &mut self.players[slot] {
+            player.inventory.choose(choice);
         }
     }
 

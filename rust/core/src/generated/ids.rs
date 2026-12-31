@@ -3401,7 +3401,9 @@ pub mod registry {
     pub const MENU_CRAFTING: i32 = 12;
     pub const MENU_DOUBLE_CHEST: i32 = 5;
     pub const MENU_FURNACE: i32 = 14;
+    pub const MENU_SMITHING: i32 = 21;
     pub const MENU_SMOKER: i32 = 22;
+    pub const MENU_STONECUTTER: i32 = 24;
     pub const PARTICLE_DAMAGE: i32 = 14;
     pub const PARTICLE_EXPLOSION: i32 = 29;
     pub const PARTICLE_POOF: i32 = 69;
@@ -3519,6 +3521,7 @@ pub mod registry {
     pub const SOUND_INK_SAC_USE: i32 = 893;
     pub const SOUND_SHIELD_BLOCK: i32 = 1459;
     pub const SOUND_SHIELD_BREAK: i32 = 1460;
+    pub const SOUND_STONECUTTER_TAKE_RESULT: i32 = 1676;
     pub const SOUND_SHOVEL_FLATTEN: i32 = 1466;
 }
 

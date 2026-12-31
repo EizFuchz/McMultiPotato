@@ -17,7 +17,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.6.1** (2026-12-31) lets clicks on blocks do what they should: signs, campfires, cakes, note blocks and more. Blocks are placed by the original rules in nearly all cases. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
-- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays and parched are new.
+- **v0.8.0 is in progress** and not released: the server is about twice as fast where a lot was built, see below. Experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters and smithing tables are new.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -29,7 +29,6 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 | Step | What it can use |
 |---|---|
 | Enchanting and anvils | Experience, and new windows. The effects touch much of what exists |
-| Stonecutter and smithing table: 351 and 12 recipes | Windows and recipes |
 | Sugar cane, pumpkins, berries and more in the generated world | The landscape itself stays the same |
 | Dropped items that survive a restart | The storage |
 
@@ -60,6 +59,8 @@ Not released. Board 1 runs it.
 
 **Not tried:** four data lines for the flash chip instead of two. That needs a permanent setting in the chip, which is different for each manufacturer.
 
+An hour with four players who fly, build, fight, open chests and light TNT, on board 1: 55 visits, 8,897 changes and 205 explosions without a mistake. 99% of ticks were at most 13 ms late, the latest 93 ms.
+
 **Experience and levels** follow the numbers of the original game (`rust/core/src/experience.rs`):
 
 - **Orbs come from** ores that are broken with the right tool, monsters and animals that a player killed, animals that have a young one, furnaces, and players who died. TNT that a player lit gets the points out of ores too.
@@ -76,6 +77,7 @@ There is nothing to spend levels on yet.
 | Check | Result |
 |---|---|
 | Three simulated players on the PC mine, fight, smelt, throw bottles, die and rejoin, twice for a minute | every number as expected |
+| Four simulated players on board 1 do the same for a minute | every number as expected, 99% of ticks at most 27 ms late |
 | The original's own code reads everything that one of them was sent | no mistakes |
 | Free on the stack at the deepest calls | 2.7 KB, as in v0.7.1 |
 | Size of the firmware | 1,112 of 1,280 KB: 20 KB more |
@@ -108,10 +110,24 @@ What is missing: they don't drop arrows with an effect, and husks don't turn int
 | Check | Result |
 |---|---|
 | Felled forests from 8 seeds, compared with a simple calculation that looks at every leaf | the same leaves stay |
-| Three simulated players on the PC with effects from commands, food, and all three monsters, for a minute | every effect as expected, also after rejoining |
+| Four players on board 1 fell 223 logs in four forests within seconds | 1,506 leaves should wither, and 87% are gone after 3 minutes. None of the others are. No tick is later than before |
+| The same with 64 blocks of TNT instead | the right leaves wither, and again no tick is later |
+| Four simulated players on board 1 with effects from commands, food, and all three monsters, for a minute | every effect as expected, also after rejoining. 99% of ticks at most 43 ms late |
 | The original's own code reads everything that one of them was sent | no mistakes |
 | Free on the stack at the deepest calls | 2.1 KB |
 | Size of the firmware | 1,130 of 1,280 KB: 18 KB more |
+
+**Stonecutters and smithing tables** open their windows now.
+
+- **A stonecutter** knows all 351 recipes. The client shows the choices, so it gets a list of them when it joins: 1.6 KB, compressed when the firmware is built.
+- **A smithing table** turns diamond tools and armour into netherite, with a template. They stay as worn out as they were.
+- **The same list tells the client what fits into furnaces.** Before, it guessed wrong when someone moved things there with the shift key held, and the server had to correct it.
+
+What is missing: armour trims, because items can't remember a pattern yet.
+
+| Check | Result |
+|---|---|
+| Random clicks in both windows, compared with the original game's code | over 1.4 million. Only netherite armour differs: the original takes it back into the smithing table, for trims |
 
 ### v0.7.1: an installer
 

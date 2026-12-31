@@ -48,6 +48,8 @@ const MOST_EARNED: u16 = 40_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     CraftingTable,
+    Stonecutter,
+    SmithingTable,
     Chest,
     EnderChest,
     Barrel,
@@ -61,6 +63,8 @@ impl Kind {
         let block = Block::of(state);
         Some(match block.default {
             block::CRAFTING_TABLE => Self::CraftingTable,
+            block::STONECUTTER => Self::Stonecutter,
+            block::SMITHING_TABLE => Self::SmithingTable,
             block::ENDER_CHEST => Self::EnderChest,
             block::BARREL => Self::Barrel,
             block::FURNACE => Self::Furnace,
@@ -75,6 +79,14 @@ impl Kind {
         matches!(self, Self::Furnace | Self::BlastFurnace | Self::Smoker)
     }
 
+    /// Whether nothing stays in it when it is closed.
+    pub fn is_table(self) -> bool {
+        matches!(
+            self,
+            Self::CraftingTable | Self::Stonecutter | Self::SmithingTable
+        )
+    }
+
     /// Whether the block has a lid that needs space above.
     pub fn has_lid(self) -> bool {
         matches!(self, Self::Chest | Self::EnderChest)
@@ -82,7 +94,7 @@ impl Kind {
 
     /// Whether the contents fall out when the block breaks.
     pub fn spills(self) -> bool {
-        !matches!(self, Self::CraftingTable | Self::EnderChest)
+        !self.is_table() && self != Self::EnderChest
     }
 
     /// What comes out of this furnace for an item, and how many hundredths of a point that is worth.
@@ -147,6 +159,8 @@ impl Opened {
     pub fn window(&self) -> Window {
         match self.kind {
             Kind::CraftingTable => Window::CraftingTable,
+            Kind::Stonecutter => Window::Stonecutter,
+            Kind::SmithingTable => Window::Smithing,
             Kind::Chest | Kind::EnderChest | Kind::Barrel => Window::Chest {
                 rows: if self.other.is_some() { 6 } else { 3 },
             },
@@ -158,6 +172,8 @@ impl Opened {
     pub fn screen(&self) -> (i32, &'static str) {
         match self.kind {
             Kind::CraftingTable => (MENU_CRAFTING, "container.crafting"),
+            Kind::Stonecutter => (MENU_STONECUTTER, "container.stonecutter"),
+            Kind::SmithingTable => (MENU_SMITHING, "container.upgrade"),
             Kind::Chest if self.other.is_some() => (MENU_DOUBLE_CHEST, "container.chestDouble"),
             Kind::Chest => (MENU_CHEST, "container.chest"),
             Kind::EnderChest => (MENU_CHEST, "container.enderchest"),
@@ -178,7 +194,7 @@ impl Opened {
     fn includes(&self, other: &Self, place: u8) -> bool {
         let is_furnace = self.kind.is_furnace();
         let mut places = self.blocks().zip(self.places);
-        self.kind != Kind::CraftingTable
+        !self.kind.is_table()
             && is_furnace == other.kind.is_furnace()
             && places.any(|(_, own)| own == place)
     }
@@ -357,7 +373,7 @@ impl Containers {
             other,
             places: [0; 2],
         };
-        if kind == Kind::CraftingTable {
+        if kind.is_table() {
             return Ok(Some(opened));
         }
         for (half, at) in [Some(at), other].into_iter().flatten().enumerate() {
@@ -473,7 +489,7 @@ impl Containers {
         let mut result = Ok(());
         for (_, place) in opened.blocks().zip(opened.places) {
             result = result.and(match opened.kind {
-                Kind::CraftingTable => Ok(()),
+                kind if kind.is_table() => Ok(()),
                 kind if kind.is_furnace() => self.save_furnace(edits, place.into()),
                 _ => self.save_chest(edits, place.into()),
             });
@@ -490,9 +506,7 @@ impl Containers {
     ) -> Result<(), Failed> {
         let result = self.save(edits, opened);
         for (_, place) in opened.blocks().zip(opened.places) {
-            if opened.kind == Kind::CraftingTable
-                || others.clone().any(|other| other.includes(opened, place))
-            {
+            if opened.kind.is_table() || others.clone().any(|other| other.includes(opened, place)) {
                 continue;
             }
             let place = usize::from(place);
