@@ -5,28 +5,26 @@ use crate::{
     blasts::Blast,
     blocks::{
         self, Block, Blocks, Changes, Click, Direction, Draft, Pos, Property, flags, is_climbable,
-        is_replaceable, is_wet,
+        is_replaceable, is_sign, is_wet,
     },
     body::{Body, Cause, MAX_AIR, Posture, pos},
     bytes::{Put, Writer},
+    campfires::Campfires,
     clock::Clock,
-    containers::{Containers, Kind, MAX_FURNACES, Opened, ender_chest},
+    containers::{Containers, Kind, MAX_FURNACES, Opened, contents, ender_chest},
     edits::{Chunk, Edits, Failed, Flash},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
     fighting::{Death, Stance},
     flowing::{Area, Flow},
     generated::ids::{
-        block::{
-            AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, LAVA, SLIME_BLOCK, STONE, SWEET_BERRY_BUSH,
-            WATER,
-        },
-        item::{BONE_MEAL, BUCKET, HANGING_ROOTS, LAVA_BUCKET, SWEET_BERRIES, WATER_BUCKET},
+        block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, SLIME_BLOCK, STONE, WATER},
+        item::{BUCKET, FROGSPAWN, LILY_PAD},
         packet::play::clientbound,
     },
     growing::{Growth, is_near},
-    herds::Species,
     inventory::{self, ARMOUR, Inventory, OTHER_HAND, Stack, Thrown},
-    items::{Item, Way, special::BLOCKS},
+    items::{Item, special::BLOCKS},
+    later::Later,
     loose::{Loose, Pile},
     mining::{self, Random},
     mobs::Mobs,
@@ -106,6 +104,12 @@ pub struct Player {
     /// The block that is open, and whether the client doesn't know that yet.
     pub opened: Option<Opened>,
     pub has_new_window: bool,
+    /// The sign that the player may write on, and whether it is about its front.
+    pub(crate) writing: Option<(Pos, bool)>,
+    /// Whether the client has to be told to open the sign.
+    pub has_new_sign: bool,
+    /// Whether the player has just emptied a bucket into the world.
+    pub has_poured: bool,
     digging: Option<Digging>,
     pub(crate) using: Option<Using>,
     /// The item in the main hand, and the tick since when it can be used for a blow.
@@ -174,7 +178,7 @@ impl Player {
         }
     }
 
-    fn eyes(&self) -> [f64; 3] {
+    pub(crate) fn eyes(&self) -> [f64; 3] {
         [self.at[0], self.at[1] + 1.62, self.at[2]]
     }
 
@@ -194,7 +198,7 @@ impl Player {
     }
 
     /// Whether the player is close enough to a block to change it.
-    fn reaches(&self, at: Pos) -> bool {
+    pub(crate) fn reaches(&self, at: Pos) -> bool {
         let eyes = self.eyes();
         let middle = [at.x, at.y, at.z].map(|c| f64::from(c) + 0.5);
         let distance = |i: usize| (eyes[i] - middle[i]) * (eyes[i] - middle[i]);
@@ -202,7 +206,7 @@ impl Player {
     }
 
     /// Whether a solid block at this place would touch the player.
-    fn is_in(&self, at: Pos) -> bool {
+    pub(crate) fn is_in(&self, at: Pos) -> bool {
         const HALF_WIDTH: f64 = 0.3;
         const HEIGHT: f64 = 1.8;
         /// The last known position lags behind when someone jumps to put a block below.
@@ -229,6 +233,8 @@ pub struct Parts {
     mobs: Mobs,
     arrows: Arrows,
     blast: Blast,
+    campfires: Campfires,
+    later: Later,
 }
 
 impl Parts {
@@ -243,6 +249,8 @@ impl Parts {
             mobs: Mobs::new(),
             arrows: Arrows::new(),
             blast: Blast::new(),
+            campfires: Campfires::new(),
+            later: Later::new(),
         }
     }
 }
@@ -273,6 +281,8 @@ pub struct Game<'a, F> {
     pub(crate) random: Random,
     pub(crate) growth: Growth,
     pub flow: &'a mut Flow,
+    pub campfires: &'a mut Campfires,
+    pub(crate) later: &'a mut Later,
     last_id: i32,
     /// How often [`Game::tidy_up`] was called.
     rounds: usize,
@@ -294,12 +304,15 @@ impl<'a, F: Flash> Game<'a, F> {
             mobs,
             arrows,
             blast,
+            campfires,
+            later,
         } = parts;
         let terrain = Terrain::new(seed);
         let mut world = World::new(terrain, edits, area, ground);
         let clock = Clock::load(&mut world.edits);
         // If that fails, the furnaces go on once someone opens them.
         let _ = containers.restore(&mut world);
+        let _ = campfires.restore(&mut world);
         Self {
             spawn: world.terrain.spawn(),
             world,
@@ -317,6 +330,8 @@ impl<'a, F: Flash> Game<'a, F> {
             random: Random::new(seed),
             growth: Growth::new(),
             flow,
+            campfires,
+            later,
             last_id: 0,
             rounds: 0,
         }
@@ -377,6 +392,9 @@ impl<'a, F: Flash> Game<'a, F> {
             life: 0,
             opened: None,
             has_new_window: false,
+            writing: None,
+            has_new_sign: false,
+            has_poured: false,
             digging: None,
             using: None,
             weapon: (0, 0),
@@ -534,6 +552,7 @@ impl<'a, F: Flash> Game<'a, F> {
         }
         self.pile.tick(&mut self.world);
         let mut result = self.let_fall().and(self.burn());
+        result = result.and(self.cook()).and(self.go_on());
         result = result.and(self.flow()).and(self.grow());
         result = result.and(self.live_on()).and(self.fly_arrows());
         result = result.and(self.go_on_exploding());
@@ -688,13 +707,8 @@ impl<'a, F: Flash> Game<'a, F> {
             let is_first_or_last = viewers == usize::from(opens);
             let block = Block::of(state);
             if opened.kind.has_lid() {
-                self.news.publish(None, |p| {
-                    const VIEWERS: u8 = 1;
-                    p.varint(clientbound::BLOCK_EVENT);
-                    p.i64(pack(at));
-                    p.put(&[VIEWERS, viewers as u8]);
-                    p.varint(Block::index(state) as i32);
-                });
+                const VIEWERS: u8 = 1;
+                self.block_event(at, state, [VIEWERS, viewers as u8]);
             } else if is_first_or_last {
                 // Nobody has to remember this, so it is not stored.
                 self.show(at, block.with(state, Property::Open, u8::from(!opens)));
@@ -707,18 +721,11 @@ impl<'a, F: Flash> Game<'a, F> {
             let half = blocks::direction_of_other_half(state).map_or((0, 0, 0), Direction::step);
             let sound = sounds[usize::from(!opens)];
             let pitch = 0.9 + self.random.below(100) as f32 / 1000.0;
+            let middle = [(at.x, half.0), (at.y, half.1), (at.z, half.2)]
+                .map(|(c, half)| f64::from(c) + 0.5 + f64::from(half) * 0.5);
             self.news.publish(None, |p| {
-                const FROM_BLOCKS: i32 = 4;
                 const VOLUME: f32 = 0.5;
-                p.varint(clientbound::SOUND);
-                p.varint(sound + 1);
-                p.varint(FROM_BLOCKS);
-                for (c, half) in [(at.x, half.0), (at.y, half.1), (at.z, half.2)] {
-                    p.i32(c * 8 + 4 + half * 4);
-                }
-                p.f32(VOLUME);
-                p.f32(pitch);
-                p.i64(0); // picks one of several variants
+                write_sound(p, sound, FROM_BLOCKS, middle, VOLUME, pitch);
             });
         }
     }
@@ -911,13 +918,7 @@ impl<'a, F: Flash> Game<'a, F> {
                 }
             }
         }
-        self.news.publish(None, |p| {
-            p.varint(clientbound::LEVEL_EVENT);
-            p.i32(event);
-            p.i64(pack(at));
-            p.i32(0);
-            p.bool(false); // only for those who are near
-        });
+        self.event(None, event, at, 0);
         Ok(event != BREAKS)
     }
 
@@ -1077,6 +1078,7 @@ impl<'a, F: Flash> Game<'a, F> {
             stage: 0,
             finished: false,
         });
+        self.play_note(at);
         Ok(())
     }
 
@@ -1158,14 +1160,8 @@ impl<'a, F: Flash> Game<'a, F> {
         let mut draft = Draft::new(&mut self.world);
         draft.remove(at);
         let changes = draft.finish();
-        self.news.publish(Some(slot), |p| {
-            const BLOCK_BREAKS: i32 = 2001;
-            p.varint(clientbound::LEVEL_EVENT);
-            p.i32(BLOCK_BREAKS);
-            p.i64(pack(at));
-            p.i32(state.into());
-            p.bool(false); // only for those who are near
-        });
+        const BLOCK_BREAKS: i32 = 2001;
+        self.event(Some(slot), BLOCK_BREAKS, at, state.into());
         if !survival {
             return self.apply(&changes);
         }
@@ -1263,85 +1259,27 @@ impl<'a, F: Flash> Game<'a, F> {
         if survival && item != 0 {
             player.inventory.news |= 1 << hand; // the client may expect something else
         }
+        // Sneaking players can place blocks against a door or chest.
+        let hands = [player.inventory.hand(false), OTHER_HAND];
+        let has_nothing = hands.map(|hand| player.inventory.get(hand).is_empty()) == [true; 2];
+        let interacts = !player.sneaking || has_nothing;
         let click = Click {
             at,
             face,
             cursor,
             yaw: player.yaw,
             pitch: player.pitch,
+            sneaking: player.sneaking,
         };
-        // Sneaking players can place blocks against a door or chest.
-        let interacts = !player.sneaking || item == 0;
-        if interacts && let Some(kind) = Kind::of(self.world.block(at)) {
-            return self.open(slot, at, kind);
-        }
-        if item == BONE_MEAL && self.fertilise(at)? {
-            if survival {
-                self.with_inventory(slot, |i, thrown| i.use_up(hand, 0, thrown));
+        if interacts {
+            if let Some(kind) = Kind::of(self.world.block(at)) {
+                return self.open(slot, at, kind);
             }
-            return Ok(());
-        }
-        if interacts && self.pick_berries(at)? {
-            return Ok(());
-        }
-        if let Some(species) = Species::from_egg(item) {
-            let is_free = !Block::of(self.world.block(at)).has(flags::SOLID);
-            let place = if is_free { at } else { at.next(face) };
-            if self.hatch(slot, species, place)? && survival {
-                self.with_inventory(slot, |i, thrown| i.use_up(hand, 0, thrown));
+            if self.use_block(slot, hand, item, &click)? || self.flip(&click)? {
+                return Ok(());
             }
-            return Ok(());
         }
-        let change = (Item::of(item).tool()).change_of(Block::of(self.world.block(at)));
-        let mut draft = Draft::new(&mut self.world);
-        let mut used = false;
-        if !interacts || !draft.interact(&click) {
-            match change {
-                Some(change) => draft.change(&click, change),
-                None => draft.place(item.into(), &click),
-            }
-            used = true;
-        }
-        let changes = draft.finish();
-        if changes.is_empty() {
-            return Ok(());
-        }
-        let in_the_way = changes.iter().any(|(at, state)| {
-            Block::of(state).has(flags::SOLID)
-                && !Block::of(self.world.block(at)).has(flags::SOLID)
-                && self.players.iter().flatten().any(|p| p.is_in(at))
-        });
-        if in_the_way {
-            return Ok(());
-        }
-        self.drop_all(&changes, None, 0); // a plant beside it, for example
-        self.apply(&changes)?;
-        if let Some(change) = change.filter(|_| used) {
-            if change.2 == Way::Roots {
-                self.drop_from(at.next(face), Stack::new(HANGING_ROOTS.into(), 1));
-            }
-            if survival {
-                self.wear(slot, hand, 1);
-            }
-        } else if used && survival {
-            let leftover = Item::of(item).leftover;
-            self.with_inventory(slot, |i, thrown| i.use_up(hand, leftover, thrown));
-        }
-        Ok(())
-    }
-
-    /// Picks the berries of a bush, if it has some. Returns whether it had.
-    fn pick_berries(&mut self, at: Pos) -> Result<bool, Failed> {
-        let state = self.world.block(at);
-        let block = Block::of(state);
-        let age = block.get(state, Property::Age).unwrap_or(0);
-        if block.default != SWEET_BERRY_BUSH || age < 2 {
-            return Ok(false);
-        }
-        let count = 1 + self.random.below(2) as i32 + i32::from(age == 3);
-        self.drop_from(at, Stack::new(SWEET_BERRIES.into(), count));
-        self.change(at, block.with(state, Property::Age, 1))?;
-        Ok(true)
+        self.use_on(slot, hand, item, &click)
     }
 
     /// Uses the item in a hand without a block: eats it, puts it on, holds it up, or fills a bucket.
@@ -1352,9 +1290,10 @@ impl<'a, F: Flash> Game<'a, F> {
         let hand = player.inventory.hand(other_hand);
         let item = player.inventory.get(hand).item;
         let survival = player.mode == Mode::Survival;
-        if item == BUCKET {
-            let (eyes, direction) = (player.eyes(), view::direction(player.yaw, player.pitch));
-            return self.fill_bucket(slot, hand, eyes, direction);
+        match item {
+            BUCKET => return self.fill_bucket(slot, hand),
+            LILY_PAD | FROGSPAWN => return self.put_on_water(slot, hand),
+            _ => {}
         }
         let since = self.ticks;
         let using = Using { hand, item, since };
@@ -1368,34 +1307,6 @@ impl<'a, F: Flash> Game<'a, F> {
             }
         } else if hand != OTHER_HAND {
             player.inventory.wear_from(hand);
-        }
-        Ok(())
-    }
-
-    fn fill_bucket(
-        &mut self,
-        slot: usize,
-        hand: usize,
-        eyes: [f64; 3],
-        direction: [f32; 3],
-    ) -> Result<(), Failed> {
-        let stops = |state| matches!(state, WATER | LAVA) || Block::of(state).has(flags::SOLID);
-        let Some(at) = view::look_for(&mut self.world, eyes, direction, stops) else {
-            return Ok(());
-        };
-        let liquid = self.world.block(at);
-        let full = match liquid {
-            WATER => WATER_BUCKET,
-            LAVA => LAVA_BUCKET,
-            _ => return Ok(()),
-        };
-        let mut draft = Draft::new(&mut self.world);
-        draft.remove(at);
-        let changes = draft.finish();
-        self.apply(&changes)?;
-        let survival = |p: &Player| p.mode == Mode::Survival;
-        if self.players[slot].as_ref().is_some_and(survival) {
-            self.with_inventory(slot, |i, thrown| i.use_up(hand, full, thrown));
         }
         Ok(())
     }
@@ -1432,12 +1343,21 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Stores changes and tells everyone.
     pub(crate) fn apply(&mut self, changes: &Changes) -> Result<(), Failed> {
-        for (at, state) in changes.iter() {
+        for (number, (at, state)) in changes.iter().enumerate() {
             let old = self.world.block(at);
             if old == state {
                 continue;
             }
             self.set(at, state)?;
+            if changes.is_unsettled(number) {
+                self.later.look_at(at);
+            }
+            if self.campfires.note(at, state) {
+                self.clear_campfire(at)?;
+            }
+            if is_sign(old) && !Block::of(old).is(Block::of(state)) {
+                self.world.edits.forget(contents(at))?;
+            }
             let kind = Kind::of(old).filter(|kind| kind.spills());
             if kind.is_some() && Kind::of(state) != kind {
                 self.spill(at)?;
@@ -1473,14 +1393,61 @@ impl<'a, F: Flash> Game<'a, F> {
         Ok(())
     }
 
+    /// Plays a sound in the middle of a block. The player it comes `from` hears it anyway.
+    pub(crate) fn sound(
+        &mut self,
+        from: Option<usize>,
+        sound: i32,
+        at: Pos,
+        volume: f32,
+        pitch: f32,
+    ) {
+        let middle = [at.x, at.y, at.z].map(|c| f64::from(c) + 0.5);
+        (self.news).publish(from, |p| {
+            write_sound(p, sound, FROM_BLOCKS, middle, volume, pitch);
+        });
+    }
+
+    /// Lets clients see and hear one of the things that they know by a number.
+    pub(crate) fn event(&mut self, from: Option<usize>, event: i32, at: Pos, data: i32) {
+        self.news.publish(from, |p| {
+            p.varint(clientbound::LEVEL_EVENT);
+            p.i32(event);
+            p.i64(pack(at));
+            p.i32(data);
+            p.bool(false); // only for those who are near
+        });
+    }
+
     /// Shows everyone a block, without changing it in the world.
-    fn show(&mut self, at: Pos, state: u16) {
+    pub(crate) fn show(&mut self, at: Pos, state: u16) {
         self.news.publish(None, |p| {
             p.varint(clientbound::BLOCK_UPDATE);
             p.i64(pack(at));
             p.varint(state.into());
         });
     }
+}
+
+/// The group of sounds that blocks make. Players can choose how loud each group is.
+const FROM_BLOCKS: i32 = 4;
+
+/// Writes the packet that plays a sound.
+pub(crate) fn write_sound(
+    p: &mut Writer,
+    sound: i32,
+    group: i32,
+    at: [f64; 3],
+    volume: f32,
+    pitch: f32,
+) {
+    p.varint(clientbound::SOUND);
+    p.varint(sound + 1);
+    p.varint(group);
+    at.iter().for_each(|&c| p.i32((c * 8.0) as i32));
+    p.f32(volume);
+    p.f32(pitch);
+    p.i64(0); // picks one of several variants
 }
 
 /// Shows everyone many blocks at once, which must all be in these chunks.
@@ -1550,7 +1517,7 @@ const NEWS_BYTES: usize = 2048;
 /// Before each packet: who it is from, and its length.
 const NEWS_HEAD: usize = 3;
 /// Enough for a chat message of 256 characters.
-const LONGEST_NEWS: usize = 860;
+pub(crate) const LONGEST_NEWS: usize = 860;
 /// Stands for a packet that nobody is excluded from.
 const NOBODY: u8 = u8::MAX;
 

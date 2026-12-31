@@ -10,7 +10,7 @@ use crate::{
     bytes::Put,
     edits::{Failed, Flash},
     fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, Who, away_from, soften},
-    game::{Game, MAX_PLAYERS, Mode, pack},
+    game::{Game, MAX_PLAYERS, Mode, pack, write_sound},
     generated::ids::{block, item::*, packet::play::clientbound, registry::*},
     herds::{
         self, Climate, HERD, Home, NEW_BORN, Near, Record, Region, Species, new_animal, region_of,
@@ -934,15 +934,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// Plays a sound for everyone who is near enough.
     pub(crate) fn play(&mut self, sound: i32, from: i32, at: [f64; 3], volume: f32, pitch: f32) {
-        self.news.publish(None, |p| {
-            p.varint(clientbound::SOUND);
-            p.varint(sound + 1);
-            p.varint(from);
-            at.iter().for_each(|&c| p.i32((c * 8.0) as i32));
-            p.f32(volume);
-            p.f32(pitch);
-            p.i64(0); // picks one of several variants
-        });
+        (self.news).publish(None, |p| write_sound(p, sound, from, at, volume, pitch));
     }
 
     /// A random number around 1, as the pitch of a sound.

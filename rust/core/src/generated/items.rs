@@ -68,7 +68,7 @@ pub static KIND_OF: [u8; 1658] = [
     58, 122, 9, 0, 0, 9, 123, 124, 125, 126, 127, 128, 129, 130, 9, 0, 0, 0, 9, 9, 9, 9, 9, 9,
     9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 0, 131, 0, 132, 132, 132,
     133, 132, 0, 134, 135, 1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 1, 1, 0, 0, 1, 1, 0,
-    1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 101, 101, 0, 0, 0, 0, 0, 0, 136, 0, 0,
+    1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 101, 101, 0, 0, 0, 136, 0, 0, 137, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 19, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -78,7 +78,7 @@ pub static KIND_OF: [u8; 1658] = [
 ];
 
 #[rustfmt::skip]
-pub static KINDS: [Item; 137] = [
+pub static KINDS: [Item; 138] = [
     Item { most: 64, durability: 0, slot: 0, tool: 0, damage: 0, pace: 40, hit_wear: 0, armour: 0, toughness: 0, steadiness: 0, special: 0, sound: 0, leftover: 0, fuel: 0, food: None },
     Item { most: 64, durability: 0, slot: 0, tool: 0, damage: 0, pace: 40, hit_wear: 0, armour: 0, toughness: 0, steadiness: 0, special: 0, sound: 0, leftover: 0, fuel: 300, food: None },
     Item { most: 64, durability: 0, slot: 0, tool: 0, damage: 0, pace: 40, hit_wear: 0, armour: 0, toughness: 0, steadiness: 0, special: 0, sound: 0, leftover: 0, fuel: 100, food: None },
@@ -215,11 +215,12 @@ pub static KINDS: [Item; 137] = [
     Item { most: 1, durability: 0, slot: 0, tool: 0, damage: 0, pace: 40, hit_wear: 0, armour: 0, toughness: 0, steadiness: 0, special: FIREPROOF, sound: 79, leftover: 0, fuel: 0, food: None },
     Item { most: 1, durability: 465, slot: 0, tool: 0, damage: 0, pace: 40, hit_wear: 0, armour: 0, toughness: 0, steadiness: 0, special: 0, sound: 0, leftover: 0, fuel: 300, food: None },
     Item { most: 1, durability: 0, slot: 0, tool: 0, damage: 0, pace: 40, hit_wear: 0, armour: 0, toughness: 0, steadiness: 0, special: 0, sound: 0, leftover: 0, fuel: 0, food: Some(Food { nutrition: 6, saturation: 7.2000003, always: true, ticks: 32, leftover: 1006 }) },
+    Item { most: 64, durability: 0, slot: 0, tool: 32, damage: 0, pace: 40, hit_wear: 0, armour: 0, toughness: 0, steadiness: 0, special: 0, sound: 0, leftover: 0, fuel: 0, food: None },
     Item { most: 16, durability: 0, slot: 0, tool: 0, damage: 0, pace: 40, hit_wear: 0, armour: 0, toughness: 0, steadiness: 0, special: 0, sound: 0, leftover: 1270, fuel: 0, food: Some(Food { nutrition: 6, saturation: 1.2, always: true, ticks: 40, leftover: 1270 }) },
 ];
 
 #[rustfmt::skip]
-pub static TOOLS: [Tool; 32] = [
+pub static TOOLS: [Tool; 33] = [
     Tool { speed: 1.0, wear: 1, rules: &[], changes: &[] },
     Tool { speed: 1.0, wear: 2, rules: &[R(0, Some(15.0), Some(true)), R(1, Some(3.4028235e38), None), R(2, Some(1.5), None)], changes: &[] },
     Tool { speed: 1.0, wear: 1, rules: &[R(3, None, Some(false)), R(4, Some(2.0), Some(true))], changes: &SHOVEL },
@@ -252,6 +253,7 @@ pub static TOOLS: [Tool; 32] = [
     Tool { speed: 1.0, wear: 1, rules: &[R(10, None, Some(false)), R(7, Some(9.0), Some(true))], changes: &HOE },
     Tool { speed: 1.0, wear: 1, rules: &[R(0, Some(15.0), Some(true)), R(11, Some(15.0), None), R(12, Some(5.0), None), R(13, Some(2.0), None)], changes: &[] },
     Tool { speed: 1.0, wear: 2, rules: &[], changes: &[] },
+    Tool { speed: 1.0, wear: 1, rules: &[], changes: &WAX },
 ];
 
 #[rustfmt::skip]
@@ -405,4 +407,84 @@ pub static SHOVEL: [C; 6] = [
     C(12, 16796, Open),
     C(10652, 16796, Open),
     C(33771, 16796, Open),
+];
+
+#[rustfmt::skip]
+pub static WAX: [C; 60] = [
+    C(31139, 31143, Alike),
+    C(31140, 31144, Alike),
+    C(31141, 31145, Alike),
+    C(31142, 31146, Alike),
+    C(31149, 31153, Alike),
+    C(31150, 31154, Alike),
+    C(31151, 31155, Alike),
+    C(31152, 31156, Alike),
+    C(31805, 31829, Alike),
+    C(31811, 31835, Alike),
+    C(31817, 31841, Alike),
+    C(31823, 31847, Alike),
+    C(31165, 31485, Alike),
+    C(31245, 31565, Alike),
+    C(31325, 31645, Alike),
+    C(31405, 31725, Alike),
+    C(31157, 31161, Alike),
+    C(31158, 31162, Alike),
+    C(31159, 31163, Alike),
+    C(31160, 31164, Alike),
+    C(31853, 32109, Alike),
+    C(31917, 32173, Alike),
+    C(31981, 32237, Alike),
+    C(32045, 32301, Alike),
+    C(32365, 32621, Alike),
+    C(32429, 32685, Alike),
+    C(32493, 32749, Alike),
+    C(32557, 32813, Alike),
+    C(9724, 9852, Alike),
+    C(9756, 9884, Alike),
+    C(9788, 9916, Alike),
+    C(9820, 9948, Alike),
+    C(32877, 32885, Alike),
+    C(32879, 32887, Alike),
+    C(32881, 32889, Alike),
+    C(32883, 32891, Alike),
+    C(32893, 32909, Alike),
+    C(32897, 32913, Alike),
+    C(32901, 32917, Alike),
+    C(32905, 32921, Alike),
+    C(32925, 33021, Alike),
+    C(32949, 33045, Alike),
+    C(32973, 33069, Alike),
+    C(32997, 33093, Alike),
+    C(33117, 33245, Alike),
+    C(33149, 33277, Alike),
+    C(33181, 33309, Alike),
+    C(33213, 33341, Alike),
+    C(33373, 33469, Alike),
+    C(33397, 33493, Alike),
+    C(33421, 33517, Alike),
+    C(33445, 33541, Alike),
+    C(24202, 24218, Alike),
+    C(24206, 24222, Alike),
+    C(24210, 24226, Alike),
+    C(24214, 24230, Alike),
+    C(9986, 10010, Alike),
+    C(9992, 10016, Alike),
+    C(9998, 10022, Alike),
+    C(10004, 10028, Alike),
+];
+
+/// Items that composters take, and how likely each one adds a layer, in percent.
+#[rustfmt::skip]
+pub static COMPOST: [(u16, u8); 122] = [
+    (77, 30), (78, 30), (79, 30), (80, 30), (81, 30), (82, 30), (83, 30), (84, 30), (85, 30), (86, 30), (173, 30), (215, 30),
+    (216, 30), (217, 30), (218, 30), (219, 30), (220, 30), (221, 30), (222, 30), (223, 30), (224, 30), (225, 30), (226, 30), (227, 30),
+    (228, 50), (238, 30), (239, 65), (240, 30), (241, 30), (242, 65), (243, 85), (245, 30), (246, 30), (247, 30), (248, 30), (249, 65),
+    (298, 65), (300, 65), (301, 65), (302, 65), (303, 65), (304, 65), (305, 65), (306, 65), (307, 65), (308, 65), (309, 65), (310, 65),
+    (311, 65), (312, 65), (313, 65), (314, 85), (315, 85), (316, 65), (317, 65), (318, 65), (319, 65), (320, 65), (321, 65), (322, 65),
+    (323, 65), (324, 50), (325, 50), (326, 50), (327, 50), (328, 30), (329, 30), (330, 30), (331, 30), (332, 30), (333, 65), (334, 30),
+    (335, 30), (336, 65), (337, 30), (338, 65), (339, 30), (413, 50), (414, 30), (430, 65), (431, 65), (461, 85), (462, 85), (463, 65),
+    (483, 65), (484, 50), (485, 50), (497, 65), (579, 85), (599, 65), (600, 65), (601, 65), (602, 65), (603, 50), (604, 65), (651, 85),
+    (652, 85), (1007, 65), (1065, 30), (1066, 65), (1067, 85), (1144, 50), (1198, 65), (1218, 100), (1235, 85), (1236, 85), (1256, 50), (1257, 30),
+    (1258, 30), (1259, 30), (1269, 65), (1378, 65), (1379, 65), (1380, 85), (1392, 100), (1436, 30), (1437, 30), (1438, 65), (1439, 30), (1525, 30),
+    (1526, 30), (1529, 65),
 ];

@@ -9,19 +9,20 @@ use core::{
 };
 
 use crate::{
-    blocks::{Direction, Pos, item_for},
+    blocks::{Direction, Pos, is_sign, item_for},
     body::MAX_AIR,
     bytes::{Put, Reader, Text, Writer},
+    campfires::Campfires,
     clock,
-    edits::{Failed, Flash},
+    edits::{Failed, Flash, place},
     fighting::DISARMED,
-    game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, unpack},
+    game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, pack, unpack},
     generated::{
         CONFIGURATION,
+        blocks::WITH_CONTENTS,
         ids::{
             COMPRESSION_THRESHOLD, PROTOCOL, VERSION,
             block::{GLOWSTONE, STONE},
-            item::{BUCKET, LAVA_BUCKET, WATER_BUCKET},
             packet,
             registry::{self, ATTRIBUTE_ARMOR, ATTRIBUTE_ATTACK_SPEED},
         },
@@ -29,6 +30,7 @@ use crate::{
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
     others::{Items, KnownArrows, KnownFalling, KnownMobs, Others, USES, list_player, write_speed},
+    signs::Sign,
     varint,
     world::World,
 };
@@ -438,7 +440,8 @@ impl Client {
                     }
                     play.send(now, game, out);
                     if out.is_empty()
-                        && let Some((x, z)) = play.chunks.send(now, &mut game.world, out)
+                        && let Some((x, z)) =
+                            play.chunks.send(now, &mut game.world, game.campfires, out)
                     {
                         return Output::Chunk(x, z);
                     }
@@ -761,14 +764,9 @@ impl Play {
                 let cursor = [packet.f32()?, packet.f32()?, packet.f32()?];
                 packet.take(2)?; // inside a block, at the world border
                 let number = packet.varint()?;
-                let item = |player: &Player| {
-                    let hand = player.inventory.hand(other_hand);
-                    player.inventory.get(hand).item
-                };
-                let was_full = matches!(item(player), WATER_BUCKET | LAVA_BUCKET);
                 let result = game.click(self.slot, other_hand, at, face, cursor);
-                let is_empty = game.players[self.slot].as_ref().map(item) == Some(BUCKET);
-                self.emptied = (was_full && is_empty).then_some(number);
+                let player = game.players[self.slot].as_mut()?;
+                self.emptied = core::mem::take(&mut player.has_poured).then_some(number);
                 self.finish(result, number);
             }
             USE_ITEM => {
@@ -780,6 +778,17 @@ impl Play {
                     _ => game.use_item(self.slot, other_hand),
                 };
                 self.finish(result, number);
+            }
+            SIGN_UPDATE => {
+                const FRONT: i32 = 1;
+                let at = unpack(packet.i64()?);
+                let mut lines = [""; 4];
+                for line in &mut lines {
+                    *line = packet.string()?;
+                }
+                let front = packet.varint()? == FRONT;
+                let result = game.finish_sign(self.slot, (at, front), lines.into_iter());
+                self.failed = result.err().or(self.failed.take());
             }
             CONTAINER_CLICK => self.click(packet, game)?,
             CONTAINER_CLOSE => {
@@ -970,6 +979,17 @@ impl Play {
         if let Some(player) = &mut game.players[self.slot] {
             if let Some(hint) = player.hint.take() {
                 out.packet(true, |p| chat_message(p, &[hint]));
+            }
+            // The client has to know the sign first.
+            if let (true, None, Some((at, front))) =
+                (player.has_new_sign, self.done, player.writing)
+            {
+                player.has_new_sign = false;
+                out.packet(true, |p| {
+                    p.varint(OPEN_SIGN_EDITOR);
+                    p.i64(pack(at));
+                    p.varint(front.into());
+                });
             }
             if core::mem::take(&mut self.respawned) {
                 self.respawn(player, out);
@@ -1377,6 +1397,9 @@ struct Changed {
     sections: u32,
     /// The first layer to send of the lowest of these sections.
     layer: usize,
+    /// Whether there are signs or campfires in this section, and from which position on they still
+    /// have to be sent.
+    things: Option<u32>,
 }
 
 /// A set of chunks in the square around a player, as offsets from the middle.
@@ -1480,12 +1503,15 @@ impl Chunks {
         &mut self,
         now: u64,
         world: &mut World<F>,
+        campfires: &Campfires,
         out: &mut Writer,
     ) -> Option<(i32, i32)> {
         use packet::play::clientbound::*;
         if self.changed.is_some() {
-            self.send_changed(world, out);
-            return None;
+            self.send_changed(world, campfires, out);
+            if !out.is_empty() {
+                return None;
+            }
         }
         self.follow(out);
         if !out.is_empty() || self.unconfirmed >= self.max_unconfirmed {
@@ -1525,17 +1551,28 @@ impl Chunks {
                 let mut ready = Square::all().filter(|&offset| self.relight.ready.remove(offset));
                 self.changed =
                     ready.find_map(|(x, z)| Changed::find(world, (cx + x, cz + z), true));
-                self.send_changed(world, out);
+                self.send_changed(world, campfires, out);
             }
         }
         None
     }
 
-    fn send_changed<F: Flash>(&mut self, world: &mut World<F>, out: &mut Writer) {
-        if let Some(changed) = &mut self.changed
-            && (changed.send(world, out).is_err() || changed.sections == 0)
+    fn send_changed<F: Flash>(
+        &mut self,
+        world: &mut World<F>,
+        campfires: &Campfires,
+        out: &mut Writer,
+    ) {
+        while out.is_empty()
+            && let Some(changed) = &mut self.changed
         {
-            self.changed = None;
+            let result = match changed.things {
+                Some(first) => changed.send_thing(first, world, campfires, out),
+                None => changed.send(world, out),
+            };
+            if result.is_err() || changed.sections == 0 {
+                self.changed = None;
+            }
         }
     }
 }
@@ -1551,7 +1588,51 @@ impl Changed {
             relight,
             sections,
             layer: 0,
+            things: None,
         })
+    }
+
+    /// Moves on to the next section.
+    fn go_on(&mut self) {
+        self.sections &= self.sections - 1;
+        self.layer = 0;
+        self.things = None;
+    }
+
+    /// Writes what is on the next sign or campfire of a section, beginning with a position. The
+    /// client forgets that whenever it gets the block itself.
+    fn send_thing<F: Flash>(
+        &mut self,
+        first: u32,
+        world: &mut World<F>,
+        campfires: &Campfires,
+        out: &mut Writer,
+    ) -> Result<(), Failed> {
+        let mut positions = Positions::new(self.sections.trailing_zeros());
+        let mut next: Option<(u32, u16)> = None;
+        world.edits.for_each(self.chunk, |position, state| {
+            if positions.insert(position)
+                && position >= first
+                && next.is_none_or(|next| position < next.0)
+                && has_contents(state)
+            {
+                next = Some((position, state));
+            }
+        })?;
+        let Some((position, state)) = next else {
+            self.go_on();
+            return Ok(());
+        };
+        self.things = Some(position + 1);
+        let (x, y, z) = place(self.chunk, position);
+        let at = Pos { x, y, z };
+        if is_sign(state) {
+            let sign = Sign::load(&mut world.edits, at)?;
+            out.packet(true, |p| sign.show(at, state, p));
+        } else if let Some(show) = campfires.show(at) {
+            out.packet(true, show);
+        }
+        Ok(())
     }
 
     /// Writes the changes in as many layers of a section as fit into one packet.
@@ -1574,9 +1655,11 @@ impl Changed {
         let mut positions = Positions::new(section);
         let layer = |position: u32| position as usize % 4096 / 256;
         let mut counts = [0; 16];
-        world.edits.for_each(self.chunk, |position, _| {
+        let mut has_things = false;
+        world.edits.for_each(self.chunk, |position, state| {
             if positions.insert(position) {
                 counts[layer(position)] += 1;
+                has_things |= has_contents(state);
             }
         })?;
         let mut end = first;
@@ -1606,14 +1689,22 @@ impl Changed {
                 });
             });
         }
-        if end == 16 {
-            self.sections &= self.sections - 1;
-            self.layer = 0;
-        } else {
+        if end < 16 {
             self.layer = end;
+        } else if has_things {
+            self.things = Some(0);
+        } else {
+            self.go_on();
         }
         result
     }
+}
+
+/// Whether clients have to be told more about a block than its state.
+fn has_contents(state: u16) -> bool {
+    // This has to be fast, because it is about every stored change.
+    let is_in = |&(first, end): &(u16, u16)| (first..end).contains(&state);
+    WITH_CONTENTS.iter().any(is_in)
 }
 
 /// A set of block positions in one section of a chunk.
@@ -1648,4 +1739,17 @@ fn chunk_of(position: f64) -> i32 {
     let truncated = position as i32;
     let block = truncated - i32::from(f64::from(truncated) > position);
     block >> 4
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::campfires::is_campfire;
+
+    #[test]
+    fn all_signs_and_campfires_have_contents() {
+        for state in 0..crate::generated::ids::BLOCK_STATES as u16 {
+            assert_eq!(has_contents(state), is_sign(state) || is_campfire(state));
+        }
+    }
 }

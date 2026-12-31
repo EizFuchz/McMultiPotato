@@ -18,32 +18,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 
 ### What still fits on the current board
 
-Researched on 2026-12-31. None of this is built yet. One player can test all of it alone.
-
-**There is more room than expected.** So far everything is compiled for speed. The same code with other settings, on the board, with four players who fight 16 monsters:
-
-| Compiler setting | Size of 1,280 KB | Working out a chunk | 99% of ticks late at most | Deepest calls |
-|---|---|---|---|---|
-| `opt-level = 3`, as it is now | 1,244 KB | 3.6 ms | 48 ms | 15.8 KB |
-| `opt-level = 2` | 1,149 KB | 3.7 ms | 50 ms | 12.8 KB |
-| `opt-level = "s"` | 980 KB | 4.2 ms | 56 ms | 15.7 KB |
-
-Level 2 frees 95 KB, and nothing gets noticeably slower. For comparison: all monsters together took 38 KB. Everything in `rust/core` also works for the ESP32-S31 later.
-
-**Placement mistakes.** The original game's own code placed all 1,141 items that are blocks, in 1,800 ways each. 1,994,596 placements are the same here. These differ:
-
-- Straw beds, decorated pots, calibrated sculk sensors and crafters can face the wrong way, and hanging signs can too when the player looks diagonally.
-- Heads can't hang below a block.
-- Kelp grows without water, and chorus plants and scaffolding stay anywhere. Bamboo doesn't start as a shoot.
-- Redstone dust has the wrong shape, and note blocks have the wrong instrument. Leaves don't know how far the next log is.
-
-**Small things that a click should do**, as the list of all blocks and items of the original game shows:
-
-- Eat cake, put flowers into pots, carve pumpkins with shears, and put lily pads on water.
-- Light candles and campfires, and put them out. Cook on campfires.
-- Press buttons, ring bells, and tune and play note blocks.
-- Turn plants into bone meal in a composter, fill and empty cauldrons, and wax copper or scrape it.
-- Write on signs. That needs storage for the text.
+Researched on 2026-12-31. None of this is built yet. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
 **Larger steps that build on what is there:**
 
@@ -61,16 +36,58 @@ Level 2 frees 95 KB, and nothing gets noticeably slower. For comparison: all mon
 
 **Better on the ESP32-S31:** redstone, hoppers, potions, enchanting, caves, the Nether, villagers, boats and minecarts. They need more memory, or they touch everything else.
 
-### Things without support, after v0.6.0
+### v0.6.1: clicks that do something
 
 Not released yet, and still to be tried with a real client. Tested with simulated players on the PC and on the board.
+
+- **Eat cake**, one bite at a time. A candle can go on a cake, and it drops when someone eats that.
+- **Light candles and campfires** with flint and steel or a fire charge. A click with the empty hand puts candles out, a shovel puts out a campfire, and water both.
+- **Cook on campfires:** four things at once, 30 seconds each. The food goes on after a restart. `MAX_CAMPFIRES` limits how many can have food at the same time, 16 here.
+- **Write on signs**, on both sides, also on hanging ones. Dye, ink and glow ink change the text, and honeycomb protects it. Each side holds 178 bytes, which is more than the client lets anyone write in normal letters.
+- **Press buttons, ring bells, tune and play note blocks.** Buttons come out again after a moment, but don't open anything, because there is no redstone. The instrument of a note block depends on what is below, or on a head on top.
+- **Turn plants into bone meal** in a composter, with the original chances of 122 items.
+- **Fill and empty cauldrons** with water, lava and powder snow, and put water into stairs, slabs, fences and the like with a bucket, and out again.
+- **Honeycomb protects copper**, and axes scrape it off again, then the green.
+- **Put plants into flower pots, carve pumpkins with shears, put lily pads on water, and pick glow berries.**
+- **Others hear and see it**, also what tools do to blocks.
+- **Long chains of blocks fall completely.** Before, at most 32 blocks could change at once, and the rest of a taller cactus stayed in the air.
+
+Fire itself is still missing: flint and steel only light what is made for it.
+
+**Placing blocks** is now almost the same as in the original game. Its own code placed all 1,141 items that are blocks, in 1,800 ways each: 2,022,400 of 2.05 million placements are the same, 27,804 more than in v0.6.0. A second comparison puts random blocks around the place and also looks at what happens to these. There, 135,746 of 135,887 placements are the same, apart from the random age of some plants. For that, the exact shape of the sides of all blocks is in a table of 2.5 KB. Scaffolding, chorus plants, kelp, bamboo, redstone dust, note blocks, heads, hanging signs and more have the original rules now.
+
+**The compiler setting is `opt-level = 2`** instead of 3. The code from before this version, with four players who fight 16 monsters on the board:
+
+| Compiler setting | Size of 1,280 KB | Working out a chunk | 99% of ticks late at most | Deepest calls |
+|---|---|---|---|---|
+| `opt-level = 3`, as in v0.6.0 | 1,244 KB | 3.6 ms | 48 ms | 15.8 KB |
+| **`opt-level = 2`** | 1,149 KB | 3.7 ms | 50 ms | 12.8 KB |
+| `opt-level = "s"` | 980 KB | 4.2 ms | 56 ms | 15.7 KB |
+
+| Check | Result |
+|---|---|
+| Four players at night on the board, with up to 9 monsters around each | 99% of ticks at most 39 ms late, the latest 58 ms |
+| Two players who build at random, 1,500 actions on the board | half of them confirmed within 25 ms, all within 132 ms, and both see the same |
+| A simulated player who uses everything new on the board | half of the 127 actions confirmed within 30 ms, all within 94 ms |
+| Signs and campfires, read by the original game's code | 22 packets, no errors |
+| A world from v0.6.0 | unchanged, apart from grass that grew |
+| Deepest calls on the first core | need 13.0 of the 17.0 KB of stack |
+| Size of the firmware | 1,214 of the 1,280 KB it can have: 95 less through the setting, 65 more for what is new |
+
+- **Texts of signs come after the chunk.** The client forgets them whenever it gets the block again, and that happens twice: with the chunk, and when it works out the light once more.
+- **Every stored change is looked at when a chunk is sent**, to find signs. Now the server only compares the number with four ranges, instead of asking what block it is. At night, in one run each, 99% of ticks were at most 39 instead of 46 ms late, and the latest 58 instead of 146 ms.
+- **A real sign or campfire was not needed to check the data:** the original game's code loaded what the server sent, as its client does, and shows the same texts and food.
+
+### Things without support, after v0.6.0
+
+Not released yet, but it works with a real 26.3 client on the board.
 
 - **Torches, buttons, ladders, signs, banners, levers, lanterns, bells and the like fall off** when the block they hold on to is gone, at walls and ceilings too. Before, only what stood on top of a block broke with it. It doesn't matter whether a player, a creeper, or falling sand took the block away, or a trapdoor opened.
 - **Hanging signs, cakes, wall corals, dripstone, lily pads and hanging plants** need something to hold on to now as well.
 - **Vines** need a wall, or a vine above. They can cover several sides of a place, and lose only those without a wall.
 - **Cocoa beans** can be planted on jungle wood. They did nothing before, because the item has another name than the block.
 - **Flower pots can float**, and candles stay in the air when the block below is gone. The original game does the same.
-- **Checked with the original game's code** for all 30,000 states of all blocks, with each neighbour taken away. Chorus plants, scaffolding and portals still stay when they shouldn't.
+- **Checked with the original game's code** for all 30,000 states of all blocks, with each neighbour taken away. Portals still stay when they shouldn't.
 - **Cost:** 3 KB of the firmware, which leaves 36 KB.
 
 ### Placing blocks, corrected in v0.6.0
@@ -614,7 +631,7 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,241 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,214 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

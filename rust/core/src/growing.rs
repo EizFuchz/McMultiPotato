@@ -6,11 +6,13 @@
 //! time that the original game needs on average to pick a block once.
 
 use crate::{
-    blocks::{Block, Blocks, Direction, Draft, Pos, Property, Rule, flags, gives_shade, is_wet},
-    bytes::Put,
+    blocks::{
+        Block, Blocks, Direction, Draft, FALSE, Pos, Property, Rule, TRUE, flags, gives_shade,
+        is_wet,
+    },
     edits::{Failed, Flash, PLACES, place},
     game::{Game, show},
-    generated::ids::{block::*, item, packet::play::clientbound},
+    generated::ids::{block::*, item},
     inventory::Stack,
     mining::Random,
     terrain::FILLER,
@@ -695,6 +697,8 @@ impl<F: Flash> Game<'_, F> {
             if self.random.below(100) < 45 {
                 self.advance_tree(at, state)?;
             }
+        } else if block.get(state, Property::Berries) == Some(FALSE) {
+            self.change(at, block.with(state, Property::Berries, TRUE))?;
         } else if block.default == GRASS_BLOCK && is_free {
             self.spread_plants(above)?;
         } else if let (SHORT_GRASS | FERN, true) = (block.default, is_free) {
@@ -709,15 +713,9 @@ impl<F: Flash> Game<'_, F> {
         } else {
             return Ok(false);
         }
-        self.news.publish(None, |p| {
-            const FERTILISED: i32 = 1505;
-            const PARTICLES: i32 = 15;
-            p.varint(clientbound::LEVEL_EVENT);
-            p.i32(FERTILISED);
-            p.i64(crate::game::pack(at));
-            p.i32(PARTICLES);
-            p.bool(false); // only for those who are near
-        });
+        const FERTILISED: i32 = 1505;
+        const PARTICLES: i32 = 15;
+        self.event(None, FERTILISED, at, PARTICLES);
         Ok(true)
     }
 

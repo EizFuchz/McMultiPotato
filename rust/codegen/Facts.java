@@ -1,6 +1,7 @@
 import java.io.PrintStream;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.util.Map;
 import java.util.StringJoiner;
 import java.util.concurrent.ForkJoinPool;
 import net.minecraft.SharedConstants;
@@ -13,6 +14,7 @@ import net.minecraft.server.WorldLoader;
 import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.HoneycombItem;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.LevelReader;
@@ -21,9 +23,14 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.SpreadingSnowyBlock;
+import net.minecraft.world.level.block.SupportType;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FlowingFluid;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Writes the facts about blocks and items that the official server's reports leave out. */
 public class Facts {
@@ -37,8 +44,12 @@ public class Facts {
         StringJoiner heights = new StringJoiner(",\n"), conductors = new StringJoiner(",\n");
         StringJoiner resistances = new StringJoiner(",\n");
         StringJoiner supports = new StringJoiner(",\n"), shades = new StringJoiner(",\n"), fluids = new StringJoiner(",\n");
+        StringJoiner instruments = new StringJoiner(",\n"), signals = new StringJoiner(",\n");
         for (var block : BuiltInRegistries.BLOCK) {
             var name = BuiltInRegistries.BLOCK.getKey(block);
+            var state = block.defaultBlockState();
+            instruments.add("\"" + name + "\": \"" + state.instrument().getSerializedName() + "\"");
+            if (state.isSignalSource()) signals.add("\"" + name + "\"");
             hardness.add("\"" + name + "\": " + block.defaultDestroyTime());
             resistances.add("\"" + name + "\": " + block.getExplosionResistance());
             var shape = block.defaultBlockState().getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
@@ -56,9 +67,14 @@ public class Facts {
             var name = BuiltInRegistries.ITEM.getKey(item);
             leftovers.add("\"" + name + "\": \"" + left.item().getRegisteredName() + "\"");
         }
+        StringJoiner waxed = new StringJoiner(",\n");
+        HoneycombItem.WAXABLES.get().forEach((from, to) ->
+            waxed.add("\"" + BuiltInRegistries.BLOCK.getKey(from) + "\": \"" + BuiltInRegistries.BLOCK.getKey(to) + "\""));
         out.println("{\"hardness\": {\n" + hardness + "},\n\"resistances\": {\n" + resistances + "},\n\"heights\": {\n" + heights + "},\n\"needs_tool\": [\n" + tools
             + "],\n\"conductors\": [\n" + conductors + "],\n\"crafting_leftovers\": {\n" + leftovers
-            + "},\n\"shades\": [\n" + shades + "],\n\"fluids\": {\n" + fluids + "},\n\"supports\": {\n" + supports + "},\n\"lights\": [\n" + lights() + "]}");
+            + "},\n\"shades\": [\n" + shades + "],\n\"instruments\": {\n" + instruments + "},\n\"signals\": [\n" + signals + "],\n\"waxed\": {\n" + waxed
+            + "},\n\"fluids\": {\n" + fluids + "},\n\"supports\": {\n" + supports + "},\n\"lights\": [\n" + lights()
+            + "],\n\"sides\": [" + sides() + "]}");
         out.close();
         System.exit(0);
     }
@@ -142,6 +158,43 @@ public class Facts {
             if (canStay(block, support)) names.add("\"" + BuiltInRegistries.BLOCK.getKey(support) + "\"");
         }
         return names;
+    }
+
+    /** What each state offers to the blocks around it, one bit for each fact. They are listed in `blocks.rs` of `core`. */
+    static StringJoiner sides() throws Exception {
+        var tests = WallBlock.class.getDeclaredField("TEST_SHAPES_WALL");
+        var post = WallBlock.class.getDeclaredField("TEST_SHAPE_POST");
+        tests.setAccessible(true);
+        post.setAccessible(true);
+        var world = EmptyBlockGetter.INSTANCE;
+        var at = BlockPos.ZERO;
+        var all = new StringJoiner(", ");
+        for (int id = 0; id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
+            var state = Block.BLOCK_STATE_REGISTRY.byId(id);
+            int bits = 0;
+            for (var side : Direction.values()) {
+                if (state.isFaceSturdy(world, at, side, SupportType.FULL)) bits |= 1 << side.ordinal();
+            }
+            if (state.isFaceSturdy(world, at, Direction.DOWN, SupportType.CENTER)) bits |= 1 << 6;
+            if (state.isFaceSturdy(world, at, Direction.UP, SupportType.CENTER)) bits |= 1 << 7;
+            if (state.isFaceSturdy(world, at, Direction.UP, SupportType.RIGID)) bits |= 1 << 8;
+            var shape = state.getCollisionShape(world, at);
+            if (!shape.getFaceShape(Direction.UP).isEmpty()) bits |= 1 << 9;
+            if (state.isSolid()) bits |= 1 << 10;
+            var below = shape.getFaceShape(Direction.DOWN);
+            int bit = 11;
+            for (var side : new Direction[] {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST}) {
+                if (covers(below, (VoxelShape) ((Map<?, ?>) tests.get(null)).get(side))) bits |= 1 << bit;
+                bit++;
+            }
+            if (covers(below, (VoxelShape) post.get(null)) || state.is(BlockTags.WALL_POST_OVERRIDE)) bits |= 1 << bit;
+            all.add("" + bits);
+        }
+        return all;
+    }
+
+    static boolean covers(VoxelShape shape, VoxelShape part) {
+        return !Shapes.joinIsNotEmpty(part, shape, BooleanOp.ONLY_FIRST);
     }
 
     /** All states that give light, as rows of the first and the last state and the brightness. */

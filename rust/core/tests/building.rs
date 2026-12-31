@@ -4,7 +4,7 @@ mod common;
 
 use common::client::{Packet, Ram, SharedGame, TestClient, start};
 use mc_core::{
-    blocks::{Block, Blocks, Pos, Property, item_for},
+    blocks::{Block, Blocks, FIRST_HEAD, Pos, Property, item_for},
     bytes::{Put, Reader},
     generated::{
         blocks::{BLOCKS, ITEMS},
@@ -69,7 +69,8 @@ impl Site {
         self.client.hold(item_for(block).unwrap());
         self.client.changes.clear();
         let action = self.client.click(at, face, [0.5, height, 0.5]);
-        let packets = self.client.read();
+        let mut packets = self.client.read();
+        packets.retain(|packet| packet.0 != play::clientbound::OPEN_SIGN_EDITOR);
         let (last, contents) = packets.last().unwrap();
         assert_eq!(*last, play::clientbound::BLOCK_CHANGED_ACK);
         assert_eq!(Reader(contents).varint(), Some(action));
@@ -352,16 +353,139 @@ fn things_need_something_firm_to_hold_on_to() {
         put(&site.game, step(stone, face), block::AIR);
     }
 
-    // A click on a button presses it, or would do so, and places nothing.
+    // A click on a button presses it, and places nothing.
     put(&site.game, stone, block::STONE);
     site.sneak(false);
-    site.place(block::STONE_BUTTON, stone, SOUTH, 0.5).unwrap();
-    for item in [block::STONE_BUTTON, block::STONE] {
-        assert_eq!(site.place(item, beside, SOUTH, 0.5), None);
+    let button = site.place(block::STONE_BUTTON, stone, SOUTH, 0.5).unwrap();
+    let pressed = Block::of(button).with(button, Property::Powered, 0);
+    for (item, shown) in [(block::STONE_BUTTON, Some(pressed)), (block::STONE, None)] {
+        assert_eq!(site.place(item, beside, SOUTH, 0.5), shown);
     }
     site.sneak(true);
     assert_eq!(site.place(block::STONE_BUTTON, beside, SOUTH, 0.5), None);
     assert!(site.place(block::STONE, beside, SOUTH, 0.5).is_some());
+}
+
+#[test]
+fn scaffolding_reaches_six_blocks_far() {
+    let mut site = Site::new();
+    let stone = site.stone;
+    let bottom = step(stone, UP);
+    let get = |site: &Site, at| {
+        let state = look(&site.game, at);
+        (Block::of(state).default == block::SCAFFOLDING).then_some(state)
+    };
+    site.place(block::SCAFFOLDING, stone, UP, 1.0).unwrap();
+    for _ in 0..2 {
+        site.client.click(bottom, SOUTH, [0.5; 3]);
+    }
+    let top = step(step(bottom, UP), UP);
+    assert_eq!(value(get(&site, top).unwrap(), Property::Distance), 0);
+
+    // A click on the top continues it away from the player, who looks north here.
+    let mut end = top;
+    for distance in 1..=6 {
+        site.client.click(top, UP, [0.5, 1.0, 0.5]);
+        end = step(end, NORTH);
+        let state = get(&site, end).unwrap();
+        assert_eq!(value(state, Property::Distance), distance);
+        assert_eq!(value(state, Property::Bottom), 0, "nothing below");
+    }
+    site.client.click(top, UP, [0.5, 1.0, 0.5]);
+    assert_eq!(get(&site, step(end, NORTH)), None);
+
+    // Without its support, all of it breaks.
+    site.client.dig(bottom);
+    site.client.wait(40);
+    assert_eq!((get(&site, top), get(&site, end)), (None, None));
+}
+
+#[test]
+fn sneaking_keeps_chests_apart() {
+    let mut site = Site::new();
+    let stone = site.stone;
+    let (x, y, z) = stone;
+    for x in x - 3..=x + 3 {
+        put(&site.game, (x, y, z), block::STONE);
+    }
+    let kind = |site: &Site, x| value(look(&site.game, (x, y + 1, z)), Property::Chest);
+    let put_chest = |site: &mut Site, x, sneaks| {
+        site.sneak(sneaks);
+        site.place(block::CHEST, (x, y, z), UP, 1.0).unwrap();
+    };
+    put_chest(&mut site, x, true);
+    put_chest(&mut site, x + 1, true);
+    assert_eq!((kind(&site, x), kind(&site, x + 1)), (0, 0));
+    put_chest(&mut site, x - 1, false);
+    assert_ne!((kind(&site, x - 1), kind(&site, x)), (0, 0));
+    assert_eq!(kind(&site, x + 1), 0);
+    // A click on the side of a single chest joins it, even while sneaking.
+    site.sneak(true);
+    site.place(block::CHEST, (x + 1, y + 1, z), EAST, 0.5);
+    assert_ne!((kind(&site, x + 1), kind(&site, x + 2)), (0, 0));
+}
+
+#[test]
+fn dust_is_a_cross_or_a_dot() {
+    const NONE: u8 = 2;
+    let mut site = Site::new();
+    let stone = site.stone;
+    let dust = step(stone, UP);
+    let sides = |site: &Site| {
+        let state = look(&site.game, dust);
+        [
+            Property::North,
+            Property::South,
+            Property::West,
+            Property::East,
+        ]
+        .map(|side| value(state, side) != NONE)
+    };
+    site.place(block::REDSTONE_WIRE, stone, UP, 1.0).unwrap();
+    assert_eq!(sides(&site), [true; 4]);
+    site.client.click(dust, UP, [0.5, 0.1, 0.5]);
+    assert_eq!(sides(&site), [false; 4]);
+    site.client.click(dust, UP, [0.5, 0.1, 0.5]);
+    assert_eq!(sides(&site), [true; 4]);
+    put(&site.game, step(stone, EAST), block::STONE);
+    site.place(block::REDSTONE_WIRE, step(stone, EAST), UP, 1.0)
+        .unwrap();
+    assert_eq!(sides(&site), [false, false, true, true], "a line");
+}
+
+#[test]
+fn note_blocks_know_their_neighbours() {
+    const HARP: u8 = 0;
+    const DRUM: u8 = 1;
+    const BASS: u8 = 4;
+    let mut site = Site::new();
+    let stone = site.stone;
+    let at = step(stone, UP);
+    let sound = |site: &Site| value(look(&site.game, at), Property::Instrument);
+    site.place(block::NOTE_BLOCK, stone, UP, 1.0).unwrap();
+    assert_eq!(sound(&site), DRUM);
+    site.client.dig(stone);
+    assert_eq!(sound(&site), HARP);
+    site.sneak(true);
+    site.place(block::OAK_PLANKS, at, DOWN, 0.0).unwrap();
+    assert_eq!(sound(&site), BASS);
+    site.place(block::ZOMBIE_HEAD, at, UP, 1.0).unwrap();
+    assert!(sound(&site) >= FIRST_HEAD);
+}
+
+#[test]
+fn double_slabs_join_fences() {
+    let mut site = Site::new();
+    let stone = site.stone;
+    let fence = step(stone, WEST);
+    put(&site.game, stone, block::AIR);
+    put(&site.game, fence, block::OAK_FENCE);
+    let slab = Block::of(block::STONE_SLAB).with(block::STONE_SLAB, Property::Slab, 1);
+    put(&site.game, stone, slab);
+    let is_joined = |site: &Site| value(look(&site.game, fence), Property::East) == 0;
+    assert!(!is_joined(&site));
+    site.place(block::STONE_SLAB, stone, UP, 0.5).unwrap();
+    assert!(is_joined(&site));
 }
 
 #[test]
@@ -700,10 +824,11 @@ fn everyone_sees_the_same_world() {
             clients[1].collect_chunks(packets);
         }
     }
-    for client in &mut clients {
-        let packets = client.read();
-        client.collect_chunks(packets);
-    }
+    const BUTTONS_ARE_OUT: u32 = 35;
+    let news = clients[1].wait(BUTTONS_ARE_OUT);
+    clients[1].collect_chunks(news);
+    let news = clients[0].read();
+    clients[0].collect_chunks(news);
     let third = TestClient::enter(&game, "Tester_3");
     let changed = third.changes.len();
     println!("{built} clicks left {changed} changed blocks");

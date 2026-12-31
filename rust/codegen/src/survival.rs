@@ -84,9 +84,13 @@ impl<'a> Survival<'a> {
         let swords = self.entries("item", &Value::from("#minecraft:swords"))?;
         for (name, item) in self.built_in["item"].iter().zip(self.components.clone()) {
             let get = |component: &str| &item[format!("minecraft:{component}")];
-            let kind = get("block_transformer").as_str().map(short);
+            let mut kind = get("block_transformer").as_str().map(short);
             if let Some(kind) = kind {
                 changes.insert(kind.to_uppercase(), self.changes(kind, states)?);
+            }
+            if name == "honeycomb" {
+                kind = Some("wax");
+                changes.insert("WAX".into(), self.waxing(states)?);
             }
             let tool = self.tool(get("tool"), kind)?;
             let tool = tools.iter().position(|t| *t == tool).unwrap_or_else(|| {
@@ -214,6 +218,15 @@ impl<'a> Survival<'a> {
             rows.iter()
                 .try_for_each(|row| writeln!(code, "    {row},"))?;
         }
+        let compost = self.compost()?;
+        writeln!(
+            code,
+            "];\n\n/// Items that composters take, and how likely each one adds a layer, in percent.\n#[rustfmt::skip]\npub static COMPOST: [(u16, u8); {}] = [",
+            compost.len()
+        )?;
+        for line in compost.chunks(12) {
+            writeln!(code, "    {},", line.join(", "))?;
+        }
         code += "];\n";
         println!("{} kinds of items, {} tools", kinds.len(), tools.len());
         Ok(code)
@@ -311,6 +324,67 @@ impl<'a> Survival<'a> {
         Ok(rows)
     }
 
+    /// The blocks that wax protects.
+    fn waxing(&self, states: &Value) -> Result<Vec<String>> {
+        let waxed = self.facts["waxed"].as_object().ok_or("no waxed blocks")?;
+        let rows = waxed.iter().map(|(from, to)| {
+            let (from, to) = (&states[from], &states[to.as_str().ok_or("no block")?]);
+            if from["properties"] != to["properties"] {
+                return Err("the properties of a waxed block differ".into());
+            }
+            let first = |block: &Value| block["states"][0]["id"].clone();
+            Ok(format!("C({}, {}, Alike)", first(from), first(to)))
+        });
+        rows.collect()
+    }
+
+    /// Items that composters take, and how likely each one adds a layer, in percent.
+    fn compost(&self) -> Result<Vec<String>> {
+        let mut rows = Vec::new();
+        for (item, components) in self.components.iter().enumerate() {
+            let Some(layers) = components["minecraft:compostable"]["layers"].as_str() else {
+                continue;
+            };
+            let chance = match short(layers) {
+                "compostable/low" => 30,
+                "compostable/low_medium" => 50,
+                "compostable/medium" => 65,
+                "compostable/medium_high" => 85,
+                "compostable/always_add_one" => 100,
+                other => return Err(format!("unknown compost {other}").into()),
+            };
+            let table = self.data.join("context_int_provider");
+            let table: Value = match chance {
+                100 => json!(1),
+                _ => read(&table.join(format!("{}.json", short(layers))))?["default"].clone(),
+            };
+            let expected =
+                json!([{"data": 1, "weight": chance}, {"data": 0, "weight": 100 - chance}]);
+            if chance < 100 && table["distribution"] != expected {
+                return Err(format!("{layers} is unusual").into());
+            }
+            rows.push(format!("({item}, {chance})"));
+        }
+        Ok(rows)
+    }
+
+    /// The name of what a note block sounds like on top of a block, or below one of the heads.
+    pub fn instrument(&self, block: &str) -> Result<&str> {
+        let name = self.facts["instruments"][format!("minecraft:{block}")].as_str();
+        Ok(name.ok_or("no instrument")?)
+    }
+
+    /// What each state of a block offers to the blocks around it, one bit for each fact.
+    pub fn sides(&self, states: &[Value]) -> Result<Vec<u16>> {
+        let all = list(&self.facts["sides"]);
+        let sides = states.iter().map(|state| {
+            let id = state["id"].as_u64().ok_or("no ID")?;
+            let bits = all.get(id as usize).and_then(Value::as_u64);
+            Ok(bits.ok_or("no sides")? as u16)
+        });
+        sides.collect()
+    }
+
     /// For how many ticks an item keeps a furnace burning.
     fn burn_time(&self, fuel: &Value) -> Result<u64> {
         let Some(time) = fuel["burn_time"].as_str() else {
@@ -338,7 +412,7 @@ impl<'a> Survival<'a> {
         self.is_listed("shades", block)
     }
 
-    fn is_listed(&self, fact: &str, block: &str) -> bool {
+    pub fn is_listed(&self, fact: &str, block: &str) -> bool {
         let names = list(&self.facts[fact]);
         names
             .iter()
@@ -588,14 +662,16 @@ impl<'a> Survival<'a> {
                     code.push(ingredient(&recipe["material"])?);
                     shapeless.entry(2).or_default().push(code);
                 }
-                "smelting" | "blasting" | "smoking" => {
-                    if recipe["cookingtime"] != 200 || start()?[1] != 1 || has_components {
+                "smelting" | "blasting" | "smoking" | "campfire_cooking" => {
+                    let time = if kind == "campfire_cooking" { 600 } else { 200 };
+                    if recipe["cookingtime"] != time || start()?[1] != 1 || has_components {
                         return Err(format!("{name} is unusual").into());
                     }
                     let way = match kind {
                         "smelting" => 1,
                         "blasting" => 2,
-                        _ => 4,
+                        "smoking" => 4,
+                        _ => 8,
                     };
                     let result = start()?[0].into();
                     for item in self.entries("item", &recipe["ingredient"])? {

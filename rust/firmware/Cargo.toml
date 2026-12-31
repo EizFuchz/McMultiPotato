@@ -52,7 +52,7 @@ static_cell = "2.1.1"
 opt-level = 2
 
 [profile.release]
-opt-level = 3
+opt-level = 2 # nearly as fast as 3, and about 100 KB smaller
 codegen-units = 1
 lto = "fat"
 debug = 2 # Kept on the PC for readable crash traces; not written to the board.

@@ -24,7 +24,12 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
         "age",
         "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25",
     ),
+    ("Attached", "attached", "true false"),
     ("Axis", "axis", "x y z"),
+    ("Berries", "berries", "true false"),
+    ("Bites", "bites", "0 1 2 3 4 5 6"),
+    ("Bottom", "bottom", "true false"),
+    ("Distance", "distance", "0 1 2 3 4 5 6 7"),
     ("Facing", "facing", "north south west east"),
     ("Facing", "facing", "down north south west east"),
     ("Facing", "facing", "north east south west up down"),
@@ -33,7 +38,20 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Slab", "type", "top bottom double"),
     ("Chest", "type", "single left right"),
     ("Hinge", "hinge", "left right"),
+    ("Instrument", "instrument", INSTRUMENTS),
+    ("Level", "level", "0 1 2 3 4 5 6 7 8"),
+    ("Level", "level", "1 2 3"),
     ("Lit", "lit", "true false"),
+    (
+        "Note",
+        "note",
+        "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24",
+    ),
+    (
+        "Orientation",
+        "orientation",
+        "down_east down_north down_south down_west up_east up_north up_south up_west west_up east_up north_up south_up",
+    ),
     ("Open", "open", "true false"),
     ("Powered", "powered", "true false"),
     ("Part", "part", "head foot"),
@@ -54,6 +72,10 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
     ("South", "south", "none low tall"),
     ("West", "west", "none low tall"),
     ("East", "east", "none low tall"),
+    ("North", "north", "up side none"),
+    ("South", "south", "up side none"),
+    ("West", "west", "up side none"),
+    ("East", "east", "up side none"),
     (
         "Stairs",
         "shape",
@@ -70,8 +92,10 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
         "north_south east_west ascending_east ascending_west ascending_north ascending_south south_east south_west north_west north_east",
     ),
     ("Hanging", "hanging", "true false"),
+    ("InWall", "in_wall", "true false"),
     ("Moisture", "moisture", "0 1 2 3 4 5 6 7"),
     ("Persistent", "persistent", "true false"),
+    ("Signal", "signal_fire", "true false"),
     ("Snowy", "snowy", "true false"),
     ("Stage", "stage", "0 1"),
     ("Amount", "candles", "1 2 3 4"),
@@ -87,6 +111,11 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
         "floor ceiling single_wall double_wall",
     ),
 ];
+
+/// What note blocks can sound like.
+const INSTRUMENTS: &str = "harp basedrum snare hat bass flute bell guitar chime xylophone \
+    iron_xylophone cow_bell didgeridoo bit banjo pling trumpet trumpet_exposed trumpet_oxidized \
+    trumpet_weathered zombie skeleton creeper dragon wither_skeleton piglin custom_head";
 
 /// Items that place a block with another name.
 const ITEMS: &[(&str, &str)] = &[
@@ -113,8 +142,8 @@ const ITEMS: &[(&str, &str)] = &[
 const MENUS: &str = "chest trapped_chest ender_chest barrel crafting_table furnace blast_furnace \
     smoker brewing_stand anvil chipped_anvil damaged_anvil enchanting_table grindstone \
     stonecutter loom cartography_table smithing_table hopper dispenser dropper beacon crafter \
-    note_block repeater comparator daylight_detector bell lectern dragon_egg decorated_pot \
-    chiseled_bookshelf flower_pot";
+    repeater comparator daylight_detector lectern dragon_egg decorated_pot chiseled_bookshelf \
+    straw_bed";
 
 /// Parts of names of blocks that water washes away, but that don't stand on the block below.
 const NOT_STANDING: &[&str] = &[
@@ -194,10 +223,23 @@ pub fn blocks(
     let mut schemas: BTreeMap<String, usize> = BTreeMap::new();
     let mut rows = String::new();
     let mut fronts = Vec::new();
+    // Most blocks have the same sides in all states. The others refer to a list for their states,
+    // which different kinds of stairs share, for example.
+    let mut kinds: Vec<u16> = Vec::new();
+    let mut lists: Vec<Vec<usize>> = Vec::new();
+    const LISTS: usize = 256;
+    let mut with_contents: Vec<(u64, u64)> = Vec::new();
     for (number, name) in names.iter().enumerate() {
         let block = &report[format!("minecraft:{name}")];
         let states = block["states"].as_array().ok_or("a block has no states")?;
         let first = states[0]["id"].as_u64().ok_or("no ID")?;
+        if name.ends_with("_sign") || name.ends_with("campfire") {
+            let end = first + states.len() as u64;
+            match with_contents.last_mut() {
+                Some(last) if last.1 == first => last.1 = end,
+                _ => with_contents.push((first, end)),
+            }
+        }
         let default = states.iter().find(|s| s["default"] == true);
         let default = default.and_then(|s| s["id"].as_u64()).ok_or("no default")?;
         let properties = properties(block, first).map_err(|e| format!("{name}: {e}"))?;
@@ -233,7 +275,11 @@ pub fn blocks(
             "Pane"
         } else if gates.contains(name) {
             "Gate"
-        } else if doors.contains(name) || beds.contains(name) || campfires.contains(name) {
+        } else if doors.contains(name)
+            || beds.contains(name)
+            || campfires.contains(name)
+            || ["straw_bed", "decorated_pot", "calibrated_sculk_sensor"].contains(&name)
+        {
             "Away"
         } else if anvils.contains(name) {
             "Anvil"
@@ -257,6 +303,16 @@ pub fn blocks(
             "Side"
         } else if name == "observer" {
             "Look"
+        } else if part("mushroom_block") || name == "mushroom_stem" {
+            "Mushroom"
+        } else if name == "chorus_plant" {
+            "Chorus"
+        } else if name == "redstone_wire" {
+            "Wire"
+        } else if name == "tripwire" {
+            "Tripwire"
+        } else if name == "scaffolding" {
+            "Scaffolding"
         } else if name == "hopper" {
             "Hopper"
         } else if part("sign") || part("banner") {
@@ -307,9 +363,7 @@ pub fn blocks(
             menus.contains(name)
                 || shulkers.contains(name)
                 || beds.contains(name)
-                || ["copper_chest", "button", "sign", "potted_"]
-                    .iter()
-                    .any(|p| part(p)),
+                || part("copper_chest"),
         );
         let height = survival.height(name)?;
         flag(
@@ -318,6 +372,16 @@ pub fn blocks(
         );
         flag("OPAQUE", survival.is_opaque(name));
         flag("SHADE", survival.gives_shade(name));
+        flag("SIGNAL", survival.is_listed("signals", name));
+        flag("LIQUID", ["water", "lava"].contains(&name));
+        flag("SIGN", name.ends_with("_sign"));
+        // Fences and walls don't connect to these.
+        const APART: &str = "barrier carved_pumpkin jack_o_lantern melon pumpkin";
+        let is_apart = APART.split(' ').any(|n| n == name);
+        flag(
+            "APART",
+            is_apart || leaves.contains(name) || shulkers.contains(name),
+        );
         let is_air = ["air", "cave_air", "void_air"].contains(&name);
         flag("GIVES_WAY", gives_way.contains(name) || is_air);
         flag("LOG", logs.contains(name));
@@ -339,6 +403,29 @@ pub fn blocks(
         };
         let wall = wall.map_or("NONE".into(), |wall| wall.to_string());
         let height = (height * 16.0) as u8;
+        let mut kinds_of_states = Vec::new();
+        for sides in survival.sides(states)? {
+            let known = kinds.iter().position(|&known| known == sides);
+            kinds_of_states.push(known.unwrap_or(kinds.len()));
+            if known.is_none() {
+                kinds.push(sides);
+            }
+        }
+        assert!(kinds.len() <= LISTS, "too many kinds of sides");
+        let first_kind = kinds_of_states[0];
+        let sides = if kinds_of_states.iter().all(|&kind| kind == first_kind) {
+            first_kind
+        } else {
+            let known = lists.iter().position(|known| *known == kinds_of_states);
+            let place = known.unwrap_or(lists.len());
+            if known.is_none() {
+                lists.push(kinds_of_states);
+            }
+            LISTS + lists[..place].iter().map(Vec::len).sum::<usize>()
+        };
+        let sound = survival.instrument(name)?;
+        let instrument = INSTRUMENTS.split(' ').position(|name| name == sound);
+        let instrument = instrument.ok_or_else(|| format!("no instrument {sound}"))?;
         let mut soil = 0;
         if let Some(needed) = supports.get(name).filter(|_| stands) {
             soil = soils
@@ -352,18 +439,17 @@ pub fn blocks(
         let one_of = |names: &str| names.split_whitespace().any(|n| n == name);
         let need = if part("carpet") {
             "Anything"
-        } else if part("banner")
-            || part("sign") && !part("hanging")
-            || part("cake")
-            || one_of("cactus_flower kelp sea_pickle")
-        {
+        } else if part("banner") || part("sign") && !part("hanging") || part("cake") {
             "Solid"
+        } else if name == "sea_pickle" {
+            "Top"
         } else if name == "cocoa" {
             "Jungle"
         } else if name == "lily_pad" {
             "Water"
-        } else if hangs && !part("sign") && name != "spore_blossom"
+        } else if hangs && !part("sign") && !one_of("spore_blossom hanging_roots")
             || part("twisting_vines")
+            || part("kelp") && !part("dried")
             || one_of("big_dripleaf_stem pointed_dripstone sulfur_spike")
         {
             "Kin"
@@ -377,11 +463,13 @@ pub fn blocks(
             || part("coral") && !part("block")
             || doors.contains(name)
             || one_of("lever ladder tripwire_hook amethyst_cluster shelf_mushroom bell")
+            || name == "hanging_roots"
         {
             "Whole"
         } else if part("torch") && !part("torchflower")
             || part("candle") && !part("cake")
             || part("lantern") && !one_of("jack_o_lantern sea_lantern")
+            || name == "cactus_flower"
             || hangs
         {
             "Middle"
@@ -392,7 +480,7 @@ pub fn blocks(
         };
         writeln!(
             rows,
-            "    Block {{ first: {first}, default: {default}, wall: {wall}, rule: Rule::{rule}, need: Need::{need}, flags: {flags}, height: {height}, soil: {soil}, holds: HOLDS{number}, properties: P{schema}, {breaking} }}, // {name}"
+            "    Block {{ first: {first}, default: {default}, wall: {wall}, rule: Rule::{rule}, need: Need::{need}, flags: {flags}, instrument: {instrument}, height: {height}, sides: {sides}, soil: {soil}, holds: HOLDS{number}, properties: P{schema}, {breaking} }}, // {name}"
         )?;
     }
     println!("blocks that face the player: {}", fronts.join(" "));
@@ -443,6 +531,38 @@ pub fn blocks(
         writeln!(code, "    {},", line.join(", "))?;
     }
     code += "];\n\n";
+    writeln!(
+        code,
+        "/// The states of signs and campfires. Each range ends before the second number.\n#[rustfmt::skip]\npub static WITH_CONTENTS: [(u16, u16); {}] = {with_contents:?};\n",
+        with_contents.len()
+    )?;
+    let combined = combined(names, &built_in["item"], report)?;
+    writeln!(
+        code,
+        "/// Items that go into a block: the item, the block, and what comes out of that.\n#[rustfmt::skip]\npub static COMBINED: [(u16, u16, u16); {}] = [",
+        combined.len()
+    )?;
+    for line in combined.chunks(8) {
+        writeln!(code, "    {},", line.join(", "))?;
+    }
+    code += "];\n\n";
+    let kinds: Vec<String> = kinds.iter().map(u16::to_string).collect();
+    writeln!(
+        code,
+        "/// What the sides of blocks are like. See `Block::sides`.\n#[rustfmt::skip]\npub static SIDE_KINDS: [u16; {}] = [{}];\n",
+        kinds.len(),
+        kinds.join(", ")
+    )?;
+    let lists: Vec<String> = lists.iter().flatten().map(usize::to_string).collect();
+    writeln!(
+        code,
+        "/// The kinds of sides for the states of blocks where they differ.\n#[rustfmt::skip]\npub static SIDES: [u8; {}] = [",
+        lists.len()
+    )?;
+    for line in lists.chunks(40) {
+        writeln!(code, "    {},", line.join(", "))?;
+    }
+    code += "];\n\n";
     let holds: Vec<String> = holds.iter().map(u32::to_string).collect();
     writeln!(
         code,
@@ -467,6 +587,32 @@ pub fn blocks(
         )?;
     }
     Ok(code)
+}
+
+/// Plants in flower pots, and candles on cakes, with the first states of the blocks.
+fn combined(blocks: &[String], items: &[String], report: &Value) -> Result<Vec<String>> {
+    let state = |name: &str| {
+        let first = &report[format!("minecraft:{name}")]["states"][0]["id"];
+        first.as_u64().ok_or_else(|| format!("no block {name}"))
+    };
+    let (pot, cake) = (state("flower_pot")?, state("cake")?);
+    let mut rows = Vec::new();
+    for name in blocks {
+        let (item, block) = if let Some(plant) = name.strip_prefix("potted_") {
+            (plant.trim_end_matches("_bush").to_owned(), pot)
+        } else if name.ends_with("candle_cake") {
+            (name.trim_end_matches("_cake").to_owned(), cake)
+        } else {
+            continue;
+        };
+        // `potted_azalea_bush` holds an azalea, but `potted_dead_bush` a dead bush.
+        let is_it = |i: &&String| **i == item || **i == format!("{item}_bush");
+        let item = items.iter().find(is_it);
+        let item = item.ok_or_else(|| format!("nothing for {name}"))?;
+        let item = items.iter().position(|i| i == item).unwrap();
+        rows.push(format!("({item}, {block}, {})", state(name)?));
+    }
+    Ok(rows)
 }
 
 /// The known properties of a block, as source code.
@@ -512,9 +658,7 @@ fn properties(block: &Value, first: u64) -> Result<String> {
         } else if PROPERTIES
             .iter()
             .any(|(_, p, v)| p == property && v.split(' ').count() == values.len())
-            && text != "up side none"
         {
-            // Only redstone wire is an exception, and keeps its default shape.
             return Err(format!("{property} has the unexpected values {text}").into());
         }
     }

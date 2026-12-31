@@ -577,7 +577,7 @@ impl Containers {
 }
 
 /// The chunk that stores the contents of a block. Each position in the world has its own.
-fn contents(at: Pos) -> Chunk {
+pub(crate) fn contents(at: Pos) -> Chunk {
     let y = at.y - MIN_Y;
     (
         CONTENTS_X | (at.x & 0x3FF_FFFF) << 3 | y >> 6,
@@ -590,17 +590,18 @@ pub fn ender_chest(player: u32) -> Chunk {
     (ENDER_CHESTS_X, player as i32)
 }
 
-/// How many numbers remember a burning furnace: whether there is one, and its position.
-const ENTRY: usize = 1 + 5;
+/// How many numbers remember a burning furnace, or a campfire with food: whether there is one, and
+/// its position.
+pub(crate) const ENTRY: usize = 1 + 5;
 
-fn entry_for(at: Pos) -> [u16; ENTRY] {
+pub(crate) fn entry_for(at: Pos) -> [u16; ENTRY] {
     let y = (at.y - MIN_Y) as u16;
     let halves = |c: i32| [c as u32 & 0x1FFF, c as u32 >> 13 & 0x1FFF].map(|half| half as u16);
     let ([x, x_high], [z, z_high]) = (halves(at.x), halves(at.z));
     [1, x, x_high, z, z_high, y]
 }
 
-fn position(&[is_there, x, x_high, z, z_high, y]: &[u16; ENTRY]) -> Option<Pos> {
+pub(crate) fn position(&[is_there, x, x_high, z, z_high, y]: &[u16; ENTRY]) -> Option<Pos> {
     let join = |low: u16, high: u16| (i32::from(high) << 13 | i32::from(low)) << 6 >> 6;
     (is_there != 0).then(|| Pos {
         x: join(x, x_high),

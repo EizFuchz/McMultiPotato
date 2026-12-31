@@ -5,9 +5,10 @@
 //! everyone nearby is hurt right away, and the blocks disappear over the next few ticks.
 
 use crate::{
-    blocks::{Block, Blocks, Draft, Pos, Property, is_wet},
+    blocks::{Block, Blocks, Draft, Pos, Property, is_sign, is_wet},
     body::Cause,
     bytes::Put,
+    campfires::is_campfire,
     containers::Kind,
     edits::{Failed, Flash},
     fighting::{Foe, Impact, Target},
@@ -473,7 +474,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// Whether a block has contents that spill out when it breaks.
     fn holds_things(state: u16) -> bool {
-        Kind::of(state).is_some_and(Kind::spills)
+        Kind::of(state).is_some_and(Kind::spills) || is_sign(state) || is_campfire(state)
     }
 }
 

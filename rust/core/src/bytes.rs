@@ -56,31 +56,30 @@ pub trait Put {
     }
     /// Writes a text component without any formatting, made of several parts.
     fn text(&mut self, parts: &[&str]) {
-        const NBT_STRING: u8 = 8;
+        self.u8(nbt::STRING);
+        self.java_string(parts);
+    }
+    /// Writes a text the way Java stores it.
+    fn java_string(&mut self, parts: &[&str]) {
         let chars = || parts.iter().flat_map(|part| part.chars());
         let mut len = Counter::default();
         chars().for_each(|c| java_char(&mut len, c));
-        self.u8(NBT_STRING);
         self.u16(len.0 as u16);
         chars().for_each(|c| java_char(self, c));
     }
     /// Writes a text component that the client translates. The parts of `key` make up the name that
     /// its language files use, and `words` fill the gaps in the text.
     fn translated(&mut self, key: &[&str], words: &[Word]) {
-        const NBT_COMPOUND: u8 = 10;
-        const NBT_LIST: u8 = 9;
-        const NBT_STRING: u8 = 8;
-        const NBT_END: u8 = 0;
-        self.put(&[NBT_COMPOUND, NBT_STRING]);
+        self.put(&[nbt::COMPOUND, nbt::STRING]);
         self.nbt_string(&["translate"]);
         self.nbt_string(key);
         if !words.is_empty() {
-            self.u8(NBT_LIST);
+            self.u8(nbt::LIST);
             self.nbt_string(&["with"]);
-            self.u8(NBT_COMPOUND);
+            self.u8(nbt::COMPOUND);
             self.i32(words.len() as i32);
             for word in words {
-                self.u8(NBT_STRING);
+                self.u8(nbt::STRING);
                 match word {
                     Word::Name(name) => {
                         self.nbt_string(&["text"]);
@@ -91,16 +90,26 @@ pub trait Put {
                         self.nbt_string(&["entity.minecraft.", name]);
                     }
                 }
-                self.u8(NBT_END);
+                self.u8(nbt::END);
             }
         }
-        self.u8(NBT_END);
+        self.u8(nbt::END);
     }
     /// Writes a text in several parts that has no special characters.
     fn nbt_string(&mut self, parts: &[&str]) {
         self.u16(parts.iter().map(|part| part.len()).sum::<usize>() as u16);
         parts.iter().for_each(|part| self.put(part.as_bytes()));
     }
+}
+
+/// The kinds of values in the format NBT.
+pub mod nbt {
+    pub const END: u8 = 0;
+    pub const BYTE: u8 = 1;
+    pub const INT: u8 = 3;
+    pub const STRING: u8 = 8;
+    pub const LIST: u8 = 9;
+    pub const COMPOUND: u8 = 10;
 }
 
 /// A word in a text that the client translates.
