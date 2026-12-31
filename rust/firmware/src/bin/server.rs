@@ -117,6 +117,8 @@ async fn main(spawner: Spawner) {
     }
 
     spawner.spawn(tidy_up(shared).unwrap());
+    #[cfg(feature = "esp32")]
+    spawner.spawn(blink(shared, peripherals.GPIO2).unwrap());
     spawner.spawn(measure_delays(shared, watchdog).unwrap());
 
     spawner.spawn(update::serve(stack, peripherals.FLASH, settings.key).unwrap());
@@ -148,6 +150,31 @@ async fn tidy_up(shared: &'static SharedMutex) {
             }
         }
         let _ = shared.lock().await.game.tidy_up();
+    }
+}
+
+/// Shows what players write as Morse code, with the blue LED that many boards have.
+#[cfg(feature = "esp32")]
+#[embassy_executor::task]
+async fn blink(shared: &'static SharedMutex, pin: esp_hal::peripherals::GPIO2<'static>) {
+    use esp_hal::gpio::{self, Level};
+
+    /// The length of a short sign: slow enough to read along.
+    const SHORT: Duration = Duration::from_millis(150);
+    let mut led = gpio::Output::new(pin, Level::Low, Default::default());
+    let mut due = Instant::now();
+    loop {
+        let letter = shared.lock().await.game.morse.next_letter();
+        let Some(letter) = letter else {
+            Timer::after(TICK).await;
+            due = Instant::now();
+            continue;
+        };
+        for (is_on, length) in letter.steps() {
+            led.set_level(is_on.into());
+            due += SHORT * length;
+            Timer::at(due).await;
+        }
     }
 }
 

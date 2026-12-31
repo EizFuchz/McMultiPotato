@@ -37,6 +37,7 @@ use crate::{
     loose::{BATCHES, Loose, Pile},
     mining::{self, Random},
     mobs::{MAX_ANIMALS, Mobs},
+    morse::Morse,
     places::{self, Condition, Place},
     shots::Shots,
     terrain::Terrain,
@@ -346,6 +347,8 @@ pub struct Game<'a, F> {
     pub boats: &'a mut Boats,
     pub(crate) blast: &'a mut Blast,
     pub clock: Clock,
+    /// What players have written, for a light.
+    pub morse: Morse,
     pub containers: &'a mut Containers,
     /// Counts steps of 50 ms.
     pub ticks: u32,
@@ -403,6 +406,7 @@ impl<'a, F: Flash> Game<'a, F> {
             pile,
             orbs,
             falling: FallingBlocks::new(),
+            morse: Morse::new(),
             mobs,
             shots,
             boats,

@@ -48,6 +48,7 @@ mod math;
 pub mod mining;
 pub mod mobs;
 pub mod monsters;
+pub mod morse;
 pub mod names;
 mod noise;
 mod ores;

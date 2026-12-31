@@ -907,6 +907,7 @@ impl Play {
                 let message = packet.string()?;
                 if message.chars().count() <= 256 {
                     game.say(&["<", name.as_str(), "> ", message]);
+                    game.morse.add(message);
                 }
             }
             _ => {}

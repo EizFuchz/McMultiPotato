@@ -748,6 +748,10 @@ fn chat_reaches_everyone() {
             assert_eq!(&contents[3..contents.len() - 1], expected.as_bytes());
         }
     }
+    // The light shows "hello" and a space, without the name. There is no code for the rest.
+    let game = &mut *game.borrow_mut();
+    let letters = std::iter::from_fn(|| game.morse.next_letter());
+    assert_eq!(letters.count(), "hello ".len());
 }
 
 #[test]
