@@ -606,12 +606,21 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Lets grass spread to a block of dirt, if there is some around.
-    #[inline(never)]
     fn overgrow(&mut self, at: Pos, above: u16) -> Result<(), Failed> {
+        match self.grass_for(at, above)? {
+            Some(grass) => self.change(at, grass),
+            None => Ok(()),
+        }
+    }
+
+    /// What grows over a block of dirt. On its own, because changing a block after this needs a lot
+    /// of the stack as well.
+    #[inline(never)]
+    fn grass_for(&mut self, at: Pos, above: u16) -> Result<Option<u16>, Failed> {
         const KINDS: [u16; 2] = [GRASS_BLOCK, MYCELIUM];
         const AROUND: [i32; 3] = [3, 5, 3];
         if smothers(above) || is_wet(above) {
-            return Ok(());
+            return Ok(None);
         }
         let corner = Pos {
             x: at.x - 1,
@@ -636,10 +645,10 @@ impl<F: Flash> Game<'_, F> {
                 let grass = KINDS[kind - 1];
                 let is_snowy = matches!(Block::of(above).default, SNOW | SNOW_BLOCK | POWDER_SNOW);
                 let snowy = u8::from(!is_snowy);
-                return self.change(at, Block::of(grass).with(grass, Property::Snowy, snowy));
+                return Ok(Some(Block::of(grass).with(grass, Property::Snowy, snowy)));
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     /// What a changed block does to the ground of the generated world below it, if anything.

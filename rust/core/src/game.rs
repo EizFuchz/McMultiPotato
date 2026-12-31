@@ -7,6 +7,7 @@ use crate::{
         self, Block, Blocks, Changes, Click, Direction, Draft, Pos, Property, flags, is_climbable,
         is_replaceable, is_sign, is_wet,
     },
+    boats::{self, Boats, Seat},
     body::{Body, CHECK, Cause, MAX_AIR, Posture, pos},
     bows::next_arrow,
     bytes::{Put, Writer},
@@ -119,6 +120,8 @@ pub struct Player {
     /// Whether the player has to be told that this is their home now, or that it is gone.
     pub has_new_home: bool,
     pub has_lost_home: bool,
+    /// The player's seat, if they are in a boat.
+    pub seat: Option<Seat>,
     /// Whether the client doesn't know yet that the server has moved its player.
     pub has_moved: bool,
     /// Whether the player also looks to another side now.
@@ -154,8 +157,13 @@ pub struct Player {
 impl Player {
     /// Stores what the player should find again after coming back.
     fn save<F: Flash>(&self, edits: &mut Edits<F>) -> Result<(), Failed> {
+        let is_in_boat = self.seat.is_some();
         let place = Place {
-            at: self.at,
+            at: if is_in_boat {
+                boats::above_seat(self.at)
+            } else {
+                self.at
+            },
             yaw: self.yaw,
             pitch: self.pitch,
             flying: self.flying,
@@ -173,9 +181,10 @@ impl Player {
         places::save(edits, &self.name, &place, &self.inventory, &condition)
     }
 
-    /// Puts the player somewhere, without a fall.
+    /// Puts the player somewhere, without a fall. They don't sit in a boat any more.
     pub(crate) fn put_at(&mut self, at: [f64; 3]) {
         self.at = at;
+        self.seat = None;
         self.body.peak = at[1];
         self.has_moved = true;
     }
@@ -285,6 +294,7 @@ pub struct Parts {
     ground: Ground,
     mobs: Mobs,
     shots: Shots,
+    boats: Boats,
     blast: Blast,
     campfires: Campfires,
     later: Later,
@@ -303,6 +313,7 @@ impl Parts {
             ground: Ground::new(),
             mobs: Mobs::new(),
             shots: Shots::new(),
+            boats: Boats::new(),
             blast: Blast::new(),
             campfires: Campfires::new(),
             later: Later::new(),
@@ -327,6 +338,7 @@ pub struct Game<'a, F> {
     pub falling: FallingBlocks,
     pub mobs: &'a mut Mobs,
     pub shots: &'a mut Shots,
+    pub boats: &'a mut Boats,
     pub(crate) blast: &'a mut Blast,
     pub clock: Clock,
     pub containers: &'a mut Containers,
@@ -363,6 +375,7 @@ impl<'a, F: Flash> Game<'a, F> {
             ground,
             mobs,
             shots,
+            boats,
             blast,
             campfires,
             later,
@@ -373,6 +386,7 @@ impl<'a, F: Flash> Game<'a, F> {
         // If that fails, the furnaces go on once someone opens them.
         let _ = containers.restore(&mut world);
         let _ = campfires.restore(&mut world);
+        let _ = boats.restore(&mut world.edits);
         Self {
             spawn: world.terrain.spawn(),
             world,
@@ -383,6 +397,7 @@ impl<'a, F: Flash> Game<'a, F> {
             falling: FallingBlocks::new(),
             mobs,
             shots,
+            boats,
             blast,
             clock,
             containers,
@@ -467,6 +482,7 @@ impl<'a, F: Flash> Game<'a, F> {
             home,
             has_new_home: false,
             has_lost_home: false,
+            seat: None,
             has_moved: false,
             has_turned: false,
             has_eaten: false,
@@ -499,7 +515,8 @@ impl<'a, F: Flash> Game<'a, F> {
             let blocks = self.falling.get().iter().flatten().map(|b| b.id.into());
             let mobs = self.mobs.list().iter().flatten().map(|mob| mob.id.into());
             let shots = self.shots.list().iter().flatten().map(|a| a.id.into());
-            let things = items.chain(orbs).chain(blocks);
+            let boats = self.boats.list().iter().flatten().map(|b| b.id.into());
+            let things = items.chain(orbs).chain(blocks).chain(boats);
             let mut used = players.chain(things).chain(mobs).chain(shots);
             if !used.any(|used| used == id) {
                 return id;
@@ -542,6 +559,9 @@ impl<'a, F: Flash> Game<'a, F> {
         if self.rounds % MINUTE == 1 {
             self.clock.store(&mut self.world.edits)?;
         }
+        const ALL_BOATS: usize = 64;
+        let all = self.rounds % ALL_BOATS == 2;
+        self.boats.store(&mut self.world.edits, all)?;
         const EVERY: usize = 4;
         let furnace = self.rounds / EVERY % MAX_FURNACES;
         if self.rounds % EVERY == 1 && !self.is_furnace_open(furnace) {
@@ -571,6 +591,7 @@ impl<'a, F: Flash> Game<'a, F> {
     pub fn leave(&mut self, slot: usize) {
         self.respawn(slot); // only if the player is dead
         self.stop_digging(slot);
+        self.get_off(slot);
         // The next one who opens it reports it if something can't be stored.
         let _ = self.get_up(slot).and(self.close(slot));
         if let Some(player) = &self.players[slot] {
@@ -644,6 +665,7 @@ impl<'a, F: Flash> Game<'a, F> {
             self.sizzle(&at);
         }
         self.move_orbs();
+        self.move_boats();
         let mut result = self.go_on_raining();
         for slot in 0..MAX_PLAYERS {
             result = result.and(self.store_closed(slot));
@@ -1511,6 +1533,10 @@ impl<'a, F: Flash> Game<'a, F> {
             _ if self.throw(slot, hand, item) => return Ok(()),
             _ => {}
         }
+        if let Some(kind) = boats::kind_of(item) {
+            self.launch(slot, hand, kind);
+            return Ok(());
+        }
         let since = self.ticks;
         let using = Using { hand, item, since };
         let Some(player) = &mut self.players[slot] else {
@@ -1603,7 +1629,8 @@ impl<'a, F: Flash> Game<'a, F> {
             }
         }
         changes.iter().for_each(|(at, _)| self.loosen(at));
-        changes.iter().try_for_each(|(at, _)| self.wake(at))
+        changes.iter().for_each(|(at, _)| self.wake(at));
+        Ok(())
     }
 
     /// Shows the ores next to a block that was removed.
@@ -1624,6 +1651,7 @@ impl<'a, F: Flash> Game<'a, F> {
         self.world.set(at, state)?;
         self.pile.wake(at);
         self.orbs.wake_around(at, [1; 3]);
+        self.boats.wake_around(at, [1; 3]);
         self.mobs.wake(at);
         self.show(at, state);
         Ok(())

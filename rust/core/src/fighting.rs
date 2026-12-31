@@ -233,7 +233,7 @@ impl<F: Flash> Game<'_, F> {
         by: Option<&Foe>,
     ) -> bool {
         let ticks = self.ticks;
-        let Some(player) = &self.players[slot] else {
+        let Some(player) = &mut self.players[slot] else {
             return false;
         };
         if !player.is_prey(ticks) {
@@ -242,12 +242,9 @@ impl<F: Flash> Game<'_, F> {
         if cause.is_fire() && player.effects.has(FIRE_RESISTANCE) {
             return false;
         }
-        if player.sleeping.is_some() {
-            let _ = self.get_up(slot); // the next one who changes something there reports errors
+        if let Some(sleep) = &mut player.sleeping {
+            sleep.is_disturbed = true;
         }
-        let Some(player) = &self.players[slot] else {
-            return false;
-        };
         let has_helmet = !player.inventory.get(HELMET).is_empty();
         let is_blocked = by.is_some_and(|foe| self.block(slot, amount, foe));
         if is_blocked {
@@ -366,13 +363,11 @@ impl<F: Flash> Game<'_, F> {
     #[inline(never)]
     fn die(&mut self, slot: usize, cause: Cause) {
         self.stop_digging(slot);
-        // The next one who changes something there reports what goes wrong.
-        let _ = self.get_up(slot);
         self.shut(slot);
         self.fall_dead(slot, cause);
     }
 
-    /// On its own, because getting up before this needs a lot of the stack already.
+    /// On its own, because closing a chest before this needs a lot of the stack already.
     #[inline(never)]
     fn fall_dead(&mut self, slot: usize, cause: Cause) {
         const MEMORY: u32 = 100;
@@ -388,6 +383,9 @@ impl<F: Flash> Game<'_, F> {
             score: player.experience.total,
         };
         player.death = Some(death);
+        if let Some(sleep) = &mut player.sleeping {
+            sleep.is_disturbed = true;
+        }
         player.effects = Effects::default();
         player.body.gold = 0.0;
         player.using = None;
@@ -446,6 +444,8 @@ impl<F: Flash> Game<'_, F> {
             player.at = at;
             player.body = Body::new(at[1]);
             player.death = None;
+            player.sleeping = None;
+            player.seat = None;
             player.gone = false;
             player.life = player.life.wrapping_add(1);
             player.stance = Stance::default();
@@ -492,21 +492,26 @@ impl<F: Flash> Game<'_, F> {
 
     /// Finds someone by the number of the entity, if a player is close enough.
     pub(crate) fn within_reach(&self, slot: usize, id: i32) -> Option<Target> {
-        const REACH: f32 = 6.0;
-        const EYES: f32 = 1.62;
-        let player = self.players[slot].as_ref()?;
         let is_it = |other: &Option<Player>| other.as_ref().is_some_and(|other| other.id == id);
         let target = match self.players.iter().position(is_it) {
             Some(other) if other == slot => return None,
             Some(other) => Target::Player(other),
             None => Target::Mob(self.mobs.index(u16::try_from(id).ok()?)?),
         };
-        let mut eyes = Spot::new(player.at);
-        eyes.rise(EYES);
-        let (mut middle, size) = self.place_of(target)?;
-        middle.rise(size.height / 2.0);
-        let is_near = eyes.square_to(&middle) < REACH * REACH;
-        (is_near && player.death.is_none()).then_some(target)
+        let (spot, size) = self.place_of(target)?;
+        self.is_within_reach(slot, spot, size).then_some(target)
+    }
+
+    /// Whether a player is close enough to something to touch it.
+    pub(crate) fn is_within_reach(&self, slot: usize, mut spot: Spot, size: Size) -> bool {
+        const REACH: f32 = 6.0;
+        const EYES: f32 = 1.62;
+        self.players[slot].as_ref().is_some_and(|player| {
+            let mut eyes = Spot::new(player.at);
+            eyes.rise(EYES);
+            spot.rise(size.height / 2.0);
+            player.death.is_none() && eyes.square_to(&spot) < REACH * REACH
+        })
     }
 
     /// Shows how someone swings their arm, to everyone except for the player it is `from`.
@@ -560,14 +565,15 @@ impl<F: Flash> Game<'_, F> {
         const RUNNING_KNOCK: f32 = 0.5;
         let ticks = self.ticks;
         let target = self.within_reach(slot, id);
+        let boat = self.boat_within_reach(slot, id);
         let Some(player) = &mut self.players[slot] else {
             return Ok(());
         };
         let strength = player.strength(ticks);
         player.has_swung(ticks);
-        let Some(target) = target.filter(|_| !player.is_loading(ticks)) else {
+        if player.is_loading(ticks) || target.is_none() && boat.is_none() {
             return Ok(());
-        };
+        }
         let weapon = Item::of(player.inventory.held().item);
         let foe = Foe {
             id: player.id,
@@ -591,6 +597,12 @@ impl<F: Flash> Game<'_, F> {
         let (at, way) = (player.at, Turn::degrees(player.yaw).way());
         let survival = player.mode == Mode::Survival;
         let hand = player.inventory.hand(false);
+        let Some(target) = target else {
+            if let Some(boat) = boat {
+                self.hit_boat(boat, amount, !survival);
+            }
+            return Ok(());
+        };
         if runs {
             self.play(SOUND_PLAYER_ATTACK_KNOCKBACK, PLAYERS, at, 1.0, 1.0);
         }

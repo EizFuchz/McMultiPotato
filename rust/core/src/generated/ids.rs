@@ -3377,6 +3377,17 @@ pub mod registry {
     pub const DATA_HANGING_SIGN: i32 = 8;
     pub const DATA_SIGN: i32 = 7;
     pub const ENTITY_ARROW: i32 = 6;
+    pub const ENTITY_BAMBOO_RAFT: i32 = 9;
+    pub const ENTITY_ACACIA_BOAT: i32 = 0;
+    pub const ENTITY_BIRCH_BOAT: i32 = 12;
+    pub const ENTITY_CHERRY_BOAT: i32 = 23;
+    pub const ENTITY_DARK_OAK_BOAT: i32 = 34;
+    pub const ENTITY_JUNGLE_BOAT: i32 = 75;
+    pub const ENTITY_MANGROVE_BOAT: i32 = 82;
+    pub const ENTITY_OAK_BOAT: i32 = 90;
+    pub const ENTITY_PALE_OAK_BOAT: i32 = 95;
+    pub const ENTITY_POPLAR_BOAT: i32 = 106;
+    pub const ENTITY_SPRUCE_BOAT: i32 = 128;
     pub const ENTITY_CHICKEN: i32 = 26;
     pub const ENTITY_COW: i32 = 30;
     pub const ENTITY_CREEPER: i32 = 32;
@@ -3484,6 +3495,8 @@ pub mod registry {
     pub const SOUND_EGG_THROW: i32 = 576;
     pub const SOUND_ENDER_PEARL_THROW: i32 = 608;
     pub const SOUND_EXPERIENCE_BOTTLE_THROW: i32 = 621;
+    pub const SOUND_BOAT_PADDLE_LAND: i32 = 179;
+    pub const SOUND_BOAT_PADDLE_WATER: i32 = 180;
     pub const SOUND_FISHING_BOBBER_RETRIEVE: i32 = 643;
     pub const SOUND_FISHING_BOBBER_SPLASH: i32 = 644;
     pub const SOUND_FISHING_BOBBER_THROW: i32 = 645;

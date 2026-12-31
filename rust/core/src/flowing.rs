@@ -923,16 +923,20 @@ impl<F: Flash> Game<'_, F> {
     /// Stores what has changed in the area, and shows it to everyone.
     fn keep(&mut self) -> Result<(), Failed> {
         let broken = core::mem::replace(&mut self.world.area.broken, Marks::NONE);
-        let result = self.keep_all(&broken);
+        // Each part is on its own, because they all need a lot of the stack.
+        let mut result = Ok(());
+        if self.world.area.changed.iter().next().is_some() {
+            result = (self.keep_broken(&broken))
+                .and_then(|()| self.keep_changed())
+                .and_then(|()| self.break_above(&broken));
+        }
         self.world.area.changed = Marks::NONE;
         result
     }
 
+    /// Stores what became of blocks that the water has washed away or soaked.
     #[inline(never)]
-    fn keep_all(&mut self, broken: &Marks) -> Result<(), Failed> {
-        if self.world.area.changed.iter().next().is_none() {
-            return Ok(());
-        }
+    fn keep_broken(&mut self, broken: &Marks) -> Result<(), Failed> {
         for i in broken.iter() {
             let (at, cell) = (self.world.area.at(i), self.world.area.cells[i]);
             let old = self.world.block(at);
@@ -947,7 +951,11 @@ impl<F: Flash> Game<'_, F> {
             };
             self.change(at, new)?;
         }
+        Ok(())
+    }
 
+    #[inline(never)]
+    fn keep_changed(&mut self) -> Result<(), Failed> {
         self.world.store_area()?;
         let area = &self.world.area;
         show(self.news, area.chunks(), || area.blocks(&area.changed));
@@ -955,13 +963,13 @@ impl<F: Flash> Game<'_, F> {
         changed.for_each(|at| {
             self.pile.wake(at);
             self.orbs.wake_around(at, [1; 3]);
+            self.boats.wake_around(at, [1; 3]);
             self.mobs.wake(at);
         });
-        self.break_above(broken)
+        Ok(())
     }
 
-    /// Breaks what stood on something that was washed away. On its own, because it needs a lot of
-    /// the stack.
+    /// Breaks what stood on something that was washed away.
     #[inline(never)]
     fn break_above(&mut self, broken: &Marks) -> Result<(), Failed> {
         for i in broken.iter() {
@@ -977,27 +985,39 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Lets the water and lava in and around a changed place look again.
-    pub fn wake(&mut self, changed: Pos) -> Result<(), Failed> {
+    pub fn wake(&mut self, changed: Pos) {
         let around = AROUND.map(|side| changed.next(side));
         for at in [changed].into_iter().chain(around) {
             let state = self.world.block(at);
             let Some(fluid) = Fluid::of(cell_of(state)) else {
                 continue;
             };
-            let around = [Up, North, South, West, East].map(|side| at.next(side));
-            if fluid.kind == Kind::Lava && around.iter().any(|&at| is_wet(self.world.block(at))) {
-                let stone = if fluid.is_source() {
-                    OBSIDIAN
-                } else {
-                    COBBLESTONE
-                };
-                self.change(at, stone)?;
-                self.hiss(at);
-                continue;
+            // Lava becomes stone in the next tick. Right away, it would need a lot of the stack,
+            // because this belongs to a change already.
+            let cools = fluid.kind == Kind::Lava && self.touches_water(at);
+            if !cools || !self.later.is_waiting(at) && !self.later.wait(at, self.ticks) {
+                self.flow.add(at, fluid, self.ticks);
             }
-            self.flow.add(at, fluid, self.ticks);
         }
-        Ok(())
+    }
+
+    fn touches_water(&mut self, at: Pos) -> bool {
+        let around = [Up, North, South, West, East].map(|side| at.next(side));
+        around.iter().any(|&at| is_wet(self.world.block(at)))
+    }
+
+    /// Turns lava into stone that touches water.
+    pub(crate) fn cool(&mut self, at: Pos) -> Result<(), Failed> {
+        let fluid = Fluid::of(cell_of(self.world.block(at)));
+        let Some(lava) = fluid.filter(|fluid| fluid.kind == Kind::Lava) else {
+            return Ok(());
+        };
+        if !self.touches_water(at) {
+            return Ok(());
+        }
+        self.hiss(at);
+        let is_source = lava.is_source();
+        self.change(at, if is_source { OBSIDIAN } else { COBBLESTONE })
     }
 
     fn hiss(&mut self, at: Pos) {

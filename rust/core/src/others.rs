@@ -2,6 +2,7 @@
 
 use crate::{
     blocks::Pos,
+    boats::{Boats, MAX_BOATS, SEATS, crew},
     body::{MAX_HEALTH, pos},
     bytes::{Put, Writer},
     experience::{MAX_ORBS, Orb, Orbs},
@@ -157,7 +158,10 @@ impl Others {
                     seen: None,
                 }
             });
-            let now = Seen::new(player);
+            let mut now = Seen::new(player);
+            if let (Some(_), Some(seen)) = (player.seat, known.seen) {
+                now.at = seen.at; // the client moves everyone along with their boat
+            }
             if known.seen.is_some_and(|seen| seen.life != now.life) {
                 known.hide(out);
             }
@@ -195,8 +199,19 @@ impl Known {
                 p.put(&[now.pitch, now.yaw, now.yaw]);
                 p.varint(0); // only used by other entities
             }),
-            Some(old) if (old.at, old.yaw, old.pitch) != (now.at, now.yaw, now.pitch) => {
-                move_player(id, player, &old, &now, out);
+            Some(old) if old.at != now.at => move_player(id, player, &old, &now, out),
+            Some(old) if (old.yaw, old.pitch) != (now.yaw, now.pitch) => {
+                if player.seat.is_some() {
+                    out.packet(true, |p| {
+                        p.varint(MOVE_ENTITY_ROT);
+                        p.varint(id);
+                        p.bool(false); // not on the ground
+                        p.put(&[now.yaw, now.pitch]);
+                    });
+                    turn_head(id, now.yaw, out);
+                } else {
+                    move_player(id, player, &old, &now, out);
+                }
             }
             _ => {}
         }
@@ -257,12 +272,16 @@ fn move_player(id: i32, player: &Player, old: &Seen, now: &Seen, out: &mut Write
         }),
     }
     if old.yaw != now.yaw {
-        out.packet(true, |p| {
-            p.varint(ROTATE_HEAD);
-            p.varint(id);
-            p.u8(now.yaw);
-        });
+        turn_head(id, now.yaw, out);
     }
+}
+
+fn turn_head(id: i32, yaw: u8, out: &mut Writer) {
+    out.packet(true, |p| {
+        p.varint(ROTATE_HEAD);
+        p.varint(id);
+        p.u8(yaw);
+    });
 }
 
 /// Adds a player to the client's list, which it needs before the player can appear.
@@ -579,6 +598,140 @@ impl KnownShots {
     }
 }
 
+/// Which boats a client knows.
+pub struct KnownBoats([KnownBoat; MAX_BOATS]);
+
+#[derive(Clone, Copy)]
+struct KnownBoat {
+    /// The number of the entity, or 0.
+    id: u16,
+    /// The last revision of its place.
+    revision: u8,
+    looks: u8,
+    /// The entities that sit in it.
+    crew: [u16; SEATS],
+}
+
+impl KnownBoat {
+    const NONE: Self = Self {
+        id: 0,
+        revision: 0,
+        looks: 0,
+        crew: [0; _],
+    };
+}
+
+impl KnownBoats {
+    pub const fn new() -> Self {
+        Self([KnownBoat::NONE; _])
+    }
+
+    /// Tells the client what changed since the last time. Returns whether there was enough space
+    /// for everything.
+    pub fn send(
+        &mut self,
+        own_slot: usize,
+        players: &[Option<Player>; MAX_PLAYERS],
+        others: &Others,
+        boats: &Boats,
+        is_visible: impl Fn(Pos) -> bool,
+        out: &mut Writer,
+    ) -> bool {
+        const SPACE: usize = 200;
+        for (known, boat) in self.0.iter_mut().zip(boats.list()) {
+            if out.space() < SPACE {
+                return false;
+            }
+            let boat = boat.as_ref().filter(|boat| is_visible(boat.spot.cell));
+            let is_new = boat.map_or(0, |boat| boat.id) != known.id;
+            if is_new && known.id != 0 {
+                disappear(known.id, out);
+                *known = KnownBoat::NONE;
+            }
+            let Some(boat) = boat else { continue };
+            let (id, at) = (boat.id.into(), boat.spot.exact());
+            let crew = crew(players, boat.id);
+            if is_new {
+                let directions = [0, boat.yaw.byte(), 0];
+                add_entity(id, boat.entity(), &at, [0.0; 3], directions, 0, out);
+                // Blows from before don't matter.
+                (known.id, known.looks) = (boat.id, boat.looks() & !PADDLES);
+            } else if known.revision != boat.revision && crew[0] != Some(own_slot) {
+                out.packet(true, |p| {
+                    p.varint(ENTITY_POSITION_SYNC);
+                    p.varint(id);
+                    p.varint(0); // directly
+                    at.iter().for_each(|&c| p.f64(c));
+                    p.f32(boat.yaw.in_degrees());
+                    p.f32(0.0);
+                    p.bool(false); // not on the ground
+                });
+            }
+            known.revision = boat.revision;
+            let looks = boat.looks();
+            if known.looks != looks {
+                show_boat(
+                    id,
+                    boat.damage,
+                    looks,
+                    (known.looks ^ looks) & !PADDLES != 0,
+                    out,
+                );
+                known.looks = looks;
+            }
+            let crew = crew.map(|slot| {
+                let id = slot
+                    .and_then(|slot| players[slot].as_ref())
+                    .map_or(0, |p| p.id);
+                let is_known = slot == Some(own_slot) || others.sees(id);
+                if is_known { id as u16 } else { 0 }
+            });
+            if known.crew != crew {
+                known.crew = crew;
+                out.packet(true, |p| {
+                    let crew = crew.iter().filter(|&&id| id != 0);
+                    p.varint(SET_PASSENGERS);
+                    p.varint(id);
+                    p.varint(crew.clone().count() as i32);
+                    crew.for_each(|&id| p.varint(id.into()));
+                });
+            }
+        }
+        true
+    }
+}
+
+/// The bits of a boat's looks that stand for its paddles.
+const PADDLES: u8 = 3;
+
+/// Shows how someone moves the paddles, and how a boat shakes that was hit.
+fn show_boat(id: i32, damage: u8, looks: u8, is_hit: bool, out: &mut Writer) {
+    const SHAKES: [u8; 2] = [8, 1];
+    const SIDE: [u8; 2] = [9, 1];
+    const DAMAGE: [u8; 2] = [10, 3];
+    const LEFT: [u8; 2] = [11, 8];
+    const RIGHT: [u8; 2] = [12, 8];
+    const TICKS: i32 = 10;
+    out.packet(true, |p| {
+        p.varint(SET_ENTITY_DATA);
+        p.varint(id);
+        if is_hit {
+            let blows = looks >> 2;
+            p.put(&SHAKES);
+            p.varint(TICKS);
+            p.put(&SIDE);
+            p.varint(if blows.is_multiple_of(2) { 1 } else { -1 });
+            p.put(&DAMAGE);
+            p.f32(damage.into());
+        }
+        p.put(&LEFT);
+        p.bool(looks & 1 != 0);
+        p.put(&RIGHT);
+        p.bool(looks & 2 != 0);
+        p.u8(0xFF); // the end
+    });
+}
+
 /// Which animals and monsters a client knows.
 pub struct KnownMobs {
     /// The number of the entity, or 0, and the last revisions of its place and looks.
@@ -663,11 +816,7 @@ fn move_mob(mob: &Mob, is_one_step: bool, out: &mut Writer) {
             p.bool(shown.on_ground);
         });
     }
-    out.packet(true, |p| {
-        p.varint(ROTATE_HEAD);
-        p.varint(id);
-        p.u8(shown.head);
-    });
+    turn_head(id, shown.head, out);
 }
 
 fn show_looks(mob: &Mob, out: &mut Writer) {

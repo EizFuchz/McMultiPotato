@@ -390,7 +390,7 @@ impl<F: Flash> Game<'_, F> {
         let in_the_way = changes.iter().any(|(at, state)| {
             Block::of(state).has(flags::SOLID)
                 && !Block::of(self.world.block(at)).has(flags::SOLID)
-                && self.players.iter().flatten().any(|p| p.is_in(at))
+                && (self.boats.fills(at) || self.players.iter().flatten().any(|p| p.is_in(at)))
         });
         if changes.is_empty() || in_the_way {
             return Ok(false);
@@ -791,7 +791,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// The first block in front of a player for which `stop` is true.
-    fn look_for(&mut self, slot: usize, stop: impl Fn(u16) -> bool) -> Option<Pos> {
+    pub(crate) fn look_for(&mut self, slot: usize, stop: impl Fn(u16) -> bool) -> Option<Pos> {
         let player = self.players[slot].as_ref()?;
         let direction = view::direction(player.yaw, player.pitch);
         view::look_for(&mut self.world, player.eyes(), direction, stop)
@@ -817,6 +817,8 @@ impl<F: Flash> Game<'_, F> {
                 self.sound(None, sounds[1], at, 1.0, 1.0);
             } else if is_tnt(state) {
                 result = result.and(self.light_waiting(at));
+            } else if block.default == LAVA {
+                result = result.and(self.cool(at));
             }
         }
         result = result.and(self.settle_scaffolding());

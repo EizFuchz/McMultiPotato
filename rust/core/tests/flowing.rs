@@ -21,7 +21,7 @@ const UP: i32 = 1;
 fn change(game: &SharedGame, at: At, state: u16) {
     put(game, at, state);
     let (x, y, z) = at;
-    game.borrow_mut().wake(Pos { x, y, z }).unwrap();
+    game.borrow_mut().wake(Pos { x, y, z });
 }
 
 /// A larger platform than usual.
@@ -218,6 +218,7 @@ fn a_bucket_of_lava_beside_water() {
     site.change(0, 1, 0, WATER);
     site.client.wait(1);
     site.change(1, 1, 0, LAVA);
+    site.client.wait(1);
     assert_eq!(site.look(1, 1, 0), OBSIDIAN);
     site.settle();
 }

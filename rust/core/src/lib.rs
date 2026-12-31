@@ -14,6 +14,7 @@ extern crate std;
 pub mod beds;
 pub mod blasts;
 pub mod blocks;
+pub mod boats;
 pub mod body;
 pub mod bows;
 pub mod bytes;

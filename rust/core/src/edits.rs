@@ -71,6 +71,7 @@ pub mod kept {
     /// Which campfires have food on them.
     pub const CAMPFIRES: Chunk = (i32::MAX - 4, 0);
     pub const WEATHER: Chunk = (i32::MAX - 5, 0);
+    pub const BOATS: Chunk = (i32::MAX - 6, 0);
 }
 type Page = [u32; PAGE_WORDS];
 
@@ -748,6 +749,11 @@ impl<'a, F: Flash> Edits<'a, F> {
         let all = (first..).zip(numbers.iter().zip(&old[first..]));
         let new = all.filter(|(_, (number, old))| number != old);
         self.set_all(chunk, new.map(|(i, (&number, _))| (i as u32, number)))
+    }
+
+    /// Stores 0 as one of these numbers. Needs less of the stack than anything else that changes them.
+    pub fn clear_number(&mut self, chunk: Chunk, i: usize) -> Result<(), Failed> {
+        self.put(chunk, &[change(i as u32, 0)])
     }
 
     /// Forgets everything about such a chunk.

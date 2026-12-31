@@ -6,6 +6,7 @@
 
 use crate::{
     blocks::{Block, Blocks, Draft, Need, Pos, Property, Rule, flags, is_sign, is_wet},
+    boats,
     body::Cause,
     bytes::Put,
     campfires::is_campfire,
@@ -325,6 +326,11 @@ impl Loot {
     }
 }
 
+/// How much an explosion hurts someone who feels it with a force.
+fn harm(force: f32, strength: f32) -> f32 {
+    (force * force + force) * 7.0 * strength + 1.0
+}
+
 impl<F: Flash> Game<'_, F> {
     /// Lets something explode, which hurts everyone around. The blocks follow in the next ticks.
     /// Call this only if no other explosion is going on.
@@ -358,24 +364,45 @@ impl<F: Flash> Game<'_, F> {
             result = result.and(self.blow(target, strength, foe));
         }
         self.blow_things(&middle, strength);
+        self.blow_boats(&middle, strength);
         result
+    }
+
+    fn blow_boats(&mut self, middle: &Spot, strength: f32) {
+        for place in 0..boats::MAX_BOATS {
+            let spot = self.boats.list()[place].map(|boat| boat.spot);
+            let force = spot.map_or(0.0, |spot| self.force(middle, &spot, boats::SIZE, strength));
+            if force > 0.0 {
+                self.hit_boat(place, harm(force, strength), false);
+            }
+        }
+    }
+
+    /// How strongly someone feels an explosion: from 0 to 1, or less than 0 if they are too far
+    /// away.
+    fn force(&mut self, middle: &Spot, feet: &Spot, size: Size, strength: f32) -> f32 {
+        let away = root(middle.square_to(feet)) / (2.0 * strength);
+        if away > 1.0 {
+            return -1.0;
+        }
+        (1.0 - away) * self.share_in_sight(middle, feet, size)
     }
 
     /// Lets an explosion hurt someone, and throws them back.
     fn blow(&mut self, target: Target, strength: f32, foe: &Foe) -> Result<(), Failed> {
-        let reach = 2.0 * strength;
         let Some((spot, size)) = self.place_of(target) else {
             return Ok(());
         };
-        let away = root(foe.at.square_to(&spot)) / reach;
         // Only monsters are gone, but not players who lit TNT.
         let is_gone = matches!(foe.who, Who::Monster(_)) && self.id_of(target) == Some(foe.id);
-        if away > 1.0 || is_gone {
+        if is_gone {
             return Ok(());
         }
-        let seen = self.share_in_sight(&foe.at, &spot, size);
-        let force = (1.0 - away) * seen;
-        let amount = (force * force + force) / 2.0 * 7.0 * reach + 1.0;
+        let force = self.force(&foe.at, &spot, size, strength);
+        if force < 0.0 {
+            return Ok(());
+        }
+        let amount = harm(force, strength);
         let mut head = spot;
         head.rise(size.height * 0.9);
         let way = foe.at.to(&head);
@@ -524,6 +551,7 @@ impl<F: Flash> Game<'_, F> {
         self.show_all(&grid, &[AIR]);
         self.pile.wake_around(grid.corner, grid.size);
         self.orbs.wake_around(grid.corner, grid.size);
+        self.boats.wake_around(grid.corner, grid.size);
         self.mobs.wake_around(grid.corner, grid.size);
         for (stack, at) in loot.stacks {
             if !stack.is_empty() {

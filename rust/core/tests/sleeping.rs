@@ -353,6 +353,7 @@ fn what_wakes_someone_up() {
     // Dying of something is one thing, the end of the night another.
     let (mut site, _) = sleeper(block::RED_BED);
     site.client.command("kill");
+    site.client.wait(1);
     assert!(!sleeps(&site.game, 0));
     let (mut site, _) = sleeper(block::RED_BED);
     site.client.command("time set day");

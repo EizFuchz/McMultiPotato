@@ -34,8 +34,8 @@ use crate::{
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
     others::{
-        Items, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES, list_player,
-        write_pose, write_speed,
+        Items, KnownBoats, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES,
+        list_player, write_pose, write_speed,
     },
     signs::Sign,
     varint,
@@ -297,6 +297,7 @@ struct Play {
     falling: KnownFalling,
     mobs: KnownMobs,
     shots: KnownShots,
+    boats: KnownBoats,
     shown: Shown,
     /// The player came back to life, and the client doesn't know yet.
     respawned: bool,
@@ -612,6 +613,13 @@ fn write_position(player: &Player, number: i32, has_turned: bool, out: &mut Writ
     });
 }
 
+/// Reads where something is. `Some(None)` if it is nowhere.
+fn read_place(packet: &mut Reader) -> Option<Option<[f64; 3]>> {
+    let at = [packet.f64()?, packet.f64()?, packet.f64()?];
+    let is_somewhere = !at.iter().any(|c| c.is_nan());
+    Some(is_somewhere.then(|| at.map(|c| c.clamp(-WORLD_LIMIT, WORLD_LIMIT))))
+}
+
 /// Lets the client show the world as soon as it knows the chunks around its player.
 fn wait_for_chunks(out: &mut Writer) {
     use packet::play::clientbound::*;
@@ -667,6 +675,7 @@ impl Play {
             falling: KnownFalling::new(),
             mobs: KnownMobs::new(),
             shots: KnownShots::new(),
+            boats: KnownBoats::new(),
             shown: Shown::new(player.map_or(Mode::Creative, |player| player.mode)),
             respawned: false,
             teleports: 1,
@@ -704,14 +713,14 @@ impl Play {
             {
                 let mut new_place = None;
                 if matches!(id, MOVE_PLAYER_POS | MOVE_PLAYER_POS_ROT) {
-                    let mut at = [packet.f64()?, packet.f64()?, packet.f64()?];
-                    if at.iter().any(|c| c.is_nan()) {
+                    let Some(at) = read_place(&mut packet)? else {
                         return Some(());
+                    };
+                    // A player in a boat moves along with it.
+                    if player.seat.is_none() {
+                        new_place = Some(at);
+                        self.chunks.target = (chunk_of(at[0]), chunk_of(at[2]));
                     }
-                    at.iter_mut()
-                        .for_each(|c| *c = c.clamp(-WORLD_LIMIT, WORLD_LIMIT));
-                    new_place = Some(at);
-                    self.chunks.target = (chunk_of(at[0]), chunk_of(at[2]));
                 }
                 if matches!(id, MOVE_PLAYER_ROT | MOVE_PLAYER_POS_ROT) {
                     player.look(packet.f32()?, packet.f32()?);
@@ -721,6 +730,17 @@ impl Play {
                 if let Err(failed) = game.move_to(self.slot, new_place, on_ground) {
                     self.failed = Some(failed);
                 }
+            }
+            MOVE_VEHICLE if player.seat.is_some() => {
+                let at = read_place(&mut packet)?;
+                let yaw = packet.f32()?;
+                if let Some(at) = at.filter(|_| yaw.is_finite()) {
+                    game.steer(self.slot, at, yaw);
+                }
+            }
+            PADDLE_BOAT => {
+                let mut moves = || Some(packet.u8()? != 0);
+                game.paddle(self.slot, [moves()?, moves()?]);
             }
             PLAYER_LOADED => player.loading = None,
             PLAYER_ABILITIES => player.flying = creative && packet.u8()? & 2 != 0,
@@ -736,7 +756,12 @@ impl Play {
                     _ => {}
                 }
             }
-            PLAYER_INPUT => player.sneaking = packet.u8()? & SNEAK_KEY != 0,
+            PLAYER_INPUT => {
+                player.sneaking = packet.u8()? & SNEAK_KEY != 0;
+                if player.sneaking && player.seat.is_some() {
+                    game.get_off(self.slot);
+                }
+            }
             CHUNK_BATCH_RECEIVED => {
                 self.chunks.unconfirmed = self.chunks.unconfirmed.saturating_sub(1);
                 self.chunks.max_unconfirmed = MAX_BATCHES;
@@ -863,8 +888,12 @@ impl Play {
             }
             PICK_ITEM_FROM_ENTITY => {
                 let entity = u16::try_from(packet.varint()?).ok()?;
-                if let Some(mob) = game.mobs.get(entity) {
-                    (player.inventory).pick(mob.species.egg().into(), creative);
+                let boat = game.boats.place_of(entity);
+                let boat = boat.and_then(|place| game.boats.list()[place]);
+                let egg = game.mobs.get(entity).map(|mob| mob.species.egg());
+                let item = egg.or(boat.map(|boat| boat.item()));
+                if let Some(item) = item {
+                    player.inventory.pick(item.into(), creative);
                     self.new_selection = true;
                 }
             }
@@ -970,6 +999,18 @@ impl Play {
             };
             out.packet(true, |p| chat_message(p, &[reason]));
         }
+        if let Some(player) = &game.players[self.slot]
+            && player.seat.is_some()
+        {
+            self.chunks.target = (chunk_of(player.at[0]), chunk_of(player.at[2]));
+        }
+        let (x, z) = self.chunks.target;
+        let is_visible = |at: Pos| {
+            let (dx, dz) = ((at.x >> 4) - x, (at.z >> 4) - z);
+            dx.abs().max(dz.abs()) <= VIEW_DISTANCE
+        };
+        let (slot, players, others) = (self.slot, &*game.players, &self.others);
+        let knows_boats = (self.boats).send(slot, players, others, game.boats, is_visible, out);
         if let Some(player) = &mut game.players[self.slot] {
             if let Some(hint) = player.hint.take() {
                 out.packet(true, |p| chat_message(p, &[hint]));
@@ -1009,7 +1050,8 @@ impl Play {
             }
             if core::mem::take(&mut self.respawned) {
                 self.respawn(player, out);
-            } else if core::mem::take(&mut player.has_moved) {
+            } else if knows_boats && core::mem::take(&mut player.has_moved) {
+                // Clients ignore this as long as they think that their player sits in a boat.
                 self.chunks.target = (chunk_of(player.at[0]), chunk_of(player.at[2]));
                 self.placed = false;
                 self.teleports += 1;

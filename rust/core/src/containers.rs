@@ -588,7 +588,7 @@ impl Containers {
         if kind.is_furnace() {
             let furnace = match self.furnace_at(at) {
                 Some(place) => {
-                    edits.store_numbers(kept::FURNACES, place * ENTRY, &[0])?;
+                    edits.clear_number(kept::FURNACES, place * ENTRY)?;
                     self.furnaces[place].take()
                 }
                 None => Some(load_furnace(edits, at, kind)?),

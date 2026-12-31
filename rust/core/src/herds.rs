@@ -337,7 +337,7 @@ pub fn forget<F: Flash>(edits: &mut Edits<F>, home: Home) -> Result<(), Failed> 
     match home {
         Home::New => Ok(()),
         Home::Stored { region, place } => {
-            edits.store_numbers(key(region), HERDS + usize::from(place) * PARTS, &[0])
+            edits.clear_number(key(region), HERDS + usize::from(place) * PARTS)
         }
         Home::Herd { chunk, member } => {
             let (region, place) = herd_of(chunk);

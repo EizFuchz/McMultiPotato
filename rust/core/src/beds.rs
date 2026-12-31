@@ -33,6 +33,9 @@ pub struct Sleep {
     pub at: Pos,
     /// The tick in which the player went to bed.
     since: u32,
+    /// Whether something has woken them up, so that they get up in the next tick. That needs a lot
+    /// of the stack, and they are often hurt deep inside of other work.
+    pub(crate) is_disturbed: bool,
 }
 
 /// Where a player comes back to life.
@@ -140,6 +143,7 @@ impl<F: Flash> Game<'_, F> {
             player.sleeping = Some(Sleep {
                 at: head,
                 since: ticks,
+                is_disturbed: false,
             });
             player.put_at([x, y + height / 16.0 + 0.125, z]);
         }
@@ -181,12 +185,18 @@ impl<F: Flash> Game<'_, F> {
     /// Lets a player get up, if they are in bed.
     #[inline(never)]
     pub(crate) fn get_up(&mut self, slot: usize) -> Result<(), Failed> {
-        let Some(player) = &mut self.players[slot] else {
-            return Ok(());
-        };
-        let Some(Sleep { at: bed, .. }) = player.sleeping.take() else {
-            return Ok(());
-        };
+        match self.leave_bed(slot) {
+            Some((bed, facing)) => self.use_up(bed, facing),
+            None => Ok(()),
+        }
+    }
+
+    /// Moves a player out of bed. Returns where it is and in which direction, if it is made of
+    /// straw.
+    #[inline(never)]
+    fn leave_bed(&mut self, slot: usize) -> Option<(Pos, Direction)> {
+        let player = self.players[slot].as_mut()?;
+        let Sleep { at: bed, .. } = player.sleeping.take()?;
         let (id, yaw, at) = (player.id, player.yaw, player.at);
         self.news.publish(None, |p| {
             const WAKES_UP: u8 = 0;
@@ -196,12 +206,8 @@ impl<F: Flash> Game<'_, F> {
         });
         let state = self.world.block(bed);
         let facing = Block::of(state).facing(state).filter(|_| is_bed(state));
-        let mut result = Ok(());
         let mut place = (at, None);
         if let Some(facing) = facing {
-            if is_straw(state) {
-                result = self.use_up(bed, facing);
-            }
             let stands = self.beside_bed(bed, facing, yaw).unwrap_or_else(|| {
                 let [x, y, z] = bottom(bed);
                 [x, y + 1.1, z]
@@ -215,10 +221,13 @@ impl<F: Flash> Game<'_, F> {
                 player.has_turned = true;
             }
         }
-        result
+        facing
+            .filter(|_| is_straw(state))
+            .map(|facing| (bed, facing))
     }
 
     /// Removes a bed of straw after the night. Nothing is left of it.
+    #[inline(never)]
     fn use_up(&mut self, bed: Pos, facing: Direction) -> Result<(), Failed> {
         const BLOCK_BREAKS: i32 = 2001;
         self.sound(None, SOUND_STRAW_BED_BREAK_LEAVE, bed, 1.0, 1.0);
@@ -250,7 +259,7 @@ impl<F: Flash> Game<'_, F> {
             };
             let state = self.world.block(sleep.at);
             let is_whole = is_head(state) && self.parts_of_bed(sleep.at, state).is_some();
-            if !is_whole || !self.clock.is_dark() {
+            if sleep.is_disturbed || !is_whole || !self.clock.is_dark() {
                 result = result.and(self.get_up(slot));
                 continue;
             }
@@ -347,9 +356,20 @@ impl<F: Flash> Game<'_, F> {
         None
     }
 
-    /// Where a player's feet are who stands in a block, if that is possible. Every block in the way
-    /// counts as if it were as wide as a whole one.
+    /// Where a player's feet are who stands in the middle of a block, if that is possible.
     fn stand_in(&mut self, at: Pos, careful: bool) -> Option<[f64; 3]> {
+        let [x, _, z] = bottom(at);
+        self.stand_at(at, [x, z], careful)
+    }
+
+    /// The same for any other place in a block. Every block in the way counts as if it were as wide
+    /// as a whole one.
+    pub(crate) fn stand_at(
+        &mut self,
+        at: Pos,
+        [x, z]: [f64; 2],
+        careful: bool,
+    ) -> Option<[f64; 3]> {
         const PLAYER: Size = Size {
             half: 0.3,
             height: 1.8,
@@ -377,8 +397,7 @@ impl<F: Flash> Game<'_, F> {
         if floor >= Footing::FULL {
             return None;
         }
-        let [x, y, z] = bottom(at);
-        let feet = [x, y + f64::from(floor) / 16.0, z];
+        let feet = [x, f64::from(at.y) + f64::from(floor) / 16.0, z];
         let fits = Motion::new(Spot::new(feet)).has_space(&mut self.world, PLAYER);
         fits.then_some(feet)
     }

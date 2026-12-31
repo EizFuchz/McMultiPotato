@@ -258,7 +258,7 @@ impl<F: Flash> Game<'_, F> {
         };
         let edits = &mut self.world.edits;
         // In this order, a power cut in between does no harm.
-        edits.store_numbers(kept::CAMPFIRES, place * ENTRY, &[0])?;
+        edits.clear_number(kept::CAMPFIRES, place * ENTRY)?;
         edits.forget(contents(fire.at))
     }
 

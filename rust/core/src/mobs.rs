@@ -1045,7 +1045,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Lets an item fall out of an animal.
-    fn toss(&mut self, spot: &Spot, stack: Stack) {
+    pub(crate) fn toss(&mut self, spot: &Spot, stack: Stack) {
         const DELAY: u8 = 10;
         let mut side = || self.random.up_to(0.2) - 0.1;
         let speed = [side(), 0.2, side()];
@@ -1761,8 +1761,12 @@ impl<F: Flash> Game<'_, F> {
         Some(result)
     }
 
-    /// Uses the item in a player's hand on an animal.
+    /// Uses the item in a player's hand on an animal, or lets the player get into a boat.
     pub fn interact(&mut self, slot: usize, id: i32, other_hand: bool) -> Result<(), Failed> {
+        if let Some(place) = self.boat_within_reach(slot, id) {
+            self.board(slot, place);
+            return Ok(());
+        }
         let Some(Target::Mob(i)) = self.within_reach(slot, id) else {
             return Ok(());
         };
