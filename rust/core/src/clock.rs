@@ -19,12 +19,18 @@ pub const DAY: u32 = 24_000;
 /// Stored numbers can't be much larger than this many bits allow, so the time needs three of them.
 const PART_BITS: u32 = 15;
 
+/// What a world's rules are stored as.
+const RULE_PEACEFUL: u16 = 1;
+const RULE_KEEP_INVENTORY: u16 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clock {
     /// Ticks since the first day began.
     time: u32,
     /// Whether there are no monsters, and nobody goes hungry.
     pub peaceful: bool,
+    /// Whether the dead keep their items and experience.
+    pub keep_inventory: bool,
     pub weather: Weather,
 }
 
@@ -34,6 +40,7 @@ impl Clock {
         Self {
             time: 1000,
             peaceful: false,
+            keep_inventory: false,
             weather: Weather::new(),
         }
     }
@@ -49,14 +56,15 @@ impl Clock {
         if edits.load_numbers(kept::WEATHER, &mut weather).is_err() {
             weather.fill(0);
         }
-        let [low, middle, peaceful, high] = numbers;
+        let [low, middle, rules, high] = numbers;
         let parts = [high, middle, low].map(u32::from);
         let time = parts
             .iter()
             .fold(0, |time: u32, part| (time << PART_BITS).wrapping_add(*part));
         Self {
             time,
-            peaceful: peaceful != 0,
+            peaceful: rules & RULE_PEACEFUL != 0,
+            keep_inventory: rules & RULE_KEEP_INVENTORY != 0,
             weather: Weather::from_numbers(weather, time),
         }
     }
@@ -64,7 +72,10 @@ impl Clock {
     pub fn store<F: Flash>(&self, edits: &mut Edits<F>) -> Result<(), Failed> {
         let part =
             |number: u32| (self.time >> (number * PART_BITS)) as u16 & ((1 << PART_BITS) - 1);
-        let numbers = [part(0), part(1), self.peaceful.into(), part(2)];
+        let rule = |is_on: bool, bit: u16| if is_on { bit } else { 0 };
+        let rules =
+            rule(self.peaceful, RULE_PEACEFUL) | rule(self.keep_inventory, RULE_KEEP_INVENTORY);
+        let numbers = [part(0), part(1), rules, part(2)];
         edits.store_numbers(kept::CLOCK, 0, &numbers)?;
         edits.store_numbers(kept::WEATHER, 0, &self.weather.numbers())
     }

@@ -313,6 +313,66 @@ fn the_dead_leave_some_experience_behind() {
 }
 
 #[test]
+fn the_dead_keep_everything_if_the_world_says_so() {
+    let flash = Ram::new();
+    let mut site = Site::on(&flash);
+    site.client.command("gamerule keep_inventory true");
+    site.game.borrow_mut().teach(0, 200);
+    let learned = own(&site);
+    let things = [
+        (5, item::IRON_HELMET, 1),
+        (36, item::DIRT, 64),
+        (45, item::SHIELD, 1),
+    ];
+    for (slot, item, count) in things {
+        site.give(slot, item, count);
+    }
+    site.give(46, item::STICK, 3); // in the crafting grid
+    let has_all = |site: &Site| {
+        let is_there = |&(slot, item, count): &(usize, u16, i32)| {
+            site.slot(slot) == Stack::new(item.into(), count)
+        };
+        things.iter().all(is_there) && site.count(item::STICK) == 3
+    };
+    let on_the_ground = |site: &Site| site.game.borrow().pile.items().iter().flatten().count();
+    site.client.command("kill");
+    site.client.wait(1);
+    assert!(has_all(&site) && own(&site) == learned);
+    assert_eq!((on_the_ground(&site), lying(&site)), (0, 0));
+
+    // The client forgets everything when it comes back, so it has to hear it again.
+    site.client
+        .write(serverbound::CLIENT_COMMAND, |p| p.varint(0));
+    let packets = site.client.wait(2);
+    assert_eq!(heard(&packets), Some(learned));
+    let told = packets.iter().filter_map(|(id, contents)| {
+        let mut p = Reader(contents);
+        (*id == clientbound::CONTAINER_SET_SLOT).then(|| (p.varint(), p.varint(), p.i16()).2)
+    });
+    let told: Vec<i16> = told.flatten().collect();
+    assert!(things.iter().all(|thing| told.contains(&(thing.0 as i16))));
+    assert_eq!(told.len(), things.len() + 1);
+    assert!(has_all(&site));
+
+    // The rule outlasts a restart, and the time and difficulty stay what they were.
+    let before = site.game.borrow().clock;
+    site.game.borrow_mut().leave(0);
+    drop(site);
+    let mut site = Site::on(&flash);
+    let clock = site.game.borrow().clock;
+    assert!(clock.keep_inventory && !clock.peaceful);
+    assert!(clock.of_day().abs_diff(before.of_day()) < 200);
+    assert!(has_all(&site));
+
+    // Its old name works as well.
+    site.client.command("gamerule keepInventory false");
+    site.client.command("kill");
+    site.client.wait(1);
+    assert_eq!(own(&site), Experience::default());
+    assert_eq!((on_the_ground(&site), lying(&site)), (4, 77));
+}
+
+#[test]
 fn smelting_is_worth_something() {
     let mut site = Site::new();
     let furnace = site.beside(1, 1, 0);

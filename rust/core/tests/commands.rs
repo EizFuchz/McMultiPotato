@@ -4,12 +4,58 @@ mod common;
 
 use common::{
     client::{SharedGame, TestClient},
-    site::{Site, above},
+    site::{Site, above, find},
 };
 use mc_core::generated::ids::packet::play::clientbound;
 
 fn place(game: &SharedGame, slot: usize) -> [f64; 3] {
     game.borrow().players[slot].as_ref().unwrap().at
+}
+
+/// The words that clients can complete. They refuse to join if something is wrong with these.
+#[test]
+fn clients_can_complete_commands() {
+    let mut client = TestClient::new();
+    let (_, first) = client.join();
+    let mut p = find(&first, clientbound::COMMANDS).unwrap();
+    let count = p.varint().unwrap() as usize;
+    let nodes: Vec<(Vec<usize>, String)> = (0..count)
+        .map(|i| {
+            let kind = p.u8().unwrap();
+            assert_eq!(kind & !0b111, 0);
+            let next = (0..p.varint().unwrap()).map(|_| p.varint().unwrap() as usize);
+            let next: Vec<usize> = next.collect();
+            assert!(next.iter().all(|&n| 0 < n && n < count));
+            if i == 0 {
+                assert_eq!(kind, 0);
+                return (next, String::new());
+            }
+            let word = p.string().unwrap().to_owned();
+            if kind & 0b11 == 2 {
+                match p.varint().unwrap() {
+                    5 => assert!(p.varint().unwrap() < 3), // text
+                    6 => assert!(p.u8().unwrap() < 4),     // players
+                    10 => {}                               // a place
+                    other => panic!("unknown kind of argument: {other}"),
+                }
+            }
+            (next, word)
+        })
+        .collect();
+    assert_eq!((p.varint(), p.0.len()), (Some(0), 0));
+
+    let after = |words: &[&str]| -> Vec<&str> {
+        let mut at = 0;
+        for word in words {
+            at = *nodes[at].0.iter().find(|&&n| nodes[n].1 == *word).unwrap();
+        }
+        nodes[at].0.iter().map(|&n| nodes[n].1.as_str()).collect()
+    };
+    assert_eq!(after(&["gamerule"]), ["keep_inventory"]);
+    assert_eq!(after(&["gamerule", "keep_inventory"]), ["true", "false"]);
+    assert_eq!(after(&["difficulty"]), ["peaceful", "normal"]);
+    assert_eq!(after(&["tp"]), ["destination", "location"]);
+    assert!(after(&["effect", "give", "@s"]).contains(&"speed"));
 }
 
 #[test]

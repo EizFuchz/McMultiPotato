@@ -789,6 +789,16 @@ impl<'a, F: Flash> Game<'a, F> {
         self.clock.store(&mut self.world.edits)
     }
 
+    /// Decides whether the dead keep their items and experience.
+    pub fn set_keep_inventory(&mut self, keep: bool) -> Result<(), Failed> {
+        self.clock.keep_inventory = keep;
+        self.say(&[match keep {
+            true => "Players keep their items now when they die",
+            false => "Players lose their items now when they die",
+        }]);
+        self.clock.store(&mut self.world.edits)
+    }
+
     /// Opens a block that has a window.
     fn open(&mut self, slot: usize, at: Pos, kind: Kind) -> Result<(), Failed> {
         self.close(slot)?;

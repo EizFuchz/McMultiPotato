@@ -18,6 +18,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
+- **v0.8.1** is in progress and not released: players can keep their items when they die, and the stack has more memory. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -34,7 +35,11 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Optional, and not part of the releases:** the branch `morse-led` uses the blue LED that many boards have. It shows how the server is doing, and what players write in the chat as Morse code. It takes 0.6 KB of memory and 9 KB of the firmware.
 
-### Not released yet: more free memory
+### v0.8.1: keeping items after death, and more free memory (in progress)
+
+Not released.
+
+**`/gamerule keep_inventory true` lets everyone keep their items and experience when they die**, like in the original. `false` is the default. The old name `keepInventory` works too, and without `true` or `false` the command says what applies. The rule is stored with the time of day and the difficulty, so it outlasts a restart. Versions before this one take a world with this rule for a peaceful one. A simulated player died with and without it on a board, in a build that also had the LED.
 
 **The stack has 5 KB more.** The compiler turns many decisions into lookup tables, and `esp-hal` puts all of them into RAM. Now only those that are needed all the time stay there (`rust/firmware/ld/rwdata_hook.x`): the ones of interrupts, of the network and of the inner loops for making chunks. The others are read from flash.
 

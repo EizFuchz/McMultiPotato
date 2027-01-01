@@ -390,16 +390,18 @@ impl<F: Flash> Game<'_, F> {
         player.body.gold = 0.0;
         player.using = None;
         let (id, name, at) = (player.id, player.name, player.at);
-        let mut inventory = core::mem::take(&mut player.inventory);
-        inventory.empty(&mut |stack| {
-            const DELAY: u8 = 40;
-            let mut side = || (self.random.below(200) as f32 - 100.0) / 500.0;
-            let speed = [side(), 0.2, side()];
-            let id = self.new_id();
-            let at = [at[0], at[1] + 0.5, at[2]];
-            self.pile.add(Loose::new(id, stack, at, speed, DELAY));
-        });
-        self.unlearn(slot);
+        if !self.clock.keep_inventory {
+            let mut inventory = core::mem::take(&mut player.inventory);
+            inventory.empty(&mut |stack| {
+                const DELAY: u8 = 40;
+                let mut side = || (self.random.below(200) as f32 - 100.0) / 500.0;
+                let speed = [side(), 0.2, side()];
+                let id = self.new_id();
+                let at = [at[0], at[1] + 0.5, at[2]];
+                self.pile.add(Loose::new(id, stack, at, speed, DELAY));
+            });
+            self.unlearn(slot);
+        }
         self.news.publish(Some(slot), |p| {
             const DEATH: u8 = 3;
             p.varint(clientbound::ENTITY_EVENT);

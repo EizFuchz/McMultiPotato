@@ -6,7 +6,7 @@ An unmodified Minecraft **26.3** client can join, explore an endless generated w
 
 Everyone starts in creative mode. `/gamemode survival` switches to an early version of survival mode, with mining, crafting, chests, furnaces, farming, health and hunger. Players can fight each other with weapons, armour and shields. Cows, pigs, sheep and chickens live in the grassland, cod and squid in the sea. Zombies, skeletons, creepers and spiders come out at night and in dark places, and deserts and snow have their own. Mining, fighting and smelting give experience. Beds skip the night, bows shoot, fishing rods catch fish, brewing stands make potions, anvils repair tools, boats carry two players, TNT explodes, and fire spreads. It rains now and then, and thunderstorms bring lightning. `/gamemode creative` switches back. Water and lava flow in both. Signs, campfires, cakes, composters, note blocks and many other blocks do what they should when you click on them.
 
-`/tp <name>` takes you to another player, `/tp <x> <y> <z>` to a place. `/time set day` or `night` changes the time, `/weather rain`, `thunder` or `clear` the weather, and `/difficulty peaceful` keeps monsters away. `/effect give @s speed` and `/xp add @s 5 levels` work too.
+`/tp <name>` takes you to another player, `/tp <x> <y> <z>` to a place. `/time set day` or `night` changes the time, `/weather rain`, `thunder` or `clear` the weather, `/difficulty peaceful` keeps monsters away, and `/gamerule keep_inventory true` lets everyone keep their items and experience when they die. `/effect give @s speed` and `/xp add @s 5 levels` work too.
 
 [PLAN.md](PLAN.md) has the status, measurements, design and next steps.
 

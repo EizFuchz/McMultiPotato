@@ -1,6 +1,6 @@
 [package]
 name = "codegen"
-version = "0.8.0"
+version = "0.8.1-dev"
 license = "MIT"
 edition = "2024"
 publish = false
