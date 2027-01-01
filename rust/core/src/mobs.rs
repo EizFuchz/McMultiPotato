@@ -5,7 +5,7 @@
 //! [`crate::herds`] knows where they live, and [`crate::monsters`] has the rest about monsters.
 
 use crate::{
-    blocks::{Blocks, Direction, Pos},
+    blocks::{Blocks, Direction, Pos, item_for},
     body::{Cause, is_wall},
     bytes::Put,
     difficulty::Difficulty,
@@ -264,6 +264,18 @@ static SPIDER_TRAITS: Traits = Traits {
     ..MONSTER
 };
 
+static ENDERMAN_TRAITS: Traits = Traits {
+    kind: ENTITY_ENDERMAN,
+    health: 40.0,
+    size: size(0.6, 2.9),
+    eyes: 2.55,
+    pace: 0.3,
+    voice: SOUND_ENDERMAN_AMBIENT,
+    harm: 7.0,
+    sight: 64.0,
+    ..MONSTER
+};
+
 static COD_TRAITS: Traits = Traits {
     kind: ENTITY_COD,
     health: 3.0,
@@ -313,6 +325,7 @@ impl Species {
             Self::Husk => &HUSK_TRAITS,
             Self::Stray => &STRAY_TRAITS,
             Self::Parched => &PARCHED_TRAITS,
+            Self::Enderman => &ENDERMAN_TRAITS,
             Self::Cod => &COD_TRAITS,
             Self::Salmon => &SALMON_TRAITS,
             Self::Squid => &SQUID_TRAITS,
@@ -335,6 +348,7 @@ impl Species {
             Self::Husk => "husk",
             Self::Stray => "stray",
             Self::Parched => "parched",
+            Self::Enderman => "enderman",
             Self::Cod => "cod",
             Self::Salmon => "salmon",
             Self::Squid => "squid",
@@ -357,6 +371,7 @@ impl Species {
             Self::Husk => HUSK_SPAWN_EGG,
             Self::Stray => STRAY_SPAWN_EGG,
             Self::Parched => PARCHED_SPAWN_EGG,
+            Self::Enderman => ENDERMAN_SPAWN_EGG,
             Self::Cod => COD_SPAWN_EGG,
             Self::Salmon => SALMON_SPAWN_EGG,
             Self::Squid => SQUID_SPAWN_EGG,
@@ -510,13 +525,16 @@ pub struct Mob {
     /// What a monster shows about its plans. See [`mood`](crate::monsters::mood).
     pub(crate) mood: u8,
     /// How close a creeper is to exploding, in ticks, and [`LIT`](crate::monsters::LIT) if a player
-    /// lit it. For a zombie, for how many ticks it has hit a door.
+    /// lit it. For a zombie, for how many ticks it has hit a door. For an enderman, for how many
+    /// ticks someone has looked at it, or its prey has been far away.
     pub(crate) swell: u8,
     /// Whether lightning has hit a creeper. It explodes twice as strongly then.
     pub is_charged: bool,
     pub effects: Effects<MOST_OF_MOB>,
     /// What a monster wears and holds.
     pub gear: Gear,
+    /// The block that an enderman carries.
+    pub carries: u16,
     /// How likely it is that a zombie gets help when it is hurt, in half percents.
     pub friends: u8,
     pub health: f32,
@@ -539,7 +557,8 @@ pub struct Mob {
     /// How long it still wants to have a young one, in ticks.
     love: u16,
     /// Ticks until a chicken lays the next egg, or until a fish on land has no breath left. For a
-    /// monster, how much the sun has worn out its helmet.
+    /// monster, how much the sun has worn out its helmet. For an enderman, ticks until daylight
+    /// makes it forget its prey.
     pub(crate) pause: u16,
     /// How long no player has been near, in ticks.
     pub(crate) idle: u16,
@@ -581,6 +600,7 @@ impl Mob {
             is_charged: false,
             effects: Effects::default(),
             gear: Gear::default(),
+            carries: AIR,
             friends: 0,
             health: record.health,
             age: record.age,
@@ -758,6 +778,7 @@ impl Mob {
             let is_slow = matches!(self.species, Species::Creeper | Species::Spider);
             return match self.is_young() {
                 true => 1.5,
+                false if self.is_enderman() && matches!(self.task, Task::Hunt(_)) => 1.5,
                 false if is_slow && !matches!(self.task, Task::Hunt(_)) => 0.8,
                 false => 1.0,
             };
@@ -1139,6 +1160,9 @@ impl<F: Flash> Game<'_, F> {
                 false => mob.idle.saturating_add(1),
             };
             self.age(mob)?;
+            if mob.is_enderman() {
+                self.haunt(mob, people)?;
+            }
             if is_monster || matches!(mob.task, Task::Hunt(_)) {
                 aside = self.hunt(mob, people)?;
                 if mob.dying > DEATH {
@@ -1885,7 +1909,12 @@ impl<F: Flash> Game<'_, F> {
     }
 
     pub(crate) fn harm(&mut self, mob: &mut Mob, amount: f32, kind: i32) -> Result<(), Failed> {
-        self.wound(mob, amount, kind, None).map(|_| ())
+        self.wound(mob, amount, kind, None)?;
+        // What nobody is to blame for is a good reason to be somewhere else.
+        if mob.is_enderman() && mob.dying == 0 && self.random.below(10) > 0 {
+            self.vanish(mob);
+        }
+        Ok(())
     }
 
     /// Hurts an animal, unless it was hurt as much just before. Returns whether it felt it.
@@ -1899,6 +1928,10 @@ impl<F: Flash> Game<'_, F> {
     ) -> Result<bool, Failed> {
         const FRIGHT: u8 = 40;
         if mob.dying > 0 {
+            return Ok(false);
+        }
+        if mob.is_enderman() && matches!(kind, DAMAGE_ARROW | DAMAGE_THROWN) {
+            self.dodge(mob);
             return Ok(false);
         }
         let mut armour = mob.gear.armour();
@@ -2058,6 +2091,10 @@ impl<F: Flash> Game<'_, F> {
             }
             Species::Skeleton | Species::Stray | Species::Parched => [(ARROW, 0, 2), (BONE, 0, 2)],
             Species::Creeper => [(GUNPOWDER, 0, 2), (0, 0, 0)],
+            Species::Enderman => {
+                let carries = item_for(mob.carries).unwrap_or(0) as u16;
+                [(ENDER_PEARL, 0, 1), (carries, 1, i32::from(carries != 0))]
+            }
             Species::Spider if mob.credit == 0 => [(STRING, 0, 2), (0, 0, 0)],
             Species::Spider => [(STRING, 0, 2), (SPIDER_EYE, -1, 1)],
             Species::Squid => [(INK_SAC, 1, 3), (0, 0, 0)],

@@ -18,7 +18,7 @@ use crate::{
     items::Item,
     mining::Random,
     mobs::{Mob, NEUTRAL, People, Person, Task, holds_food, nearest},
-    monsters::Hunt,
+    monsters::{Hunt, mood},
     places::hash,
     terrain::Kind as Land,
     walking::{Motion, Spot},
@@ -94,6 +94,7 @@ impl<F: Flash> Game<'_, F> {
             Species::Cat if !is_tame => SOUND_CAT_STRAY_AMBIENT,
             Species::Cat if mob.is_in_love() => SOUND_CAT_PURR,
             Species::Cat if self.random.below(4) == 0 => SOUND_CAT_PURREOW,
+            Species::Enderman if mob.is_in(mood::ATTACKS) => SOUND_ENDERMAN_SCREAM,
             species => species.traits().voice,
         }
     }

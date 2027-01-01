@@ -930,6 +930,9 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
     const MOOD: [u8; 2] = [15, 0];
     const SWELLING: [u8; 2] = [16, 1];
     const CHARGED: [u8; 2] = [17, 8];
+    const CARRIES: [u8; 2] = [16, 15];
+    const ANGRY: [u8; 2] = [17, 8];
+    const STARED: [u8; 2] = [18, 8];
     out.packet(true, |p| {
         p.varint(SET_ENTITY_DATA);
         p.varint(mob.id.into());
@@ -965,6 +968,14 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
                 p.varint(if mob.is_in(mood::SWELLS) { 1 } else { -1 });
                 p.put(&CHARGED);
                 p.bool(mob.is_charged);
+            }
+            Species::Enderman => {
+                p.put(&CARRIES);
+                p.varint(mob.carries.into());
+                p.put(&ANGRY);
+                p.bool(mob.is_in(mood::ATTACKS));
+                p.put(&STARED);
+                p.bool(mob.is_in(mood::STARED));
             }
             Species::Skeleton | Species::Stray | Species::Parched | Species::Spider => {}
             Species::Cod | Species::Salmon | Species::Squid => {}

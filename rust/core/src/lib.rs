@@ -34,6 +34,7 @@ pub mod deflate;
 pub mod difficulty;
 pub mod edits;
 pub mod effects;
+mod endermen;
 pub mod experience;
 pub mod falling;
 pub mod feats;

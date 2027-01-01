@@ -213,6 +213,7 @@ pub fn blocks(
     let (leaves, plates) = (tag("leaves")?, tag("pressure_plates")?);
     let hand_doors = tag("mob_interactable_doors")?;
     let (gives_way, logs) = (tag("replaceable_by_trees")?, tag("logs")?);
+    let carried = tag("enderman_holdable")?;
     let menus: BTreeSet<&str> = MENUS.split_whitespace().collect();
     let not_full: BTreeSet<&str> = NOT_FULL.split_whitespace().collect();
 
@@ -391,6 +392,7 @@ pub fn blocks(
         let is_air = ["air", "cave_air", "void_air"].contains(&name);
         flag("GIVES_WAY", gives_way.contains(name) || is_air);
         flag("LOG", logs.contains(name));
+        flag("CARRIED", carried.contains(name));
         const ALL_BUT_BELOW: u64 = 0b11_1110;
         const ALL_BUT_BACK: u64 = 0b11_0111;
         let (sides, holds, washed) = survival.fluids(name)?;

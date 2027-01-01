@@ -3404,6 +3404,7 @@ pub mod registry {
     pub const ENTITY_EGG: i32 = 40;
     pub const ENTITY_ENDER_PEARL: i32 = 45;
     pub const ENTITY_EXPERIENCE_BOTTLE: i32 = 49;
+    pub const ENTITY_ENDERMAN: i32 = 42;
     pub const ENTITY_EXPERIENCE_ORB: i32 = 50;
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
     pub const ENTITY_FIREWORK_ROCKET: i32 = 54;
@@ -3530,6 +3531,9 @@ pub mod registry {
     pub const SOUND_COW_AMBIENT: i32 = 450;
     pub const SOUND_COW_MILK: i32 = 449;
     pub const SOUND_CREEPER_PRIMED: i32 = 481;
+    pub const SOUND_ENDERMAN_AMBIENT: i32 = 598;
+    pub const SOUND_ENDERMAN_SCREAM: i32 = 601;
+    pub const SOUND_ENDERMAN_TELEPORT: i32 = 603;
     pub const SOUND_EGG_THROW: i32 = 576;
     pub const SOUND_ENDER_PEARL_THROW: i32 = 608;
     pub const SOUND_EXPERIENCE_BOTTLE_THROW: i32 = 621;

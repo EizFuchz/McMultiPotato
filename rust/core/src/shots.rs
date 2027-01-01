@@ -145,7 +145,7 @@ pub struct Shot {
 }
 
 impl Shot {
-    pub(crate) fn new(kind: Kind, by: u16, spot: Spot, speed: [f32; 3]) -> Self {
+    pub fn new(kind: Kind, by: u16, spot: Spot, speed: [f32; 3]) -> Self {
         let (yaw, pitch) = directions(speed);
         Self {
             kind,
@@ -296,7 +296,7 @@ fn side_hit(end: &Spot, speed: [f32; 3], block: Pos, height: f32) -> [f32; 3] {
 
 impl<F: Flash> Game<'_, F> {
     /// Lets something fly. Returns the number of the entity.
-    pub(crate) fn shoot(&mut self, shot: Shot) -> u16 {
+    pub fn shoot(&mut self, shot: Shot) -> u16 {
         let id = self.new_id() as u16;
         self.shots.add(Shot { id, ..shot });
         id

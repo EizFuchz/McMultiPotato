@@ -55,6 +55,8 @@ pub mod mood {
     pub const SWELLS: u8 = 2;
     /// It raises its arms, or aims.
     pub const ATTACKS: u8 = 4;
+    /// Someone has looked into its eyes.
+    pub const STARED: u8 = 8;
 }
 
 /// What a monster knows about the player it hunts.
@@ -88,6 +90,8 @@ impl Hunt {
     pub(crate) const MEMORY: u32 = 60;
     /// The same after that player has hurt it.
     pub(crate) const ANGER: u32 = 300;
+    /// The longest that fits.
+    pub(crate) const MOST: u32 = u8::MAX as u32 * Self::LOOKS;
 
     fn new(slot: usize, memory: u32) -> Self {
         Self {
@@ -124,7 +128,7 @@ impl Pack {
 }
 
 impl Mob {
-    fn set_mood(&mut self, mood: u8) {
+    pub(crate) fn set_mood(&mut self, mood: u8) {
         if self.mood != mood {
             self.mood = mood;
             self.change_looks();
@@ -167,7 +171,7 @@ impl<F: Flash> Game<'_, F> {
         let players = self.players.iter().flatten();
         let away = players.map(|player| mob.motion.spot.square_to(&Spot::new(player.at)));
         let nearest_one = away.fold(f32::MAX, f32::min);
-        let is_bored = mob.idle > LONG && nearest_one > FAR * FAR;
+        let is_bored = mob.idle > LONG && nearest_one > FAR * FAR && mob.carries == AIR;
         let leaves = self.clock.difficulty.is_peaceful() || nearest_one > GONE * GONE;
         if leaves || is_bored && self.random.below(80) == 0 {
             return Ok(false);
@@ -204,7 +208,7 @@ impl<F: Flash> Game<'_, F> {
             }
             return Ok(true);
         }
-        if hunts {
+        if hunts || mob.is_enderman() {
             return Ok(true);
         }
         let sight = mob.species.traits().sight;
@@ -452,7 +456,9 @@ impl<F: Flash> Game<'_, F> {
             if mob.species == Species::Creeper {
                 mob.swell = mob.swell.saturating_sub(1);
             }
-            mob.set_mood(0);
+            if !mob.is_enderman() {
+                mob.set_mood(0);
+            }
             return Ok(None);
         };
         let sight = mob.species.traits().sight;
@@ -480,7 +486,9 @@ impl<F: Flash> Game<'_, F> {
         hunt.pause = hunt.pause.saturating_sub(1);
         hunt.rest = hunt.rest.saturating_sub(1);
         let mut aside = None;
+        let waits = mob.is_enderman() && !self.stalk(mob, &person);
         match mob.species {
+            _ if waits => {}
             Species::Creeper => self.swell(mob, &mut hunt, &person)?,
             Species::Skeleton | Species::Stray | Species::Parched => {
                 aside = self.aim(mob, &mut hunt, &person)
@@ -565,7 +573,9 @@ impl<F: Flash> Game<'_, F> {
         }
         let is_raised = mob.species.is_zombie() && hunt.pause < PAUSE / 2;
         let is_raised = is_raised || mob.species == Species::Wolf;
-        mob.set_mood(if is_raised { mood::ATTACKS } else { 0 });
+        if !mob.is_enderman() {
+            mob.set_mood(if is_raised { mood::ATTACKS } else { 0 });
+        }
         self.chase(mob, hunt, person);
         Ok(())
     }
@@ -847,7 +857,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// Picks what appears in some landscape.
     fn kind_of_monster(&mut self, land: land::Kind) -> Species {
-        type Likely = [(Species, u32); 6];
+        type Likely = [(Species, u32); 7];
         const EVERYWHERE: Likely = [
             (Species::Spider, 100),
             (Species::Creeper, 100),
@@ -855,6 +865,7 @@ impl<F: Flash> Game<'_, F> {
             (Species::Zombie, 90),
             (Species::Husk, 0),
             (Species::Parched, 0),
+            (Species::Enderman, 10),
         ];
         const DESERT: Likely = [
             (Species::Spider, 100),
@@ -863,6 +874,7 @@ impl<F: Flash> Game<'_, F> {
             (Species::Zombie, 19),
             (Species::Husk, 80),
             (Species::Parched, 50),
+            (Species::Enderman, 10),
         ];
         const SNOW: Likely = [
             (Species::Spider, 100),
@@ -871,6 +883,7 @@ impl<F: Flash> Game<'_, F> {
             (Species::Zombie, 90),
             (Species::Stray, 80),
             (Species::Parched, 0),
+            (Species::Enderman, 10),
         ];
         let likely = match land {
             land::Kind::Desert => &DESERT,

@@ -61,6 +61,8 @@ pub mod flags {
     pub const ROOF: u32 = 1048576;
     /// Lava can light it. That is not the same as what [`burning`](super::burning) tells.
     pub const CATCHES: u32 = 2097152;
+    /// Endermen take it.
+    pub const CARRIED: u32 = 4194304;
 }
 
 /// How the direction of a new block is found.

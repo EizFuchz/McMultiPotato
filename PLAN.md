@@ -18,7 +18,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, and advancements. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, endermen, and advancements. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -174,6 +174,15 @@ Because of the taller plants, making a chunk takes 4.30 instead of 4.23 ms (thre
 The averages are the same. The rare long delays differ more from run to run than between the versions.
 
 **The firmware is 29 KB smaller, because it no longer contains empty memory.** Large areas of memory have starting values, and the firmware has to contain them unless they are all zeros. In the index of the world and in the cache for its pages, only a few weren't, and the server now writes these when it opens the world. The area for players, animals and everything else is still in there with 44 KB. Setting it up with code while the server starts looked like the way to save that too, but the compiler built it on the stack first, which is far too small. That doesn't show in tests: the board ran, and overwrote other memory while starting. So whoever tries it again has to look at the stack frame of the start routine.
+
+**Endermen come at night** (`rust/core/src/endermen.rs`), one for about 40 other monsters, as in the original.
+
+- **Whoever looks into their eyes** for a quarter of a second makes them angry, up to 64 blocks away. They stand still as long as someone looks at them, and come as soon as nobody does. A carved pumpkin on the head helps.
+- **They appear somewhere else in an instant:** when an arrow or a snowball comes their way, which never hits them, when they get hurt by something that nobody is to blame for, when someone looks at them from close by, and to come closer. They need a place with solid ground, enough space and no water.
+- **Water and rain hurt them.** By day, they give up after half a minute and leave.
+- **They carry blocks around** and put them down somewhere else, unless `/gamerule mob_griefing false` forbids it. Those that carry something don't vanish, and whoever kills one gets the block. They also drop ender pearls.
+
+On board 1, a simulated player was hit by one as soon as they looked away from it, and another one picked up sand, which both players saw. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 31 ms. Nobody has looked at it with a real client yet. It takes no memory and 3 KB of the firmware, which leaves 38 KB.
 
 ### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more
 

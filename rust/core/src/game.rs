@@ -255,7 +255,7 @@ impl Player {
         }
     }
 
-    pub(crate) fn eyes(&self) -> [f64; 3] {
+    pub fn eyes(&self) -> [f64; 3] {
         let height = if self.crouches() { 1.27 } else { 1.62 };
         [self.at[0], self.at[1] + height, self.at[2]]
     }
