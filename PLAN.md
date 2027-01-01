@@ -18,7 +18,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, and the recipe book. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, and cats. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -46,8 +46,8 @@ Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly al
 | All ores, as in the original | The eight ores of the Overworld are there, but each only appears once a block next to it is removed. Ores that are visible in caves are for the ESP32-S31 |
 | Far terrain with Distant Horizons | Works with the mod in the client, as far as players have explored |
 | Granite, diorite, andesite and tuff | Possible in the same way as ores. But everything that appears takes space in the storage |
-| Copper that weathers, a recipe book | **done in v0.8.1**, see below |
-| Advancements, cats and wolves, hoppers, copper golems | larger steps, which may still fit |
+| Copper that weathers, a recipe book, cats and wolves | **done in v0.8.1**, see below |
+| Advancements, hoppers, copper golems | larger steps, which may still fit |
 | Landscape as in newer versions: higher mountains, fewer small lakes, ravines, large ore veins, amethyst | for the ESP32-S31. Other heights don't match what was built in existing worlds, so this needs a new world |
 | Dungeons, mineshafts, trial chambers, villagers | for the ESP32-S31 |
 | The right skins | for the ESP32-S31. The server has to get them from Mojang over an encrypted connection, which needs about as much memory as is free here |
@@ -117,6 +117,18 @@ Two simulated players on board 1 lost 3 half hearts to a stab and 6 to a charge.
 - A program that uses the original's own code compared all 1,324 with the original's recipes, and there is no difference. Their groups and categories match too. Left out are the recipes that don't work here either, and those of campfires, which the client never shows.
 
 Nobody has looked at it with a real client yet. It takes no more memory and 8 KB of the firmware.
+
+**Wolves and cats belong to players** (`rust/core/src/pets.rs`), with the original's rules and numbers:
+
+- **Wolves live in forests and taigas**, also in worlds that exist, in places where there were no animals before. In taigas they are of the ashen kind, and elsewhere of the woods kind. Wild ones hunt sheep, all of them hunt skeletons, and whoever hits one has all wolves around after them, except in creative mode.
+- **Bones tame them**, each with a chance of one in three. They then have 20 hearts instead of 4, follow their owner, and appear next to them when they are more than 12 blocks behind. They bite whoever hurts their owner and whoever their owner hits, but no creepers. Meat heals them, dyes colour their collars, and a click lets them sit or get up.
+- **Cats only come out of spawn eggs**, because there are no villages. They run away from players in survival mode who don't hold cod or salmon, which also tame them. Creepers keep 6 blocks away from cats, and skeletons from wolves.
+- **Young ones** belong to the same player. Their collars mix the colours of both parents.
+- **Everything about them is stored** in the same six numbers as for other animals. In place of the exact age and direction, they tell who the owner is. Pets always get a place among the 32 animals, and the furthest wild one goes for that. They sit while their owner isn't there. A message tells the owner when one dies.
+
+What is missing: cats that sit on chests, lie on beds and bring gifts, armour for wolves, and all other kinds of wolves.
+
+On board 1, a wolf and a cat were tamed, coloured, and followed a simulated player, and the wolf helped to kill a zombie within 7 seconds. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 45 to 48 ms instead of 34 to 38 ms, and a chunk took 3% longer. Nobody has looked at it with a real client yet. It takes 240 bytes of memory and 11 KB of the firmware, which leaves 25 KB.
 
 **Small wishes from the playtest:**
 

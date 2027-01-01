@@ -111,7 +111,7 @@ fn events(packets: &[Packet], mob: &Mob) -> Vec<u8> {
 fn herds_live_on_grass() {
     let game = start_with_animals(&Ram::new());
     let mut game = game.borrow_mut();
-    let (mut herds, mut kinds) = (0, [0; 4]);
+    let (mut herds, mut kinds) = (0, [0; 6]);
     const CHUNKS: i32 = 60;
     for x in -CHUNKS..CHUNKS {
         for z in -CHUNKS..CHUNKS {
@@ -138,7 +138,9 @@ fn herds_live_on_grass() {
     let chunks = (4 * CHUNKS * CHUNKS) as usize;
     println!("{herds} herds in {chunks} chunks, {kinds:?}");
     assert!(herds > chunks / 50 && herds < chunks / 10);
-    assert!(kinds.iter().all(|&kind| kind > 100));
+    let (cats, others) = (kinds[Species::Cat as usize], &kinds[..5]);
+    assert!(others.iter().all(|&kind| kind > 100));
+    assert_eq!(cats, 0, "they only come out of eggs");
 }
 
 /// Follows a way and returns where it ends.

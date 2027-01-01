@@ -158,9 +158,12 @@ fn planks_burn_as_fast_as_in_the_original() {
             burnt += usize::from(look(&site.game, at) != OAK_PLANKS);
             change(&site, at, OAK_PLANKS);
         }
-        // Other fires would have turns as well.
-        for (dx, dy, dz) in [(1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1), (0, 1, 0)] {
-            change(&site, (x + dx, y + dy, z + dz), STONE);
+        // Other fires would have turns as well, so there is no space for them beside the planks.
+        for (dx, dz) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            change(&site, (x + dx, y, z + dz), STONE);
+        }
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (0, 0)] {
+            change(&site, (x + dx, y + 1, z + dz), STONE);
         }
         site.client.wait(35);
         assert!(is_fire(&site, (x, y, z)));

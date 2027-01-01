@@ -27,6 +27,7 @@ use crate::{
     loose::{Loose, MAX_LOOSE, Pile},
     mobs::{MAX_MOBS, Mob, Mobs},
     monsters::mood,
+    pets::most_health,
     shots::{Kind, MAX_SHOTS, Shot, Shots, Tip},
 };
 
@@ -807,6 +808,13 @@ fn show_boat(id: i32, damage: u8, looks: u8, is_hit: bool, out: &mut Writer) {
     });
 }
 
+/// The player that a client belongs to: as the owner of pets, see [`mark`](crate::pets::mark), and
+/// the original's number.
+pub struct Viewer {
+    pub mark: u16,
+    pub uuid: [u8; 16],
+}
+
 /// Which animals and monsters a client knows.
 pub struct KnownMobs {
     /// The number of the entity, or 0, and the last revisions of its place and looks.
@@ -821,7 +829,13 @@ impl KnownMobs {
     }
 
     /// Tells the client what changed since the last time, as far as there is space.
-    pub fn send(&mut self, mobs: &Mobs, is_visible: impl Fn(Pos) -> bool, out: &mut Writer) {
+    pub fn send(
+        &mut self,
+        mobs: &Mobs,
+        viewer: &Viewer,
+        is_visible: impl Fn(Pos) -> bool,
+        out: &mut Writer,
+    ) {
         const SPACE: usize = 192;
         for (known, mob) in self.known.iter_mut().zip(mobs.list()) {
             if out.space() < SPACE {
@@ -845,14 +859,14 @@ impl KnownMobs {
                 let (at, directions) = (mob.shown_at(), [shown.pitch, shown.yaw, shown.head]);
                 let kind = mob.species.traits().kind;
                 add_entity(mob.id.into(), kind, &at, [0.0; 3], directions, 0, out);
-                show_looks(mob, out);
+                show_looks(mob, viewer, out);
                 show_gear(mob.id.into(), [0; 6], mob.gear.items(), out);
             } else {
                 if known.1 != now.1 {
                     move_mob(mob, now.1.wrapping_sub(known.1) == 1, out);
                 }
                 if known.2 != now.2 {
-                    show_looks(mob, out);
+                    show_looks(mob, viewer, out);
                 }
             }
             *known = now;
@@ -903,7 +917,7 @@ fn write_swirls(kinds: impl Iterator<Item = u8>, p: &mut Writer) {
     }
 }
 
-fn show_looks(mob: &Mob, out: &mut Writer) {
+fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
     // Each value has a number and a type.
     const FLAGS: [u8; 2] = [0, 0];
     const YOUNG: [u8; 2] = [16, 8];
@@ -941,6 +955,7 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
                 p.put(&WOOL);
                 p.u8(coat.colour | if coat.sheared { SHEARED } else { 0 });
             }
+            Species::Wolf | Species::Cat => write_pet(mob, viewer, p),
             Species::Zombie | Species::Husk => {
                 p.put(&YOUNG);
                 p.bool(mob.is_young());
@@ -956,6 +971,48 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
         }
         p.u8(0xFF); // the end
     });
+}
+
+/// Everything that only wolves and cats have.
+fn write_pet(mob: &Mob, viewer: &Viewer, p: &mut Writer) {
+    const STATE: [u8; 2] = [18, 0];
+    const OWNER: [u8; 2] = [19, 13];
+    const BEGS: [u8; 2] = [20, 8];
+    const WOLF_COLLAR: [u8; 2] = [21, 1];
+    const WOLF_ANGER: [u8; 2] = [22, 2];
+    const WOLF_KIND: [u8; 2] = [23, 25];
+    const CAT_KIND: [u8; 2] = [20, 21];
+    const CAT_COLLAR: [u8; 2] = [23, 1];
+    const HEALTH: [u8; 2] = [9, 3];
+    let bond = &mob.bond;
+    let (is_tame, colour) = (bond.owner != 0, mob.coat.colour);
+    p.put(&STATE);
+    p.u8(u8::from(bond.sits) | u8::from(is_tame) << 2);
+    // It only matters to the owner who that is.
+    let is_own = is_tame && bond.owner == viewer.mark;
+    p.put(&OWNER);
+    p.bool(is_own);
+    if is_own {
+        p.put(&viewer.uuid);
+    }
+    if mob.species == Species::Cat {
+        p.put(&[CAT_KIND[0], CAT_KIND[1], bond.variant]);
+        p.put(&[CAT_COLLAR[0], CAT_COLLAR[1], colour]);
+        return;
+    }
+    p.put(&[BEGS[0], BEGS[1], bond.begs.into()]);
+    p.put(&[WOLF_COLLAR[0], WOLF_COLLAR[1], colour]);
+    p.put(&WOLF_ANGER);
+    match mob.is_in(mood::ATTACKS) {
+        // The time when it ends, far in the future.
+        true => p.put(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]),
+        false => p.u8(0),
+    }
+    p.put(&[WOLF_KIND[0], WOLF_KIND[1], bond.variant]);
+    // The tail shows how healthy it is. Clients don't know that tame wolves can have more.
+    let part = mob.health / most_health(mob.species, bond);
+    p.put(&HEALTH);
+    p.f32(mob.species.traits().health * part);
 }
 
 fn appear(item: &Loose, out: &mut Writer) {

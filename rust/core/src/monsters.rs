@@ -6,13 +6,12 @@
 use crate::{
     blasts::CREEPER,
     blocks::{Block, Blocks, Direction, Pos, flags},
-    body::Cause,
     bytes::Put,
     difficulty::Difficulty,
     edits::{Chunk, Failed, Flash},
     effects::FOREVER,
     fighting::{Foe, Target, Who},
-    game::{Game, MAX_PLAYERS},
+    game::{Game, MAX_PLAYERS, Player},
     gear::{Gear, Tool},
     generated::ids::{
         block::AIR,
@@ -23,7 +22,8 @@ use crate::{
     herds::{Climate, Coat, NEW_BORN, Record, Species},
     inventory::Stack,
     math::{Turn, root},
-    mobs::{DEATH, EYES, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
+    mobs::{DEATH, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
+    pets::{Bond, mark},
     shots::{Kind, Shot, Tip},
     sight,
     spears::{self, Spear},
@@ -85,9 +85,9 @@ impl Hunt {
     /// How often it looks for the player, in ticks.
     const LOOKS: u32 = 4;
     /// For how many ticks it hunts someone it doesn't see any more.
-    const MEMORY: u32 = 60;
+    pub(crate) const MEMORY: u32 = 60;
     /// The same after that player has hurt it.
-    const ANGER: u32 = 300;
+    pub(crate) const ANGER: u32 = 300;
 
     fn new(slot: usize, memory: u32) -> Self {
         Self {
@@ -136,14 +136,15 @@ impl Mob {
         self.mood & mood != 0
     }
 
-    fn give_up(&mut self) {
+    pub(crate) fn give_up(&mut self) {
         self.task = Task::Nothing;
         self.stop();
         self.set_mood(0);
     }
 
-    /// Gets angry at the player with this place.
-    fn start_hunting(&mut self, slot: usize, memory: u32) {
+    /// Gets angry at the player with this place, or at an animal or monster. See
+    /// [`Game::hunted`].
+    pub(crate) fn start_hunting(&mut self, slot: usize, memory: u32) {
         match &mut self.task {
             Task::Hunt(hunt) if usize::from(hunt.slot) == slot => {
                 hunt.patience = hunt.patience.max((memory / Hunt::LOOKS) as u8);
@@ -191,6 +192,17 @@ impl<F: Flash> Game<'_, F> {
             } else if mob.gear != before {
                 self.lose_helmet(mob.id);
             }
+        }
+        // One that is about to explode isn't afraid any more.
+        if let Some(from) = self.scare(mob, people)
+            && mob.swell == 0
+        {
+            if !matches!(mob.task, Task::Avoid { .. }) {
+                mob.give_up();
+                mob.task = Task::Avoid { hurries: true };
+                self.back_off(mob, &from, 4.0, 4.0);
+            }
+            return Ok(true);
         }
         if hunts {
             return Ok(true);
@@ -244,7 +256,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Whether there is ground below a place and nothing in it.
-    fn can_stand(&mut self, at: Pos) -> bool {
+    pub(crate) fn can_stand(&mut self, at: Pos) -> bool {
         let here = self.world.footing(at);
         let is_free = here.height() == 0 && matches!(here.matter(), Matter::Plain | Matter::Tuft);
         is_free && self.world.footing(at.next(Direction::Down)).height() > 0
@@ -253,12 +265,12 @@ impl<F: Flash> Game<'_, F> {
     fn sees(&mut self, mob: &Mob, person: &Person) -> bool {
         let (mut eyes, mut other) = (mob.motion.spot, person.spot);
         eyes.rise(mob.eyes());
-        other.rise(EYES);
+        other.rise(person.size.height * 0.9);
         let way = eyes.to(&other);
         sight::first_block(&mut self.world, &eyes, way).is_none()
     }
 
-    fn foe(mob: &Mob) -> Foe {
+    pub(crate) fn foe(mob: &Mob) -> Foe {
         Foe {
             id: mob.id.into(),
             who: Who::Monster(mob.species),
@@ -267,7 +279,8 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// Lets a monster get angry at someone who hurt it, together with other zombies around.
+    /// Lets a monster or a wolf get angry at someone who hurt it, together with other zombies or
+    /// wolves around.
     pub(crate) fn provoke(&mut self, mob: &mut Mob, by: i32) {
         const HEIGHT: f32 = 10.0;
         let ticks = self.ticks;
@@ -275,18 +288,29 @@ impl<F: Flash> Game<'_, F> {
             let player = self.players[*slot].as_ref();
             player.is_some_and(|player| player.id == by && player.is_prey(ticks))
         };
-        let Some(slot) = (0..MAX_PLAYERS).find(is_prey) else {
+        let is_wolf = mob.species == Species::Wolf;
+        let slot = match (0..MAX_PLAYERS).find(is_prey) {
+            Some(slot) => {
+                let player = self.players[slot].as_ref();
+                let is_own = |player: &Player| mark(&player.name) == mob.bond.owner;
+                (!is_wolf || !player.is_some_and(is_own)).then_some(slot)
+            }
+            None if is_wolf => self.mobs.index(by as u16).map(|place| MAX_PLAYERS + place),
+            None => None,
+        };
+        let Some(slot) = slot else {
             return;
         };
         mob.start_hunting(slot, Hunt::ANGER);
-        if !mob.species.is_zombie() {
+        if !mob.species.is_zombie() && !is_wolf {
             return;
         }
         let sight = mob.species.traits().sight;
-        for other in self.mobs.monsters_mut() {
+        for other in self.mobs.all_mut() {
             let [x, y, z] = mob.motion.spot.to(&other.motion.spot);
             let is_near = x.abs() < sight && y.abs() < HEIGHT && z.abs() < sight;
             let is_free = other.dying == 0 && !matches!(other.task, Task::Hunt(_));
+            let is_free = is_free && !other.bond.waits && other.bond.owner == mob.bond.owner;
             // Zombies also call husks, but not the other way around.
             let hears = other.species == mob.species
                 || mob.species == Species::Zombie && other.species.is_zombie();
@@ -332,7 +356,7 @@ impl<F: Flash> Game<'_, F> {
                 continue;
             }
             self.add_monster(place, mob.species, at);
-            if let Some(friend) = self.mobs.monster_mut(place) {
+            if let Some(friend) = self.mobs.get_mut(place) {
                 friend.start_hunting(prey.slot, Hunt::MEMORY);
                 friend.friends = friend.friends.saturating_sub(LESS);
             }
@@ -432,10 +456,9 @@ impl<F: Flash> Game<'_, F> {
             return Ok(None);
         };
         let sight = mob.species.traits().sight;
-        let person = people[usize::from(hunt.slot)].filter(|person| {
-            let away = mob.motion.spot.square_to(&person.spot);
-            person.is_prey && away < sight * sight
-        });
+        let person = self.hunted(people, hunt.slot);
+        let person =
+            person.filter(|person| mob.motion.spot.square_to(&person.spot) < sight * sight);
         let Some(person) = person else {
             mob.give_up();
             return Ok(None);
@@ -463,7 +486,7 @@ impl<F: Flash> Game<'_, F> {
                 aside = self.aim(mob, &mut hunt, &person)
             }
             _ if mob.gear.tool == Tool::Spear => self.joust(mob, &mut hunt, &person)?,
-            _ => self.pounce(mob, &mut hunt, &person),
+            _ => self.pounce(mob, &mut hunt, &person)?,
         }
         mob.task = Task::Hunt(hunt);
         Ok(aside)
@@ -495,25 +518,22 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// How zombies and spiders attack.
-    fn pounce(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) {
+    /// How zombies, spiders and wolves attack.
+    fn pounce(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) -> Result<(), Failed> {
         const REACH: f32 = 0.828;
-        const HALF: f32 = 0.3;
-        const HEIGHT: f32 = 1.8;
         const PAUSE: u8 = 20;
         let [x, y, z] = mob.motion.spot.to(&person.spot);
         let away = x * x + y * y + z * z;
         let size = mob.size();
-        let reach = size.half + REACH + HALF;
-        let touches = x.abs().max(z.abs()) < reach && y < size.height && -y < HEIGHT;
+        let reach = size.half + REACH + person.size.half;
+        let touches = x.abs().max(z.abs()) < reach && y < size.height && -y < person.size.height;
         if touches && hunt.sees && hunt.pause == 0 {
             hunt.pause = PAUSE;
             self.swing(mob.id.into(), None);
             let harm = (mob.species.traits().harm + mob.gear.harm() + mob.force()).max(0.0);
-            let foe = Self::foe(mob);
-            let felt = self.hurt(person.slot, Cause::Monster, harm, Some(&foe));
+            let felt = self.bite(mob, person, harm)?;
             // The rest only comes from a bare hand.
-            let felt = felt && mob.gear.tool == Tool::Nothing;
+            let felt = felt && mob.gear.tool == Tool::Nothing && person.slot < MAX_PLAYERS;
             let threat = self.clock.threat();
             let whole = threat as u16;
             if felt
@@ -529,7 +549,7 @@ impl<F: Flash> Game<'_, F> {
                 self.give_effect(person.slot, HUNGER, 1, HUNGRY * whole);
             }
         }
-        let leaps = mob.species == Species::Spider
+        let leaps = matches!(mob.species, Species::Spider | Species::Wolf)
             && mob.motion.on_ground
             && (4.0..16.0).contains(&away)
             && self.random.below(6) == 0;
@@ -544,8 +564,10 @@ impl<F: Flash> Game<'_, F> {
             mob.motion.on_ground = false;
         }
         let is_raised = mob.species.is_zombie() && hunt.pause < PAUSE / 2;
+        let is_raised = is_raised || mob.species == Species::Wolf;
         mob.set_mood(if is_raised { mood::ATTACKS } else { 0 });
         self.chase(mob, hunt, person);
+        Ok(())
     }
 
     /// How zombies with a spear attack: they hold it out, run at the player, go back, and do so
@@ -580,7 +602,7 @@ impl<F: Flash> Game<'_, F> {
             hunt.draws = hunt.draws.saturating_add(1);
             if u16::from(hunt.draws) > spear.delay + spear.harms {
                 (hunt.draws, hunt.swayed) = (0, 0);
-                hunt.sides[1] = self.back_off(mob, person, (9.0 - away).max(0.0), 2.0);
+                hunt.sides[1] = self.back_off(mob, &person.spot, (9.0 - away).max(0.0), 2.0);
             }
         } else {
             hunt.swayed += 1;
@@ -598,18 +620,18 @@ impl<F: Flash> Game<'_, F> {
         } else if hunt.draws > 0 {
             self.chase(mob, hunt, person);
             if away < CLOSE || !mob.is_going() {
-                hunt.sides[1] = self.back_off(mob, person, 6.0 - away, 1.0);
+                hunt.sides[1] = self.back_off(mob, &person.spot, 6.0 - away, 1.0);
             }
         }
         Ok(())
     }
 
-    /// Sends a monster to a place that is this much further away from a player, or up to `more`.
+    /// Sends someone to a place that is this much further away from another one, or up to `more`.
     /// Returns whether there is one.
-    fn back_off(&mut self, mob: &mut Mob, person: &Person, far: f32, more: f32) -> bool {
+    pub(crate) fn back_off(&mut self, mob: &mut Mob, from: &Spot, far: f32, more: f32) -> bool {
         const TRIES: u32 = 10;
         const STEPS: [i32; 7] = [0, 1, -1, 2, -2, 3, -3];
-        let [x, _, z] = person.spot.to(&mob.motion.spot);
+        let [x, _, z] = from.to(&mob.motion.spot);
         let away = Turn::along(x, z).in_degrees();
         for _ in 0..TRIES {
             let way = Turn::degrees(away + self.random.up_to(180.0) - 90.0).way();
@@ -888,6 +910,7 @@ impl<F: Flash> Game<'_, F> {
                 colour: 0,
                 sheared: false,
             },
+            bond: Bond::default(),
             spot: Spot::on(at),
             yaw: Turn(self.random.below(1 << 16) as u16),
             health: species.traits().health * more_health,
@@ -901,7 +924,7 @@ impl<F: Flash> Game<'_, F> {
             true => self.random.below(20) + more_friends,
             false => 0,
         };
-        if let Some(mob) = self.mobs.monster_mut(place) {
+        if let Some(mob) = self.mobs.get_mut(place) {
             (mob.gear, mob.friends) = (gear, friends as u8);
             let is_lucky = self.random.up_to(1.0) < 0.1 * special;
             if species == Species::Spider && difficulty == Difficulty::Hard && is_lucky {

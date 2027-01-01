@@ -308,7 +308,11 @@ impl<F: Flash> Game<'_, F> {
         body.last_harm = amount;
         if let Some(foe) = by {
             player.stance.foe = Some((foe.who, ticks));
+            self.defend(slot, foe);
         }
+        let Some(player) = &mut self.players[slot] else {
+            return false;
+        };
         if is_fresh && is_blocked {
             let (at, pitch) = (player.at, self.shield_pitch());
             self.play(SOUND_SHIELD_BLOCK, PLAYERS, at, 1.0, pitch);

@@ -3368,9 +3368,13 @@ pub mod registry {
     pub const DAMAGE_STARVE: i32 = 40;
     pub const DAMAGE_THROWN: i32 = 45;
     pub const DAMAGE_WITHER: i32 = 49;
+    pub const CAT_BLACK: i32 = 1;
+    pub const CAT_WHITE: i32 = 10;
     pub const VARIANT_COLD: i32 = 0;
     pub const VARIANT_TEMPERATE: i32 = 1;
     pub const VARIANT_WARM: i32 = 2;
+    pub const WOLF_ASHEN: i32 = 0;
+    pub const WOLF_WOODS: i32 = 8;
     pub const ATTRIBUTE_ARMOR: i32 = 1;
     pub const ATTRIBUTE_ATTACK_SPEED: i32 = 5;
     pub const ATTRIBUTE_MOVEMENT_SPEED: i32 = 26;
@@ -3392,6 +3396,7 @@ pub mod registry {
     pub const ENTITY_PALE_OAK_BOAT: i32 = 95;
     pub const ENTITY_POPLAR_BOAT: i32 = 106;
     pub const ENTITY_SPRUCE_BOAT: i32 = 128;
+    pub const ENTITY_CAT: i32 = 21;
     pub const ENTITY_CHICKEN: i32 = 26;
     pub const ENTITY_COD: i32 = 27;
     pub const ENTITY_COW: i32 = 30;
@@ -3421,6 +3426,7 @@ pub mod registry {
     pub const ENTITY_SQUID: i32 = 130;
     pub const ENTITY_STRAY: i32 = 131;
     pub const ENTITY_TNT: i32 = 136;
+    pub const ENTITY_WOLF: i32 = 152;
     pub const ENTITY_ZOMBIE: i32 = 154;
     pub const MENU_ANVIL: i32 = 8;
     pub const MENU_GRINDSTONE: i32 = 15;
@@ -3512,6 +3518,11 @@ pub mod registry {
     pub const SOUND_WOODEN_BUTTON_CLICK_ON: i32 = 1854;
     pub const SOUND_ARROW_HIT: i32 = 85;
     pub const SOUND_ARROW_SHOOT: i32 = 87;
+    pub const SOUND_CAT_AMBIENT: i32 = 288;
+    pub const SOUND_CAT_EAT: i32 = 293;
+    pub const SOUND_CAT_PURR: i32 = 295;
+    pub const SOUND_CAT_PURREOW: i32 = 296;
+    pub const SOUND_CAT_STRAY_AMBIENT: i32 = 289;
     pub const SOUND_CHICKEN_AMBIENT: i32 = 356;
     pub const SOUND_CHICKEN_EGG: i32 = 352;
     pub const SOUND_COD_AMBIENT: i32 = 379;
@@ -3557,6 +3568,10 @@ pub mod registry {
     pub const SOUND_SNOWBALL_THROW: i32 = 1571;
     pub const SOUND_SPIDER_AMBIENT: i32 = 1582;
     pub const SOUND_TNT_PRIMED: i32 = 1627;
+    pub const SOUND_WOLF_AMBIENT: i32 = 1807;
+    pub const SOUND_WOLF_GROWL: i32 = 1809;
+    pub const SOUND_WOLF_PANT: i32 = 1811;
+    pub const SOUND_WOLF_WHINE: i32 = 1812;
     pub const SOUND_ZOMBIE_AMBIENT: i32 = 1873;
     pub const SOUND_AXE_SCRAPE: i32 = 89;
     pub const SOUND_AXE_STRIP: i32 = 88;

@@ -35,9 +35,10 @@ use crate::{
     inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
     items::Item,
     others::{
-        Items, KnownBoats, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES,
+        Items, KnownBoats, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES, Viewer,
         list_player, write_pose, write_speed,
     },
+    pets::mark,
     potions::{holds_potion, most_damage, read_potion},
     signs::Sign,
     varint,
@@ -1131,8 +1132,12 @@ impl Play {
                 let (dx, dz) = ((at.x >> 4) - x, (at.z >> 4) - z);
                 dx.abs().max(dz.abs()) <= VIEW_DISTANCE
             };
-            self.mobs.send(game.mobs, is_visible, out);
             if let Some(player) = &game.players[self.slot] {
+                let viewer = Viewer {
+                    mark: mark(&player.name),
+                    uuid: player.uuid,
+                };
+                self.mobs.send(game.mobs, &viewer, is_visible, out);
                 self.items.send(&player.at, game.pile, out);
                 self.orbs.send(&player.at, game.orbs, out);
             }

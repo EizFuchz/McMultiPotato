@@ -58,6 +58,7 @@ pub mod names;
 mod noise;
 mod ores;
 mod others;
+pub mod pets;
 pub mod places;
 pub mod potions;
 mod scaffolds;
