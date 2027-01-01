@@ -720,7 +720,10 @@ impl Inventory {
             Click::Swap { place: other } => self.swap(place, other, thrown),
             Click::Copy if creative && cursor.is_empty() => {
                 let stack = self.stacks[place];
-                self.put(CURSOR, stack.of(stack.most().min(stack.count * u8::MAX)));
+                self.put(
+                    CURSOR,
+                    stack.of(stack.most().min(stack.count.saturating_mul(u8::MAX))),
+                );
             }
             Click::Throw { all } if cursor.is_empty() => {
                 let first = self.stacks[place];

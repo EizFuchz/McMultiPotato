@@ -1,0 +1,878 @@
+//! Four players who do anything at any time: use any item on anything, click around in windows,
+//! give commands, die, and join again. Nothing may crash, clients have to see what is there, and
+//! everything that is stored has to come back after a restart.
+//!
+//! `CHAOS_SEED` and `CHAOS_TICKS` in the environment choose a longer or another run.
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use common::{
+    client::{Packet, Ram, SharedGame, TestClient, start_with_animals},
+    site::look,
+};
+use mc_core::{
+    blocks::{Block, Pos, Property},
+    bytes::{Put, Reader},
+    game::MAX_PLAYERS,
+    generated::{
+        blocks::ITEMS,
+        ids::{
+            item::*,
+            packet::play::{clientbound, serverbound as sb},
+            registry::ENTITY_LIGHTNING_BOLT,
+        },
+    },
+    herds::Species,
+    inventory::Stack,
+    mining::Random,
+};
+
+type At = (i32, i32, i32);
+
+/// Items that do a lot. The others get their turn too, but less often.
+const BUSY: &[u16] = &[
+    TNT,
+    FLINT_AND_STEEL,
+    WATER_BUCKET,
+    LAVA_BUCKET,
+    BUCKET,
+    BONE_MEAL,
+    BOW,
+    ARROW,
+    SHIELD,
+    FISHING_ROD,
+    EGG,
+    SNOWBALL,
+    ENDER_PEARL,
+    POTION,
+    SPLASH_POTION,
+    LINGERING_POTION,
+    SAND,
+    GRAVEL,
+    ANVIL,
+    SCAFFOLDING,
+    OAK_BOAT,
+    OAK_DOOR,
+    RED_BED,
+    CHEST,
+    BARREL,
+    FURNACE,
+    CRAFTING_TABLE,
+    BREWING_STAND,
+    STONECUTTER,
+    SMITHING_TABLE,
+    GRINDSTONE,
+    CAMPFIRE,
+    OAK_SIGN,
+    OAK_HANGING_SIGN,
+    OAK_SAPLING,
+    WHEAT_SEEDS,
+    SUGAR_CANE,
+    KELP,
+    CACTUS,
+    BONE,
+    COD,
+    WHEAT,
+    BEEF,
+    MILK_BUCKET,
+    SHEARS,
+    HONEYCOMB,
+    GLOW_INK_SAC,
+    RED_DYE,
+    NETHERITE_SPEAR,
+    IRON_SPEAR,
+    NETHERITE_AXE,
+    DIAMOND_HOE,
+    IRON_SHOVEL,
+    DIAMOND_PICKAXE,
+    LIGHTNING_ROD,
+    COPPER_BLOCK,
+    TARGET,
+    FIRE_CHARGE,
+    EXPERIENCE_BOTTLE,
+    GOLDEN_APPLE,
+    OAK_LEAVES,
+    POINTED_DRIPSTONE,
+    LILY_PAD,
+    TURTLE_EGG,
+    CREEPER_SPAWN_EGG,
+    SKELETON_SPAWN_EGG,
+    ZOMBIE_SPAWN_EGG,
+    SPIDER_SPAWN_EGG,
+    WOLF_SPAWN_EGG,
+    CAT_SPAWN_EGG,
+    COW_SPAWN_EGG,
+    SHEEP_SPAWN_EGG,
+    CHICKEN_SPAWN_EGG,
+    PIG_SPAWN_EGG,
+    SQUID_SPAWN_EGG,
+    COD_SPAWN_EGG,
+    DROWNED_SPAWN_EGG,
+    HUSK_SPAWN_EGG,
+    ENDERMAN_SPAWN_EGG,
+    STRAY_SPAWN_EGG,
+];
+
+const COMMANDS: &[&str] = &[
+    "gamemode survival",
+    "gamemode survival",
+    "gamemode creative",
+    "time set day",
+    "time set night",
+    "time add 1d",
+    "weather thunder",
+    "weather rain",
+    "weather clear",
+    "difficulty hard",
+    "difficulty easy",
+    "difficulty normal",
+    "difficulty peaceful",
+    "gamerule mob_griefing true",
+    "gamerule mob_griefing false",
+    "gamerule creeper_confetti true",
+    "gamerule creeper_confetti false",
+    "gamerule keep_inventory true",
+    "gamerule keep_inventory false",
+    "gamerule locator_bar false",
+    "gamerule locator_bar true",
+    "effect give @s speed 10 250",
+    "effect give @s wither 5",
+    "effect give @s levitation 5 3",
+    "effect give @s invisibility",
+    "effect give @s instant_damage 1 1",
+    "effect clear",
+    "xp add @s 1000 levels",
+    "xp add @s -30",
+    "kill",
+    "seed",
+    "whitelist list",
+    "tp Tester_2",
+    "tp ~ ~30 ~",
+    "tp ~10 ~ ~-3",
+    "tp 29999999 100 -29999999",
+    "nonsense \u{1F600}",
+    "",
+];
+
+struct Player {
+    client: TestClient,
+    at: [f64; 3],
+    /// What the player is about to do.
+    plan: VecDeque<Step>,
+}
+
+/// A part of something that needs several steps in the right order.
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    /// Takes something into the main hand, which works in every mode.
+    Hold(u16),
+    /// Goes next to an animal, a monster or a boat.
+    GoTo(i32),
+    Touch(i32),
+    Hit(i32),
+    /// Uses the item while looking up or down.
+    Use(f32),
+    UseOn(At),
+    /// One of the other actions, such as letting go of a bow.
+    Do(i32),
+    Run,
+    Steer,
+    Sneak(bool),
+    /// Clicks on something in the open window.
+    Click,
+    Wait,
+}
+
+struct Chaos {
+    flash: Ram,
+    game: SharedGame,
+    players: Vec<Player>,
+    random: Random,
+    now: u64,
+    /// The last things that were done, for whoever looks for the reason of a crash.
+    last: VecDeque<String>,
+    /// Whether nobody does anything, because everyone compares what they see.
+    is_still: bool,
+}
+
+impl Drop for Chaos {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            println!("{:#?}", self.last);
+        }
+    }
+}
+
+fn pack((x, y, z): At) -> i64 {
+    (i64::from(x) & 0x3FF_FFFF) << 38 | (i64::from(z) & 0x3FF_FFFF) << 12 | i64::from(y) & 0xFFF
+}
+
+impl Chaos {
+    fn new(seed: u32) -> Self {
+        let flash = Ram::new();
+        let game = start_with_animals(&flash);
+        let mut all = Self {
+            flash,
+            game,
+            players: Vec::new(),
+            random: Random::new(seed << 1),
+            now: 0,
+            last: VecDeque::new(),
+            is_still: false,
+        };
+        (0..MAX_PLAYERS).for_each(|i| all.join(i));
+        all
+    }
+
+    fn join(&mut self, number: usize) {
+        let mut client = TestClient::on(&self.game, &format!("Tester_{}", number + 1));
+        client.now = self.now;
+        let (_, first) = client.join();
+        client.collect_chunks(first);
+        let at = self.place_of(number);
+        let player = Player {
+            client,
+            at,
+            plan: VecDeque::new(),
+        };
+        self.players.insert(number, player);
+    }
+
+    fn place_of(&self, number: usize) -> [f64; 3] {
+        let game = self.game.borrow();
+        let name = format!("Tester_{}", number + 1);
+        let mut players = game.players.iter().flatten();
+        players.find(|p| p.name.as_str() == name).unwrap().at
+    }
+
+    fn note(&mut self, what: String) {
+        if self.last.len() == 30 {
+            self.last.pop_front();
+        }
+        self.last.push_back(format!("{}: {what}", self.now / 50));
+    }
+
+    fn one_of<T: Copy>(&mut self, all: &[T]) -> T {
+        all[self.random.below(all.len() as u32) as usize]
+    }
+
+    fn item(&mut self) -> u16 {
+        if self.random.below(3) > 0 {
+            self.one_of(BUSY)
+        } else {
+            1 + self.random.below(ITEMS.len() as u32 - 1) as u16
+        }
+    }
+
+    /// A block near a player, mostly one that isn't air.
+    fn block_near(&mut self, number: usize) -> At {
+        let [x, y, z] = self.players[number].at.map(|c| c.floor() as i32);
+        let mut at = (x, y, z);
+        for _ in 0..8 {
+            let mut near =
+                |c: i32, far: i32| c - far + self.random.below(2 * far as u32 + 1) as i32;
+            at = (near(x, 4), near(y, 3), near(z, 4));
+            if look(&self.game, at) != 0 {
+                break;
+            }
+        }
+        at
+    }
+
+    fn entity(&mut self) -> i32 {
+        let ids: Vec<i32> = {
+            let game = self.game.borrow();
+            let mobs = game.mobs.list().iter().flatten().map(|m| m.id.into());
+            let boats = game.boats.list().iter().flatten().map(|b| b.id.into());
+            let players = game.players.iter().flatten().map(|p| p.id);
+            mobs.chain(boats)
+                .chain(players)
+                .chain([0, 70_000])
+                .collect()
+        };
+        self.one_of(&ids)
+    }
+
+    /// Something to do that needs several steps.
+    fn plan(&mut self, number: usize) -> Vec<Step> {
+        use Step::*;
+        let creature = self.entity();
+        let boat = self
+            .game
+            .borrow()
+            .boats
+            .list()
+            .iter()
+            .flatten()
+            .next()
+            .map(|b| b.id);
+        let boat = boat.map_or(0, i32::from);
+        let ground = self.block_near(number);
+        let (species, food) = self.one_of(&[
+            (Species::Wolf, BONE),
+            (Species::Wolf, BEEF),
+            (Species::Cat, COD),
+            (Species::Cow, WHEAT),
+            (Species::Sheep, WHEAT),
+            (Species::Pig, CARROT),
+            (Species::Chicken, WHEAT_SEEDS),
+        ]);
+        let feed: Vec<Step> = {
+            let game = self.game.borrow();
+            let all = game.mobs.list().iter().flatten();
+            let animals = all.filter(|mob| mob.species == species).take(3);
+            let feed = animals.map(|mob| [GoTo(mob.id.into()), Touch(mob.id.into())]);
+            [Hold(food)].into_iter().chain(feed.flatten()).collect()
+        };
+        let wait = self.random.below(60) as usize;
+        match self.random.below(10) {
+            9 => {
+                let block = self.one_of(&[
+                    CHEST,
+                    BARREL,
+                    FURNACE,
+                    CRAFTING_TABLE,
+                    BREWING_STAND,
+                    STONECUTTER,
+                    SMITHING_TABLE,
+                    GRINDSTONE,
+                    ANVIL,
+                    ENDER_CHEST,
+                ]);
+                let (x, y, z) = ground;
+                let open = [Hold(block), UseOn(ground), Hold(0), UseOn((x, y + 1, z))];
+                [&open[..], &[Click; 40]].concat()
+            }
+            0 => feed.repeat(4),
+            1 => [
+                &feed[..],
+                &[Hold(SHEARS), Touch(creature), Hold(0), Touch(creature)],
+            ]
+            .concat(),
+            2 => {
+                let weapon = self.one_of(&[NETHERITE_SWORD, NETHERITE_AXE, WOODEN_SPEAR, BONE]);
+                let fight = [
+                    GoTo(creature),
+                    Hit(creature),
+                    Wait,
+                    Wait,
+                    Wait,
+                    Wait,
+                    Wait,
+                    Wait,
+                ];
+                [&[Hold(weapon)][..], &fight.repeat(6)].concat()
+            }
+            3 => {
+                let pitch = self.random.up_to(60.0) - 40.0;
+                [&[Hold(BOW), Use(pitch)][..], &vec![Wait; wait], &[Do(5)]].concat()
+            }
+            4 => {
+                let spear = self.one_of(&[WOODEN_SPEAR, IRON_SPEAR, NETHERITE_SPEAR]);
+                [&[Hold(spear), Use(20.0)][..], &[Run; 30], &[Do(5), Do(7)]].concat()
+            }
+            5 => [
+                &[Hold(FISHING_ROD), Use(30.0)][..],
+                &vec![Wait; 20 * wait],
+                &[Use(30.0)],
+            ]
+            .concat(),
+            6 => {
+                let begin = [Hold(OAK_BOAT), Use(60.0), Wait, GoTo(boat), Touch(boat)];
+                [
+                    &begin[..],
+                    &[Steer; 40],
+                    &[Sneak(true), Sneak(false), Hit(boat), Hit(boat)],
+                ]
+                .concat()
+            }
+            7 => {
+                let item = self.one_of(&[OAK_SIGN, COPPER_BLOCK, OAK_SAPLING, WHEAT_SEEDS, POTATO]);
+                let (x, y, z) = ground;
+                let there = UseOn((x, y + 1, z));
+                let more =
+                    [GLOW_INK_SAC, HONEYCOMB, IRON_AXE, BONE_MEAL].map(|item| [Hold(item), there]);
+                [
+                    &[Hold(IRON_HOE), UseOn(ground), Hold(item), UseOn(ground)][..],
+                    more.as_flattened(),
+                ]
+                .concat()
+            }
+            _ => {
+                let food = self.one_of(&[GOLDEN_APPLE, BREAD, MILK_BUCKET, POTION, PUFFERFISH]);
+                [&[Hold(food), Use(0.0)][..], &[Wait; 35]].concat()
+            }
+        }
+    }
+
+    /// Goes on with the plan.
+    fn follow(&mut self, number: usize, step: Step) {
+        if let Step::Click = step {
+            return self.click_slot(number);
+        }
+        self.note(format!("{number} goes on with {step:?}"));
+        let random = self.random.up_to(360.0);
+        let place = match step {
+            Step::GoTo(entity) => self.place_of_entity(entity),
+            Step::Run => Some(self.players[number].at.map(|c| c + 0.28)),
+            _ => None,
+        };
+        let player = &mut self.players[number];
+        let client = &mut player.client;
+        match step {
+            Step::Hold(item) => {
+                let name = client.session.name();
+                let mut game = self.game.borrow_mut();
+                let mut players = game.players.iter_mut().flatten();
+                if let Some(player) = players.find(|p| p.name.as_str() == name) {
+                    player.inventory.select(0);
+                    player.inventory.put(36, Stack::new(item.into(), 16));
+                    player.inventory.put(9, Stack::new(ARROW.into(), 16));
+                }
+            }
+            Step::GoTo(_) | Step::Run => {
+                if let Some([x, y, z]) = place {
+                    player.at = [x + 0.2, y, z];
+                    client.stand(player.at, -45.0, 10.0);
+                }
+            }
+            Step::Touch(entity) => client.write(sb::INTERACT, |p| {
+                p.varint(entity);
+                p.put(&[0, 0, 0]);
+            }),
+            Step::Hit(entity) => client.write(sb::ATTACK, |p| p.varint(entity)),
+            Step::Use(pitch) => client.use_item(random, pitch),
+            Step::UseOn(at) => _ = client.click(at, 1, [0.5, 1.0, 0.5]),
+            Step::Do(kind) => client.act(kind, (0, 0, 0)),
+            Step::Steer => {
+                player.at = [player.at[0] + 0.2, player.at[1], player.at[2] + 0.1];
+                let at = player.at;
+                client.write(sb::MOVE_VEHICLE, |p| {
+                    at.iter().for_each(|&c| p.f64(c));
+                    p.f32(random);
+                    p.f32(0.0);
+                    p.u8(1);
+                });
+                client.write(sb::PADDLE_BOAT, |p| p.put(&[1, 0]));
+            }
+            Step::Sneak(sneaks) => {
+                client.write(sb::PLAYER_INPUT, |p| p.u8(if sneaks { 0x20 } else { 0 }));
+            }
+            Step::Click | Step::Wait => {}
+        }
+    }
+
+    fn place_of_entity(&self, entity: i32) -> Option<[f64; 3]> {
+        let game = self.game.borrow();
+        let mut mobs = game.mobs.list().iter().flatten();
+        let mut boats = game.boats.list().iter().flatten();
+        let mob = mobs.find(|mob| i32::from(mob.id) == entity);
+        let boat = boats.find(|boat| i32::from(boat.id) == entity);
+        let spot = mob
+            .map(|mob| mob.motion.spot)
+            .or(boat.map(|boat| boat.spot))?;
+        let Pos { x, y, z } = spot.cell;
+        let [dx, dy, dz] = spot.part.map(f64::from);
+        Some([f64::from(x) + dx, f64::from(y) + dy, f64::from(z) + dz])
+    }
+
+    fn act(&mut self, number: usize) {
+        // Now and then, something else comes in between.
+        if self.random.below(10) > 0
+            && let Some(step) = self.players[number].plan.pop_front()
+        {
+            return self.follow(number, step);
+        }
+        if self.random.below(40) == 0 {
+            self.players[number].plan = self.plan(number).into();
+        }
+        let what = self.random.below(100);
+        let client =
+            |all: &mut Self, id: i32, contents: &mut dyn FnMut(&mut mc_core::bytes::Writer)| {
+                all.players[number].client.write(id, contents);
+            };
+        match what {
+            // Another item in a random place of the hotbar, which only works in creative mode.
+            0..15 => {
+                let (slot, item) = (36 + self.random.below(9) as i16, self.item());
+                let count = 1 + self.random.below(64) as i32;
+                self.note(format!("{number} takes {count} of {item} to {slot}"));
+                client(self, sb::SET_CREATIVE_MODE_SLOT, &mut |p| {
+                    p.i16(slot);
+                    p.varint(count);
+                    p.varint(item.into());
+                    p.put(&[0, 0]);
+                });
+            }
+            15..22 => {
+                let slot = self.random.below(9) as i16;
+                client(self, sb::SET_CARRIED_ITEM, &mut |p| p.i16(slot));
+            }
+            22..45 => {
+                let (at, face) = (self.block_near(number), self.random.below(6) as i32);
+                let cursor = [(); 3].map(|()| self.random.up_to(1.0));
+                let hand = (self.random.below(6) == 0).into();
+                self.note(format!(
+                    "{number} clicks on {at:?} {face} {cursor:?} with {hand}"
+                ));
+                let action = self.now as i32;
+                client(self, sb::USE_ITEM_ON, &mut |p| {
+                    p.varint(hand);
+                    p.i64(pack(at));
+                    p.varint(face);
+                    cursor.iter().for_each(|&c| p.f32(c));
+                    p.put(&[0, 0]);
+                    p.varint(action);
+                });
+            }
+            45..55 => {
+                let (at, kind) = (self.block_near(number), self.one_of(&[0, 0, 0, 2, 3, 3]));
+                self.note(format!("{number} digs at {at:?}, {kind}"));
+                self.players[number].client.act(kind, at);
+            }
+            55..58 => {
+                let kind = 4 + self.random.below(5) as i32;
+                self.note(format!("{number} does {kind}"));
+                self.players[number].client.act(kind, (0, 0, 0));
+            }
+            58..66 => {
+                let yaw = self.random.up_to(360.0);
+                let pitch = self.random.up_to(180.0) - 90.0;
+                self.note(format!("{number} uses an item at {yaw} {pitch}"));
+                self.players[number].client.use_item(yaw, pitch);
+            }
+            66..72 => {
+                let entity = self.entity();
+                self.note(format!("{number} hits {entity}"));
+                client(self, sb::ATTACK, &mut |p| p.varint(entity));
+                client(self, sb::PUNCH, &mut |p| p.varint(0));
+            }
+            72..79 => {
+                let entity = self.entity();
+                self.note(format!("{number} clicks on entity {entity}"));
+                client(self, sb::INTERACT, &mut |p| {
+                    p.varint(entity);
+                    p.put(&[0, 0, 0]);
+                });
+            }
+            79..80 => {
+                let command = self.one_of(COMMANDS);
+                // Nobody may lock the others out, or nobody would be left.
+                self.note(format!("{number} says /{command}"));
+                self.players[number].client.command(command);
+            }
+            80..85 => {
+                let keys = self.random.below(256) as u8;
+                client(self, sb::PLAYER_INPUT, &mut |p| p.u8(keys));
+                let kind = self.random.below(3) as i32;
+                client(self, sb::PLAYER_COMMAND, &mut |p| {
+                    p.varint(0);
+                    p.varint(kind);
+                    p.varint(0);
+                });
+            }
+            85..94 => self.click_slot(number),
+            94..95 => {
+                client(self, sb::CONTAINER_CLOSE, &mut |p| p.varint(1));
+            }
+            95..97 => {
+                let window = self.window(number);
+                let button = self.random.below(12) as i32;
+                client(self, sb::CONTAINER_BUTTON_CLICK, &mut |p| {
+                    p.varint(window);
+                    p.varint(button);
+                });
+                let recipe = self.random.below(1400) as i32;
+                self.note(format!("{number} presses {button}, lays out {recipe}"));
+                client(self, sb::PLACE_RECIPE, &mut |p| {
+                    p.varint(window);
+                    p.varint(recipe);
+                    p.u8((recipe & 1) as u8);
+                });
+            }
+            97 => {
+                let at = self.block_near(number);
+                client(self, sb::SIGN_UPDATE, &mut |p| {
+                    p.i64(pack(at));
+                    [
+                        "Hello",
+                        "\u{1F600}\u{E9}",
+                        "",
+                        "0123456789012345678901234567890",
+                    ]
+                    .iter()
+                    .for_each(|line| p.string(line));
+                    p.varint(1);
+                });
+            }
+            98 => {
+                let at = self.block_near(number);
+                client(self, sb::PICK_ITEM_FROM_BLOCK, &mut |p| {
+                    p.i64(pack(at));
+                    p.u8(0);
+                });
+            }
+            _ => {
+                // Clients only know numbers that the server has given them.
+                let entity = self.entity() & 0xFFFF;
+                client(self, sb::PICK_ITEM_FROM_ENTITY, &mut |p| {
+                    p.varint(entity);
+                    p.u8(0);
+                });
+            }
+        }
+    }
+
+    fn window(&self, number: usize) -> i32 {
+        self.players[number].client.window
+    }
+
+    fn click_slot(&mut self, number: usize) {
+        let (window, mode) = (self.window(number), self.random.below(7) as i32);
+        let slot = self.random.below(95) as i16 - 1;
+        let slot = if slot < 0 { -999 } else { slot };
+        let button = if mode == 5 {
+            self.one_of(&[0, 1, 2, 4, 5, 6, 8, 9, 10])
+        } else {
+            self.random.below(9) as u8
+        };
+        self.note(format!(
+            "{number} clicks on slot {slot} {button} {mode} of {window}"
+        ));
+        self.players[number].client.write(sb::CONTAINER_CLICK, |p| {
+            p.varint(window);
+            p.varint(0);
+            p.i16(slot);
+            p.u8(button);
+            p.varint(mode);
+            p.varint(0);
+            p.u8(0);
+        });
+    }
+
+    fn walk(&mut self, number: usize) {
+        let mut at = self.players[number].at;
+        let fast = self.random.below(40) == 0;
+        for (i, c) in at.iter_mut().enumerate() {
+            let far = if fast { 6.0 } else { 0.4 };
+            *c += f64::from(self.random.up_to(2.0 * far) - far) * if i == 1 { 0.5 } else { 1.0 };
+        }
+        let yaw = self.random.up_to(360.0);
+        self.players[number].client.stand(at, yaw, 30.0);
+        self.players[number].at = at;
+    }
+
+    /// Lets a tick pass for everyone. Returns what they were told.
+    fn tick(&mut self) {
+        self.now += 50;
+        for number in 0..self.players.len() {
+            self.players[number].client.now = self.now;
+            let packets = self.players[number].client.read();
+            assert!(
+                !self.players[number].client.closed,
+                "{number} was thrown out"
+            );
+            self.answer(number, &packets);
+        }
+    }
+
+    /// Does what real clients do by themselves.
+    fn answer(&mut self, number: usize, packets: &[Packet]) {
+        for (id, contents) in packets {
+            let mut p = Reader(contents);
+            match *id {
+                clientbound::PLAYER_POSITION => {
+                    let teleport = p.varint().unwrap();
+                    let player = &mut self.players[number];
+                    player
+                        .client
+                        .write(sb::ACCEPT_TELEPORTATION, |p| p.varint(teleport));
+                    player.at = [(); 3].map(|()| f64::from_bits(p.i64().unwrap() as u64));
+                }
+                clientbound::CHUNK_BATCH_FINISHED => {
+                    let client = &mut self.players[number].client;
+                    client.write(sb::CHUNK_BATCH_RECEIVED, |p| p.f32(5.0));
+                }
+                clientbound::OPEN_SCREEN => {
+                    self.players[number].client.window = p.varint().unwrap();
+                }
+                clientbound::CONTAINER_CLOSE => self.players[number].client.window = 0,
+                _ => {}
+            }
+        }
+        let client = &mut self.players[number].client;
+        if self.now % 5_000 == 0 {
+            client.write(sb::KEEP_ALIVE, |p| p.i64(0));
+        }
+        let slot = (self.game.borrow().players.iter().flatten())
+            .any(|p| p.name.as_str() == client.session.name() && p.death.is_some());
+        // Nobody would hear of what is around them then, because time stands still at the end.
+        if slot && self.random.below(20) == 0 && !self.is_still {
+            let client = &mut self.players[number].client;
+            client.write(sb::CLIENT_COMMAND, |p| p.varint(0));
+            client.write(sb::PLAYER_LOADED, |_| {});
+        }
+    }
+
+    /// Everyone has to see the blocks around them as they are.
+    fn compare(&mut self) {
+        self.is_still = true;
+        // Buttons that are pressed are not stored, but this is how long the slowest ones take.
+        (0..32).for_each(|_| self.tick());
+        // Nothing happens meanwhile, but everyone gets the rest of what there is.
+        for _ in 0..20 {
+            for number in 0..self.players.len() {
+                let packets = self.players[number].client.read();
+                self.answer(number, &packets);
+            }
+        }
+        self.is_still = false;
+        let changes = self.players.iter().flat_map(|p| p.client.changes.keys());
+        let mut known: BTreeSet<At> = changes.copied().collect();
+        // A barrel looks open as long as someone looks into it, which isn't stored.
+        for player in self.game.borrow().players.iter().flatten() {
+            let opened = player.opened.iter().flat_map(|opened| opened.blocks());
+            opened.for_each(|at| _ = known.remove(&(at.x, at.y, at.z)));
+        }
+        for (number, player) in self.players.iter().enumerate() {
+            for &(x, y, z) in &known {
+                if !player.client.loaded.contains(&(x >> 4, z >> 4)) {
+                    continue;
+                }
+                let there = look(&self.game, (x, y, z));
+                let seen = (player.client.changes.get(&(x, y, z)).copied())
+                    .unwrap_or_else(|| self.game.borrow().world.terrain.block(x, y, z));
+                // Nobody can see how far leaves are from their log, so nobody hears of it.
+                let known = |state: u16| match Block::of(state) {
+                    block if block.knows(Property::Persistent) => {
+                        block.with(state, Property::Steps, 0)
+                    }
+                    _ => state,
+                };
+                assert_eq!(
+                    known(seen),
+                    known(there),
+                    "what {number} sees at {x} {y} {z}"
+                );
+            }
+        }
+    }
+
+    /// Nobody may see something that isn't there, or miss an animal or monster next to them.
+    fn compare_entities(&self) {
+        let game = self.game.borrow();
+        let players = game.players.iter().flatten();
+        let all: BTreeSet<i32> = (game.mobs.list().iter().flatten().map(|m| m.id.into()))
+            .chain(game.boats.list().iter().flatten().map(|b| b.id.into()))
+            .chain(game.shots.list().iter().flatten().map(|s| s.id.into()))
+            .chain(game.orbs.list().iter().flatten().map(|o| o.id.into()))
+            .chain(game.falling.get().iter().flatten().map(|f| f.id.into()))
+            .chain(game.pile.items().iter().flatten().map(|i| i.id))
+            .chain(players.clone().map(|p| p.id))
+            .collect();
+        for (number, player) in self.players.iter().enumerate() {
+            let entities = &player.client.entities;
+            for (id, kind) in entities {
+                // Clients remove lightning on their own.
+                let is_there = all.contains(id) || *kind == ENTITY_LIGHTNING_BOLT;
+                assert!(is_there, "{number} sees {id}, which is {kind}");
+            }
+            let name = player.client.session.name();
+            let own = players.clone().find(|p| p.name.as_str() == name).unwrap();
+            for mob in game.mobs.list().iter().flatten() {
+                let spot = mob.motion.spot.cell;
+                let far =
+                    (f64::from(spot.x) - own.at[0]).abs() + (f64::from(spot.z) - own.at[2]).abs();
+                let is_loaded = player.client.loaded.contains(&(spot.x >> 4, spot.z >> 4));
+                let is_seen = entities.contains_key(&mob.id.into());
+                assert!(
+                    is_seen || far > 8.0 || !is_loaded,
+                    "{number} misses {mob:?}"
+                );
+            }
+        }
+    }
+
+    /// Everything stored has to be there after a restart.
+    fn restart(&mut self) {
+        self.note("restart".to_owned());
+        let mut known = BTreeMap::new();
+        for player in &self.players {
+            let blocks = player.client.changes.keys();
+            known.extend(blocks.map(|&at| (at, look(&self.game, at))));
+        }
+        for mut player in self.players.drain(..) {
+            player.client.session.leave(&mut self.game.borrow_mut());
+        }
+        // Whoever left may have put something back, such as a door or the half of a bed.
+        for (&at, block) in &mut known {
+            *block = look(&self.game, at);
+        }
+        self.game = start_with_animals(&self.flash);
+        for (at, block) in known {
+            assert_eq!(look(&self.game, at), block, "{at:?}");
+        }
+        self.now = 0;
+        (0..MAX_PLAYERS).for_each(|i| self.join(i));
+    }
+
+    fn run(&mut self, ticks: u32) {
+        for tick in 1..=ticks {
+            for number in 0..self.players.len() {
+                if self.random.below(3) > 0 {
+                    self.act(number);
+                }
+                if self.random.below(2) == 0 {
+                    self.walk(number);
+                }
+            }
+            self.tick();
+            if tick % 200 == 0 {
+                self.compare();
+                self.compare_entities();
+            }
+            if self.random.below(1_500) == 0 {
+                let number = self.random.below(MAX_PLAYERS as u32) as usize;
+                self.note(format!("{number} leaves and joins again"));
+                let mut player = self.players.remove(number);
+                player.client.session.leave(&mut self.game.borrow_mut());
+                self.join(number);
+            }
+            if tick % 2_500 == 0 {
+                self.restart();
+            }
+        }
+    }
+}
+
+fn number(name: &str) -> Option<u32> {
+    std::env::var(name).ok()?.parse().ok()
+}
+
+fn run(seed: u32) {
+    let seed = number("CHAOS_SEED").map_or(seed, |first| first * 4 + seed);
+    println!("seed {seed}");
+    Chaos::new(seed).run(number("CHAOS_TICKS").unwrap_or(3_000));
+}
+
+#[test]
+fn chaos_1() {
+    run(1);
+}
+
+#[test]
+fn chaos_2() {
+    run(2);
+}
+
+#[test]
+fn chaos_3() {
+    run(3);
+}
+
+#[test]
+fn chaos_4() {
+    run(4);
+}

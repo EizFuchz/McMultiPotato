@@ -1,7 +1,12 @@
 //! Plays the client's part and decodes everything the server sends, following the protocol
 //! documentation rather than the server's code.
 
-use std::{cell::RefCell, collections::BTreeMap, net::Ipv4Addr, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    net::Ipv4Addr,
+    rc::Rc,
+};
 
 use mc_core::{
     bytes::{Put, Reader, Writer},
@@ -97,7 +102,13 @@ pub struct TestClient {
     name: String,
     /// The blocks that differ from the generated world, as far as the client knows.
     pub changes: BTreeMap<(i32, i32, i32), u16>,
+    /// The chunks that the client has.
+    pub loaded: BTreeSet<(i32, i32)>,
+    /// The entities that the client has, and the kind of each.
+    pub entities: BTreeMap<i32, i32>,
     action: i32,
+    /// The number of the window that is open, or 0.
+    pub window: i32,
 }
 
 /// A packet's ID and contents.
@@ -122,7 +133,10 @@ impl TestClient {
             closed: false,
             name: name.to_owned(),
             changes: BTreeMap::new(),
+            loaded: BTreeSet::new(),
+            entities: BTreeMap::new(),
             action: 0,
+            window: 0,
         }
     }
 
@@ -217,9 +231,28 @@ impl TestClient {
             }
             LEVEL_CHUNK_WITH_LIGHT => {
                 let position = p.i64().unwrap();
-                let (x, z) = ((position >> 32) as i32, position as i32);
-                self.changes
-                    .retain(|&(cx, _, cz), _| (cx >> 4, cz >> 4) != (x, z));
+                let chunk = ((position >> 32) as i32, position as i32);
+                self.forget(chunk);
+                self.loaded.insert(chunk);
+            }
+            FORGET_LEVEL_CHUNK => {
+                let position = p.i64().unwrap();
+                self.forget((position as i32, (position >> 32) as i32));
+            }
+            // The entities stay, because it is the same world, but all chunks are sent again.
+            RESPAWN => {
+                self.loaded.clear();
+                self.changes.clear();
+            }
+            ADD_ENTITY => {
+                let id = p.varint().unwrap();
+                p.uuid().unwrap();
+                self.entities.insert(id, p.varint().unwrap());
+            }
+            REMOVE_ENTITIES => {
+                for _ in 0..p.varint().unwrap() {
+                    self.entities.remove(&p.varint().unwrap());
+                }
             }
             BLOCK_UPDATE => {
                 let at = unpack_position(p.i64().unwrap());
@@ -240,6 +273,12 @@ impl TestClient {
             }
             _ => {}
         }
+    }
+
+    fn forget(&mut self, chunk: (i32, i32)) {
+        self.loaded.remove(&chunk);
+        self.changes
+            .retain(|&(x, _, z), _| (x >> 4, z >> 4) != chunk);
     }
 
     pub fn hold(&mut self, item: i32) {
