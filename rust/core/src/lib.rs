@@ -64,6 +64,7 @@ pub mod settings;
 pub mod shots;
 mod sight;
 pub mod signs;
+pub mod spears;
 pub mod swimming;
 pub mod terrain;
 pub mod tnt;

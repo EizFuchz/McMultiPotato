@@ -92,12 +92,20 @@ A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies
 
 **Some monsters wear armour or carry a weapon**, by the original's rules:
 
-- **Zombies and husks** have an iron shovel, sword or spear in 1% of all cases, and in 5% on hard. They hit much harder with it: 6.5, 8 or 5 half hearts instead of 3 on normal. Zombies with a spear should charge at players, but spears still do nothing special here, not even for players.
+- **Zombies and husks** have an iron shovel, sword or spear in 1% of all cases, and in 5% on hard. They hit much harder with a shovel or a sword: 6.5 or 8 half hearts instead of 3 on normal. Those with a spear charge, see below.
 - **Armour** is for zombies, husks and all kinds of skeletons. It goes from leather over copper, gold, chainmail and iron to the very rare diamond. How many wear some depends on the age of the world: nobody in a new one, 2% on hard, and up to 13% on hard after 60 days. On normal, the first ones appear after 33 days, when the moon is bright. In the original, it also helps when players stay in one place for many hours.
 - **It protects them** like it protects players. A helmet also keeps the sun away until it is worn out.
 - **Players get more experience** for such a monster, and 8.5% of its things, which are used already. This also corrects how much the bows of skeletons are worn out.
 
 `/time add 64d` lets days pass at once, which is the quickest way to see them. On board 1, 50 of 557 zombies on hard wore armour after 72 days and 31 had a weapon. That takes no more memory and 2 KB of the firmware. Nobody has looked at it with a real client yet. What is missing: monsters that pick up things from the ground, and enchanted ones.
+
+**Spears do what they are made for** (`rust/core/src/spears.rs`), with the original's rules and the numbers of each material:
+
+- **A click stabs** everyone in a line, from 2 to 4.5 blocks away, or 6.5 in creative mode. It needs the full strength of the arm, and doesn't go through walls.
+- **Holding the right button** holds the spear out. What it does then depends on the speed: walking is too slow, running into someone with an iron spear costs them 6 half hearts, and falling or riding a boat on ice costs them more. It also throws them back, and out of their boat from 11 blocks per second on. After 11 seconds the arm is too tired to hurt anyone.
+- **Zombies with a spear** run at players from 10 blocks away, go back a few blocks, and run again. After 12 seconds they rest. Each hit costs about 5 half hearts on normal, and more if the player runs towards them.
+
+Two simulated players on board 1 lost 3 half hearts to a stab and 6 to a charge. The original client's own code reads the 68 packets that were recorded there. Nobody has looked at it with a real client yet. This takes 64 bytes of memory and 9 KB of the firmware.
 
 **Small wishes from the playtest:**
 
@@ -619,7 +627,7 @@ What one player can try alone works with a real 26.3 client on the board. The re
 - **Falling anvils** hurt animals too.
 - **The bar for the next blow** is right now. Clients don't work out how fast a weapon is, or how much armour there is, so the server has to tell them.
 
-What is missing: spears, the special blow of the mace, bows and everything else that flies, totems, and everything that enchantments do.
+What is missing: the special blow of the mace, totems, and everything that enchantments do. Spears came in v0.8.1.
 
 | Check | Result |
 |---|---|

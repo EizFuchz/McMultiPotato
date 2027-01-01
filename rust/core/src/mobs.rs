@@ -444,7 +444,7 @@ pub struct Mob {
     pub shown: Shown,
     yaw: Turn,
     pub(crate) head: Turn,
-    pitch: Turn,
+    pub(crate) pitch: Turn,
     /// What a monster shows about its plans. See [`mood`](crate::monsters::mood).
     pub(crate) mood: u8,
     /// How close a creeper is to exploding, in ticks, and [`LIT`](crate::monsters::LIT) if a player
@@ -1795,7 +1795,7 @@ impl<F: Flash> Game<'_, F> {
         if !is_guarded {
             mob.guard = GUARD;
             self.tell_harm(mob.id.into(), kind, by);
-            if kind != DAMAGE_PLAYER_EXPLOSION
+            if !matches!(kind, DAMAGE_PLAYER_EXPLOSION | DAMAGE_SPEAR)
                 && let Some(away) = by.and_then(|foe| away_from(&foe.at, &mob.motion.spot))
             {
                 mob.motion.knock(KNOCK, away);

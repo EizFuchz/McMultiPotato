@@ -27,7 +27,6 @@ pub enum Tool {
     Nothing,
     Bow,
     Sword,
-    /// It only hits with it. Charging at someone is still missing, also for players.
     Spear,
     Shovel,
 }

@@ -380,6 +380,9 @@ pub struct Motion {
 
 /// A creature that is stopped by a wall stays this far away from it.
 const GAP: f32 = 0.001;
+/// How much of its speed something keeps in each tick, in the air and on the ground.
+const AIR_DRAG: f32 = 0.91;
+const GROUND_DRAG: f32 = 0.6 * AIR_DRAG;
 /// It may reach this far into one, because positions are rounded when they are stored.
 const SLACK: f32 = 0.005;
 /// What is lower than this is climbed without a jump.
@@ -407,8 +410,6 @@ impl Motion {
     pub fn go<F: Flash>(&mut self, world: &mut World<F>, size: Size, drive: &Drive) -> Option<f32> {
         const GRAVITY: f32 = 0.08;
         const DRAG: f32 = 0.98;
-        const GROUND_DRAG: f32 = 0.6 * AIR_DRAG;
-        const AIR_DRAG: f32 = 0.91;
         const JUMP: f32 = 0.42;
         /// Something this slow stands still.
         const STILL: f32 = 0.003;
@@ -495,6 +496,15 @@ impl Motion {
             self.fallen = 0.0;
         }
         None
+    }
+
+    /// How far it has moved in the last tick.
+    pub(crate) fn pace(&self) -> [f32; 3] {
+        let [x, y, z] = self.speed;
+        match self.on_ground {
+            true => [x / GROUND_DRAG, 0.0, z / GROUND_DRAG],
+            false => [x / AIR_DRAG, y, z / AIR_DRAG],
+        }
     }
 
     fn height(&self) -> f32 {

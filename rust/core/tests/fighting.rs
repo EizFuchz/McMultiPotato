@@ -17,6 +17,7 @@ use mc_core::{
     },
     inventory::{OTHER_HAND, Stack},
     items::Item,
+    spears::Spear,
 };
 
 /// The first player looks to the south, at the other one.
@@ -482,4 +483,157 @@ fn everyone_reads_who_won() {
     let chat = story(&own, clientbound::SYSTEM_CHAT);
     assert!(chat.contains("death.attack.genericKill.player"), "{chat:?}");
     assert!(chat.contains(&names));
+}
+
+/// Presses the left mouse button with a spear in the hand.
+fn stab(duel: &mut Duel) -> [Vec<Packet>; 2] {
+    duel.with(1, |p| (p.body.health, p.body.food) = (20.0, 17));
+    duel.site.client.write(serverbound::PLAYER_ACTION, |p| {
+        const STAB: i32 = 8;
+        p.varint(STAB);
+        p.i64(0);
+        p.u8(0);
+        p.varint(0);
+    });
+    duel.wait(1)
+}
+
+fn kinds_of_harm(packets: &[Packet]) -> Vec<i32> {
+    let all = packets.iter().filter(|p| p.0 == clientbound::DAMAGE_EVENT);
+    let kind = |(_, contents): &Packet| {
+        let mut p = Reader(contents);
+        p.varint();
+        p.varint().unwrap()
+    };
+    all.map(kind).collect()
+}
+
+#[test]
+fn spears_stab_from_further_away() {
+    let mut duel = Duel::new();
+    let [own_id, id] = [0, 1].map(|slot| duel.with(slot, |p| p.id));
+    let [attack, hit, _] = Spear::of(IRON_SPEAR).unwrap().sounds.map(i32::from);
+    duel.give(0, HAND, IRON_SPEAR);
+    duel.wait(40);
+    let [own, other] = stab(&mut duel);
+    assert_eq!(duel.with(1, |p| p.body.health), 17.0);
+    assert_eq!(kinds_of_harm(&other), [DAMAGE_SPEAR]);
+    assert_eq!(duel.damage_of(0, HAND), 1);
+    let mut motion = find(&other, clientbound::SET_ENTITY_MOTION).unwrap();
+    assert_eq!(motion.varint(), Some(id));
+    let [x, y, z] = speed(&mut motion);
+    assert!(x.abs() < 0.01 && (y - 0.4).abs() < 0.01 && (z - 0.4).abs() < 0.01);
+    // The client of the one who stabs has already shown and played that.
+    assert_eq!(sounds(&own), [hit]);
+    assert_eq!(sounds(&other), [attack, hit]);
+    assert!(find(&own, clientbound::SWING_ANIMATION).is_none());
+    let mut swing = find(&other, clientbound::SWING_ANIMATION).unwrap();
+    assert_eq!(
+        [(); 4].map(|()| swing.varint().unwrap()),
+        [own_id, 0, 2, 19]
+    );
+
+    // It needs all of its strength, and doesn't hit in the usual way.
+    duel.wait(4);
+    assert!(
+        stab(&mut duel)
+            .concat()
+            .iter()
+            .all(|p| p.0 != clientbound::SOUND)
+    );
+    duel.wait(40);
+    duel.hit();
+    let all = duel.wait(1).concat();
+    assert!(kinds_of_harm(&all).is_empty());
+
+    // Too close, and as far as it reaches.
+    let mut reaches = |away: f64, mode: &str| {
+        let [x, y, z] = above(duel.site.floor);
+        duel.site.client.command(&format!("gamemode {mode}"));
+        duel.other.stand([x, y, z + away], NORTH, 0.0);
+        duel.wait(40);
+        let [_, other] = stab(&mut duel);
+        !kinds_of_harm(&other).is_empty()
+    };
+    assert!(!reaches(1.5, "survival"));
+    assert!(reaches(4.7, "survival"));
+    assert!(!reaches(5.1, "survival"));
+    assert!(reaches(6.7, "creative"));
+    // Not through a wall.
+    let wall = duel.site.beside(0, 2, 2);
+    put(&duel.site.game, wall, block::STONE);
+    let mut reaches = |away: f64| {
+        let [x, y, z] = above(duel.site.floor);
+        duel.other.stand([x, y, z + away], NORTH, 0.0);
+        duel.wait(40);
+        let [_, other] = stab(&mut duel);
+        !kinds_of_harm(&other).is_empty()
+    };
+    assert!(!reaches(4.0));
+}
+
+#[test]
+fn running_with_a_spear_hurts_more() {
+    let mut duel = Duel::new();
+    duel.give(0, HAND, IRON_SPEAR);
+    let own_id = duel.with(0, |p| p.id);
+    let holds_out = Spear::of(IRON_SPEAR).unwrap().sounds[2].into();
+    let mut runs = |pace: f64, hand: bool| {
+        let [x, y, z] = above(duel.site.floor);
+        duel.site.client.stand([x, y, z - 4.0], SOUTH, 0.0);
+        duel.with(1, |p| (p.body.health, p.body.food) = (20.0, 17));
+        duel.wait(40);
+        if hand {
+            duel.site.client.write(serverbound::USE_ITEM, |p| {
+                p.varint(0);
+                p.varint(100);
+                p.f32(SOUTH);
+                p.f32(0.0);
+            });
+        }
+        let mut told = duel.wait(13);
+        for step in 1..=12 {
+            let at = [x, y, z - 4.0 + pace * f64::from(step)];
+            duel.site.client.write(serverbound::MOVE_PLAYER_POS, |p| {
+                at.iter().for_each(|&c| p.f64(c));
+                p.u8(1);
+            });
+            for (told, new) in told.iter_mut().zip(duel.wait(1)) {
+                told.extend(new);
+            }
+        }
+        duel.site.client.write(serverbound::PLAYER_ACTION, |p| {
+            const STOP_USING: i32 = 6;
+            p.varint(STOP_USING);
+            p.i64(0);
+            p.u8(0);
+            p.varint(0);
+        });
+        (20.0 - duel.with(1, |p| p.body.health), told)
+    };
+    // 5.6 blocks per second, and 1 from the hand itself.
+    let (hurt, [own, other]) = runs(0.28, true);
+    assert_eq!(hurt, 6.0);
+    assert_eq!(kinds_of_harm(&other), [DAMAGE_SPEAR]);
+    assert_eq!(sounds(&other)[0], holds_out);
+    assert!(!sounds(&own).contains(&holds_out));
+    let events = |packets: &[Packet]| {
+        let all = packets.iter().filter(|p| p.0 == clientbound::ENTITY_EVENT);
+        let hits = all.map(|(_, contents)| {
+            let mut p = Reader(contents);
+            (p.i32().unwrap(), p.u8().unwrap())
+        });
+        hits.filter(|event| *event == (own_id, 2)).count()
+    };
+    assert_eq!((events(&own), events(&other)), (1, 1));
+    // Speed is everything.
+    assert_eq!(runs(0.5, true).0, 10.0);
+    assert_eq!(runs(0.21, true).0, 0.0, "walking");
+    assert_eq!(runs(0.28, false).0, 0.0, "without using it");
+    // A shield from the front helps.
+    duel.give(1, OTHER_HAND, SHIELD);
+    duel.raise_shield();
+    duel.wait(6);
+    let [x, y, z] = above(duel.site.floor);
+    assert!(duel.with(1, |p| p.use_flags() != 0) && x + y + z != 0.0);
 }

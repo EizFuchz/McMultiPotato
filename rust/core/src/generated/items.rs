@@ -5,6 +5,7 @@ use crate::{
     items::{
         ALL_EFFECTS, AWAY, Change as C, Food, Given, Item, Rule as R, Tool, Way::*, special::*,
     },
+    spears::Spear,
 };
 
 /// The kind of each item, an index into [`KINDS`].
@@ -265,6 +266,17 @@ pub static TOOLS: [Tool; 33] = [
     Tool { speed: 1.0, wear: 1, rules: &[R(0, Some(15.0), Some(true)), R(11, Some(15.0), None), R(12, Some(5.0), None), R(13, Some(2.0), None)], changes: &[] },
     Tool { speed: 1.0, wear: 2, rules: &[], changes: &[] },
     Tool { speed: 1.0, wear: 1, rules: &[], changes: &WAX },
+];
+
+#[rustfmt::skip]
+pub static SPEARS: [Spear; 7] = [
+    Spear { item: 1447, delay: 15, harms: 300, throws: 200, unseats: 100, unseats_from: 14.0, harm: 0.7, stab: 13, sounds: [1535, 1534, 1533] },
+    Spear { item: 1448, delay: 14, harms: 275, throws: 180, unseats: 90, unseats_from: 13.0, harm: 0.82, stab: 15, sounds: [1532, 1531, 1530] },
+    Spear { item: 1449, delay: 13, harms: 250, throws: 165, unseats: 80, unseats_from: 12.0, harm: 0.82, stab: 17, sounds: [1532, 1531, 1530] },
+    Spear { item: 1450, delay: 12, harms: 225, throws: 135, unseats: 50, unseats_from: 11.0, harm: 0.95, stab: 19, sounds: [1532, 1531, 1530] },
+    Spear { item: 1451, delay: 14, harms: 275, throws: 170, unseats: 70, unseats_from: 13.0, harm: 0.7, stab: 19, sounds: [1532, 1531, 1530] },
+    Spear { item: 1452, delay: 10, harms: 200, throws: 130, unseats: 60, unseats_from: 10.0, harm: 1.075, stab: 21, sounds: [1532, 1531, 1530] },
+    Spear { item: 1453, delay: 8, harms: 175, throws: 110, unseats: 50, unseats_from: 9.0, harm: 1.2, stab: 23, sounds: [1532, 1531, 1530] },
 ];
 
 #[rustfmt::skip]

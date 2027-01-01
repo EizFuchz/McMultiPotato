@@ -782,6 +782,7 @@ impl Play {
                 const DROP_ONE: i32 = 5;
                 const STOP_USING: i32 = 6;
                 const SWAP_HANDS: i32 = 7;
+                const STAB: i32 = 8;
                 let action = packet.varint()?;
                 let at = unpack(packet.i64()?);
                 packet.u8()?; // the side
@@ -801,6 +802,10 @@ impl Play {
                     }),
                     STOP_USING => game.stop_using(self.slot),
                     SWAP_HANDS => player.inventory.swap_hands(),
+                    STAB => {
+                        let result = game.stab(self.slot);
+                        self.failed = result.err().or(self.failed.take());
+                    }
                     _ => {}
                 }
             }

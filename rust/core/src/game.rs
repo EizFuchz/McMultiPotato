@@ -40,6 +40,7 @@ use crate::{
     mobs::{MAX_ANIMALS, Mobs},
     places::{self, Condition, Place},
     shots::Shots,
+    spears::{Recent, Spear},
     terrain::Terrain,
     tnt, view,
     walking::{Ground, Spot},
@@ -80,12 +81,14 @@ struct Digging {
     finished: bool,
 }
 
-/// An item that a player uses for a while: food, or a shield.
+/// An item that a player uses for a while, such as food, a shield or a spear.
 pub(crate) struct Using {
     pub hand: usize,
     pub item: u16,
     /// The tick in which it began.
     pub since: u32,
+    /// Whom it has touched, if it is a spear.
+    pub recent: Recent,
 }
 
 pub struct Player {
@@ -763,6 +766,11 @@ impl<'a, F: Flash> Game<'a, F> {
             self.learn(slot);
             self.hear_armour(slot);
             self.go_on_using(slot);
+            if let Some(using) = self.players[slot].as_ref().and_then(|p| p.using.as_ref())
+                && let Some(spear) = Spear::of(using.item)
+            {
+                result = result.and(self.charge(slot, spear));
+            }
             if survival {
                 result = result.and(self.dig_on(slot));
                 self.live(slot);
@@ -1647,7 +1655,12 @@ impl<'a, F: Flash> Game<'a, F> {
             return Ok(());
         }
         let since = self.ticks;
-        let using = Using { hand, item, since };
+        let using = Using {
+            hand,
+            item,
+            since,
+            recent: Recent::default(),
+        };
         let Some(player) = &mut self.players[slot] else {
             return Ok(());
         };
@@ -1659,6 +1672,9 @@ impl<'a, F: Flash> Game<'a, F> {
             if player.can_block(since) {
                 player.using = Some(using);
             }
+        } else if let Some(spear) = Spear::of(item) {
+            player.using = Some(using);
+            self.hold_out(slot, spear);
         } else if item == BOW {
             if !survival || next_arrow(&player.inventory).is_some() {
                 player.using = Some(using);
@@ -1686,7 +1702,10 @@ impl<'a, F: Flash> Game<'a, F> {
         let Some(player) = &mut self.players[slot] else {
             return;
         };
-        let Some(Using { hand, item, since }) = player.using else {
+        let Some(&Using {
+            hand, item, since, ..
+        }) = player.using.as_ref()
+        else {
             return;
         };
         let still_there = player.inventory.get(hand).item == item

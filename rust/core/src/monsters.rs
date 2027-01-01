@@ -25,7 +25,9 @@ use crate::{
     math::{Turn, root},
     mobs::{DEATH, EYES, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
     shots::{Kind, Shot, Tip},
-    sight, terrain as land,
+    sight,
+    spears::{self, Spear},
+    terrain as land,
     walking::{Footing, Matter, Motion, Spot},
     world::pos_of,
 };
@@ -68,11 +70,12 @@ pub(crate) struct Hunt {
     pause: u8,
     /// Ticks until it may look for the way again.
     rest: u8,
-    /// Ticks since it began to draw its bow, or 0.
+    /// Ticks since it began to draw its bow or to hold its spear out, or 0.
     draws: u8,
     /// For how many ticks it has seen the player, or not seen them if it is below zero.
     watched: i8,
-    /// Ticks since it chose a side to step to. Below zero, it doesn't.
+    /// Ticks since it chose a side to step to, or since it lowered its spear. Below zero, it
+    /// didn't.
     swayed: i8,
     /// To the left, and backwards.
     sides: [bool; 2],
@@ -459,6 +462,7 @@ impl<F: Flash> Game<'_, F> {
             Species::Skeleton | Species::Stray | Species::Parched => {
                 aside = self.aim(mob, &mut hunt, &person)
             }
+            _ if mob.gear.tool == Tool::Spear => self.joust(mob, &mut hunt, &person)?,
             _ => self.pounce(mob, &mut hunt, &person),
         }
         mob.task = Task::Hunt(hunt);
@@ -542,6 +546,85 @@ impl<F: Flash> Game<'_, F> {
         let is_raised = mob.species.is_zombie() && hunt.pause < PAUSE / 2;
         mob.set_mood(if is_raised { mood::ATTACKS } else { 0 });
         self.chase(mob, hunt, person);
+    }
+
+    /// How zombies with a spear attack: they hold it out, run at the player, go back, and do so
+    /// again until they get tired.
+    #[inline(never)]
+    fn joust(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) -> Result<(), Failed> {
+        const FAR: f32 = 10.0;
+        const CLOSE: f32 = 2.0;
+        const REST: i8 = 100;
+        let Some(spear) = Spear::of(mob.gear.tool.item()) else {
+            return Ok(());
+        };
+        let away = root(mob.motion.spot.square_to(&person.spot));
+        let rests = hunt.swayed >= 0;
+        if hunt.draws == 0 && !rests {
+            mob.set_mood(mood::ATTACKS);
+            if away > FAR {
+                self.chase(mob, hunt, person);
+                return Ok(());
+            }
+            hunt.draws = 1;
+            hunt.sides[1] = false;
+        }
+        if hunt.draws > 0 {
+            let time = u32::from(hunt.draws - 1).checked_sub(spear.delay.into());
+            if let Some(time) = time
+                && hunt.pause == 0
+                && self.charge_with(mob, spear, time, Self::foe(mob))?
+            {
+                hunt.pause = spears::PAUSE;
+            }
+            hunt.draws = hunt.draws.saturating_add(1);
+            if u16::from(hunt.draws) > spear.delay + spear.harms {
+                (hunt.draws, hunt.swayed) = (0, 0);
+                hunt.sides[1] = self.back_off(mob, person, (9.0 - away).max(0.0), 2.0);
+            }
+        } else {
+            hunt.swayed += 1;
+            if hunt.swayed > REST || !mob.is_going() {
+                hunt.swayed = -1;
+            }
+        }
+        let holds = if hunt.draws > 0 { mood::DRAWS } else { 0 };
+        mob.set_mood(mood::ATTACKS | holds);
+        if hunt.sides[1] {
+            if !mob.is_going() {
+                hunt.sides[1] = false;
+                hunt.rest = 0;
+            }
+        } else if hunt.draws > 0 {
+            self.chase(mob, hunt, person);
+            if away < CLOSE || !mob.is_going() {
+                hunt.sides[1] = self.back_off(mob, person, 6.0 - away, 1.0);
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends a monster to a place that is this much further away from a player, or up to `more`.
+    /// Returns whether there is one.
+    fn back_off(&mut self, mob: &mut Mob, person: &Person, far: f32, more: f32) -> bool {
+        const TRIES: u32 = 10;
+        const STEPS: [i32; 7] = [0, 1, -1, 2, -2, 3, -3];
+        let [x, _, z] = person.spot.to(&mob.motion.spot);
+        let away = Turn::along(x, z).in_degrees();
+        for _ in 0..TRIES {
+            let way = Turn::degrees(away + self.random.up_to(180.0) - 90.0).way();
+            let far = far + self.random.up_to(more);
+            let mut spot = mob.motion.spot;
+            spot.shift(way.map(|c| c * far));
+            let Pos { x, y, z } = spot.cell;
+            let places = STEPS.map(|up| Pos { x, y: y + up, z });
+            if let Some(at) = places.into_iter().find(|&at| self.can_stand(at)) {
+                mob.stop();
+                mob.head_for(at);
+                return true;
+            }
+        }
+        false
     }
 
     /// How creepers attack.

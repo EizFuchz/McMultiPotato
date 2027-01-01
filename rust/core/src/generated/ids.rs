@@ -3364,6 +3364,7 @@ pub mod registry {
     pub const DAMAGE_OUT_OF_WORLD: i32 = 32;
     pub const DAMAGE_PLAYER_ATTACK: i32 = 34;
     pub const DAMAGE_PLAYER_EXPLOSION: i32 = 35;
+    pub const DAMAGE_SPEAR: i32 = 37;
     pub const DAMAGE_STARVE: i32 = 40;
     pub const DAMAGE_THROWN: i32 = 45;
     pub const DAMAGE_WITHER: i32 = 49;

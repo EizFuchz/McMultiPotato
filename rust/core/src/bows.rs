@@ -45,7 +45,7 @@ fn strain(ticks: u32) -> f32 {
 
 impl Player {
     /// How far the player has just moved, in blocks per tick.
-    fn pace(&self, ticks: u32) -> [f32; 3] {
+    pub(crate) fn pace(&self, ticks: u32) -> [f32; 3] {
         const FASTEST: f32 = 2.0;
         match self.stance.moved {
             Some((way, when)) if ticks.wrapping_sub(when) <= 1 => {

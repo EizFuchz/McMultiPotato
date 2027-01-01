@@ -1008,7 +1008,6 @@ fn weapons_hurt_more() {
     site.client.command("difficulty hard");
     for (tool, species, expected) in [
         (Tool::Sword, Species::Husk, 12.0),
-        (Tool::Spear, Species::Zombie, 7.5),
         (Tool::Shovel, Species::Zombie, 9.75),
     ] {
         let at = site.beside(2, 0, 0);
@@ -1025,6 +1024,59 @@ fn weapons_hurt_more() {
         assert!(!is_hungry, "only bare hands do that");
         kill(&mut site, &mob);
     }
+}
+
+#[test]
+fn zombies_charge_with_spears() {
+    let mut site = night();
+    for dx in -12..=12 {
+        for dz in -12..=12 {
+            put(&site.game, site.beside(dx, 0, dz), block::STONE);
+        }
+    }
+    let at = site.beside(6, 0, 0);
+    let mob = summon(&mut site, Species::Zombie, at);
+    let gear = Gear {
+        tool: Tool::Spear,
+        ..Gear::default()
+    };
+    dress(&site, &mob, gear);
+    let (mut blows, mut times) = (Vec::new(), Vec::new());
+    let (mut used, mut nearest, mut turned) = (0, 9.0f64, 0);
+    let (mut is_close, mut raised) = (false, None);
+    for tick in 0..600 {
+        let new = wounds(&mut site, 1);
+        if !new.is_empty() {
+            times.push(tick);
+        }
+        blows.extend(new);
+        let mob = now(&site.game, &mob).unwrap();
+        let (own, other) = (with(&site, |p| p.at), mob.motion.spot.exact());
+        let away = (own[0] - other[0]).hypot(own[2] - other[2]);
+        nearest = nearest.min(away);
+        let holds = mob.is_in(mc_core::monsters::mood::DRAWS);
+        if holds {
+            used += 1;
+            raised = raised.or(Some(tick));
+        }
+        if away < 2.0 {
+            is_close = true;
+        } else if is_close && away > 4.5 {
+            (is_close, turned) = (false, turned + 1);
+        }
+    }
+    // It walks at 2.3 blocks per second: 3 + 2 points, or a bit more on the way to the player.
+    assert!(!blows.is_empty());
+    let fits = |&(kind, lost): &(i32, f32)| kind == DAMAGE_SPEAR && (4.0..=6.0).contains(&lost);
+    assert!(blows.iter().all(fits), "{blows:?}");
+    assert!(times[0] >= raised.unwrap() + 12, "{times:?}");
+    assert!(times.windows(2).all(|t| t[1] - t[0] >= 10), "{times:?}");
+    assert!(
+        turned >= 2,
+        "it goes back after each attack: {turned}, {nearest}"
+    );
+    assert!((230..590).contains(&used), "and rests sometimes: {used}");
+    kill(&mut site, &mob);
 }
 
 #[test]

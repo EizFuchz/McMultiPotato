@@ -19,6 +19,7 @@ use crate::{
     loose::Loose,
     math::{Turn, root},
     mobs::{MAX_MOBS, Mob},
+    spears::Spear,
     walking::{Size, Spot, knock},
 };
 
@@ -94,7 +95,10 @@ pub struct Death {
 impl Death {
     /// Writes the story in the client's own words and language.
     pub fn tell(&self, name: &Name, p: &mut Writer) {
-        let is_direct = matches!(self.cause, Cause::Player | Cause::Monster | Cause::Arrow);
+        let is_direct = matches!(
+            self.cause,
+            Cause::Player | Cause::Monster | Cause::Arrow | Cause::Spear
+        );
         let ending = match self.by {
             Some(who) if !is_direct && who != Who::Tnt => ".player",
             _ => "",
@@ -145,7 +149,7 @@ pub struct Stance {
 
 impl Player {
     /// Whether the client still has to load the world, so that nobody can fight.
-    fn is_loading(&self, ticks: u32) -> bool {
+    pub(crate) fn is_loading(&self, ticks: u32) -> bool {
         const MOST: u32 = 60;
         self.loading
             .is_some_and(|since| ticks.wrapping_sub(since) < MOST)
@@ -184,15 +188,24 @@ impl Player {
         (is_ahead && is_up && item.has(BLOCKS)).then_some(using.hand)
     }
 
-    /// Where a blow from another place throws the player.
-    fn thrown_from(&self, from: &Spot, ticks: u32) -> Impact {
-        let to = Spot::new(self.at);
-        // The original server knows how fast a player jumps, but not how they fall.
+    /// How fast the player moves, as far as the original server knows that.
+    fn drift(&self, ticks: u32) -> Impact {
+        // It knows how fast a player jumps, but not how they fall.
         const JUMP: f32 = 0.42;
         let rises = |since| JUMP * (1.0 - 0.02 * ticks.wrapping_sub(since).min(50) as f32);
-        let mut speed = [0.0, self.stance.jumped.map_or(0.0, rises), 0.0];
+        let speed = [0.0, self.stance.jumped.map_or(0.0, rises), 0.0];
+        Impact { speed, tilt: None }
+    }
+
+    /// Where a blow from another place throws the player.
+    fn thrown_from(&self, from: &Spot, cause: Cause, ticks: u32) -> Impact {
+        let to = Spot::new(self.at);
+        let Impact { mut speed, .. } = self.drift(ticks);
         let away = away_from(from, &to).unwrap_or(Turn::degrees(self.yaw).way());
-        knock(&mut speed, self.body.on_ground, self.shaken(KNOCK), away);
+        // Spears throw others back on their own.
+        if cause != Cause::Spear {
+            knock(&mut speed, self.body.on_ground, self.shaken(KNOCK), away);
+        }
         let came_from = Turn::along(-away[0], -away[1]);
         let tilt = Some(came_from.in_degrees() + 90.0 - self.yaw);
         Impact { speed, tilt }
@@ -300,7 +313,7 @@ impl<F: Flash> Game<'_, F> {
             let (at, pitch) = (player.at, self.shield_pitch());
             self.play(SOUND_SHIELD_BLOCK, PLAYERS, at, 1.0, pitch);
         } else if is_fresh {
-            player.stance.impact = by.map(|foe| player.thrown_from(&foe.at, ticks));
+            player.stance.impact = by.map(|foe| player.thrown_from(&foe.at, cause, ticks));
             let id = player.id;
             self.tell_harm(id, cause.number(), by);
         }
@@ -555,29 +568,35 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Hurts someone. Returns whether they felt it.
-    fn wound_target(&mut self, target: Target, amount: f32, foe: &Foe) -> Result<bool, Failed> {
+    pub(crate) fn wound_target(
+        &mut self,
+        target: Target,
+        amount: f32,
+        foe: &Foe,
+        cause: Cause,
+    ) -> Result<bool, Failed> {
         match target {
-            Target::Player(slot) => Ok(self.hurt(slot, Cause::Player, amount, Some(foe))),
+            Target::Player(slot) => Ok(self.hurt(slot, cause, amount, Some(foe))),
             Target::Mob(i) => {
                 let act = |game: &mut Self, mob: &mut Mob| {
-                    game.wound(mob, amount, DAMAGE_PLAYER_ATTACK, Some(foe))
+                    game.wound(mob, amount, cause.number(), Some(foe))
                 };
                 self.with_mob(i, act).unwrap_or(Ok(false))
             }
         }
     }
 
-    /// Throws someone back who was just hurt.
-    fn push(&mut self, target: Target, strength: f32, way: [f32; 2]) {
+    /// Throws someone back.
+    pub(crate) fn push(&mut self, target: Target, strength: f32, way: [f32; 2]) {
+        let ticks = self.ticks;
         match target {
             Target::Player(slot) => {
                 let Some(player) = &mut self.players[slot] else {
                     return;
                 };
-                let strength = player.shaken(strength);
-                if let Some(impact) = &mut player.stance.impact {
-                    knock(&mut impact.speed, player.body.on_ground, strength, way);
-                }
+                let (strength, drift) = (player.shaken(strength), player.drift(ticks));
+                let impact = player.stance.impact.get_or_insert(drift);
+                knock(&mut impact.speed, player.body.on_ground, strength, way);
             }
             Target::Mob(i) => {
                 self.with_mob(i, |_, mob| mob.motion.knock(strength, way));
@@ -600,8 +619,12 @@ impl<F: Flash> Game<'_, F> {
         if player.is_loading(ticks) || target.is_none() && boat.is_none() {
             return Ok(());
         }
+        let item = player.inventory.held().item;
+        if Spear::of(item).is_some() {
+            return Ok(()); // it only stabs
+        }
         player.safe_until = None; // whoever fights doesn't need it
-        let weapon = Item::of(player.inventory.held().item);
+        let weapon = Item::of(item);
         let foe = Foe {
             id: player.id,
             who: Who::Player(player.name),
@@ -637,7 +660,7 @@ impl<F: Flash> Game<'_, F> {
             return Ok(());
         };
         let health = self.health_of(target);
-        if !self.wound_target(target, amount, &foe)? {
+        if !self.wound_target(target, amount, &foe, Cause::Player)? {
             self.play(SOUND_PLAYER_ATTACK_NODAMAGE, PLAYERS, at, 1.0, 1.0);
             return Ok(());
         }
@@ -711,7 +734,7 @@ impl<F: Flash> Game<'_, F> {
             if !is_beside || foe.at.square_to(&spot) >= REACH * REACH {
                 continue;
             }
-            match self.wound_target(other, strength, foe) {
+            match self.wound_target(other, strength, foe, Cause::Player) {
                 Ok(true) => self.push(other, KNOCK, way),
                 Ok(false) => {}
                 Err(failed) => result = Err(failed),

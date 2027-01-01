@@ -45,6 +45,7 @@ pub enum Cause {
     Own,
     /// Another player.
     Player,
+    Spear,
     Void,
     Wall,
     Wither,
@@ -72,6 +73,7 @@ impl Cause {
             Self::Monster => DAMAGE_MOB_ATTACK,
             Self::Own | Self::Void => DAMAGE_OUT_OF_WORLD,
             Self::Player => DAMAGE_PLAYER_ATTACK,
+            Self::Spear => DAMAGE_SPEAR,
             Self::Wall => DAMAGE_IN_WALL,
             Self::Wither => DAMAGE_WITHER,
         }
@@ -111,6 +113,7 @@ impl Cause {
             Self::Monster => "mob",
             Self::Own => "genericKill",
             Self::Player => "player",
+            Self::Spear => "spear",
             Self::Void => "outOfWorld",
             Self::Wall => "inWall",
             Self::Wither => "wither",

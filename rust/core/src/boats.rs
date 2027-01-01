@@ -491,7 +491,9 @@ impl<F: Flash> Game<'_, F> {
         let is_alone = crew.contains(&None);
         for (number, slot) in crew.into_iter().enumerate() {
             if let Some(player) = slot.and_then(|slot| self.players[slot].as_mut()) {
-                player.at = boat.seat(number, is_alone);
+                let from = core::mem::replace(&mut player.at, boat.seat(number, is_alone));
+                let way = [0, 1, 2].map(|i| (player.at[i] - from[i]) as f32);
+                player.stance.moved = Some((way, self.ticks));
                 player.body.peak = player.at[1];
             }
         }

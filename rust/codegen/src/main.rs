@@ -402,6 +402,7 @@ fn ids(
         ("DAMAGE_OUT_OF_WORLD", "damage_type", "out_of_world"),
         ("DAMAGE_PLAYER_ATTACK", "damage_type", "player_attack"),
         ("DAMAGE_PLAYER_EXPLOSION", "damage_type", "player_explosion"),
+        ("DAMAGE_SPEAR", "damage_type", "spear"),
         ("DAMAGE_STARVE", "damage_type", "starve"),
         ("DAMAGE_THROWN", "damage_type", "thrown"),
         ("DAMAGE_WITHER", "damage_type", "wither"),
