@@ -12,6 +12,7 @@ use mc_core::{
     bytes::Reader,
     fishing::Line,
     game::Player,
+    generated::feats::HUSBANDRY_FISHY_BUSINESS,
     generated::ids::{block, effect, item::*, packet::play::clientbound, registry::*},
     herds::Species,
     inventory::Stack,
@@ -241,6 +242,7 @@ fn what_is_in_the_water() {
     let lucky = found(true, 3);
     near(share(&lucky, &FISH), 82.0 / 97.0);
     near(share(&lucky, &TREASURE), 11.0 / 97.0 * 5.0 / 6.0);
+    assert!(site.has_done(HUSBANDRY_FISHY_BUSINESS));
 }
 
 #[test]

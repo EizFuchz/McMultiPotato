@@ -24,6 +24,7 @@ use crate::{
     fire::{EXTINGUISHED, Fires},
     fishing::Line,
     flowing::{Area, Flow},
+    generated::feats::HUSBANDRY_ROOT,
     generated::ids::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, SLIME_BLOCK, STONE, WATER},
         effect::{JUMP_BOOST, LEVITATION, SLOW_FALLING},
@@ -162,6 +163,10 @@ pub struct Player {
     pub loading: Option<u32>,
     /// Until when nothing can hurt the player, if they have just joined.
     pub safe_until: Option<u32>,
+    /// The advancements that the player has made, one bit each. See [`feats`](crate::feats).
+    pub feats: u32,
+    /// Those that the others know of.
+    pub(crate) praised: u32,
 }
 
 impl Player {
@@ -187,6 +192,7 @@ impl Player {
             experience: self.experience,
             effects: self.effects,
             gold: self.body.gold,
+            feats: self.feats,
         };
         places::save(edits, &self.name, &place, &self.inventory, &condition)
     }
@@ -465,6 +471,7 @@ impl<'a, F: Flash> Game<'a, F> {
         let mut home = None;
         let mut experience = Experience::default();
         let mut effects = Effects::default();
+        let mut feats = 0;
         if let Some(condition) = condition {
             mode = condition.mode;
             body.health = condition.health;
@@ -474,6 +481,7 @@ impl<'a, F: Flash> Game<'a, F> {
             home = condition.home;
             experience = condition.experience;
             effects = condition.effects;
+            feats = condition.feats;
         }
         self.players[slot] = Some(Player {
             id: self.new_id(),
@@ -518,6 +526,8 @@ impl<'a, F: Flash> Game<'a, F> {
             weapon: (0, 0),
             stance: Stance::default(),
             loading: Some(self.ticks),
+            feats,
+            praised: feats,
             safe_until: Some(self.ticks.wrapping_add(LONGEST_LOADING)),
         });
         self.say(&[name.as_str(), " joined the game"]);
@@ -767,6 +777,7 @@ impl<'a, F: Flash> Game<'a, F> {
             self.learn(slot);
             self.hear_armour(slot);
             self.go_on_using(slot);
+            self.praise(slot);
             if let Some(using) = self.players[slot].as_ref().and_then(|p| p.using.as_ref())
                 && let Some(spear) = Spear::of(using.item)
             {
@@ -1380,13 +1391,17 @@ impl<'a, F: Flash> Game<'a, F> {
                 .sum::<u32>();
             body.exhaust(square.isqrt() as f32 / 1000.0 * 0.1);
         }
+        let mut ended = None;
         if body.peak - y > SAFE {
             let feet = self.world.block(pos(player.at));
             if is_wet(feet) || is_climbable(feet) {
-                body.peak = y;
+                ended = Some(core::mem::replace(&mut body.peak, y));
             }
         }
         let height = body.move_to(y, on_ground);
+        if let Some(from) = ended {
+            player.has_fallen(from, y);
+        }
         let below = pos([player.at[0], y - 0.2, player.at[2]]);
         if height > safe {
             let state = self.world.block(below);
@@ -1399,6 +1414,9 @@ impl<'a, F: Flash> Game<'a, F> {
             let damage = ((height - safe + 1e-6) * softness) as i32;
             if damage > 0 {
                 self.hurt(slot, Cause::Fall, damage as f32, None);
+            }
+            if let Some(player) = &mut self.players[slot] {
+                player.has_fallen(y + height, y);
             }
         }
         match height > 0.5 {
@@ -1736,6 +1754,7 @@ impl<'a, F: Flash> Game<'a, F> {
             player.using = None;
             player.body.eat(food);
             player.has_eaten = true;
+            player.achieve(HUSBANDRY_ROOT);
             let potion = player.inventory.get(hand).potion();
             if player.mode == Mode::Survival {
                 let leftover = Stack::one(food.leftover);

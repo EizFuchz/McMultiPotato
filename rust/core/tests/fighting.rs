@@ -9,6 +9,7 @@ use common::{
 use mc_core::{
     bytes::{Put, Reader},
     game::Player,
+    generated::feats::ADVENTURE_ROOT,
     generated::ids::{
         block,
         item::*,
@@ -462,6 +463,10 @@ fn everyone_reads_who_won() {
     assert!(chat.contains(&names), "{chat:?}");
     let screen = story(&other, clientbound::PLAYER_COMBAT_KILL);
     assert!(screen.contains(&names));
+    for player in 0..2 {
+        let feats = duel.with(player, |p| p.feats);
+        assert_eq!(feats, 1 << ADVENTURE_ROOT, "to kill and to be killed");
+    }
 
     // Just after coming back, nobody can hurt the player.
     duel.other

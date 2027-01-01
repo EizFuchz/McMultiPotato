@@ -73,6 +73,12 @@ impl Site {
         (body.health, body.food)
     }
 
+    /// Whether the player has made one of the advancements.
+    pub fn has_done(&self, feat: usize) -> bool {
+        let game = self.game.borrow();
+        game.players[0].as_ref().unwrap().feats >> feat & 1 != 0
+    }
+
     pub fn beside(&self, dx: i32, dy: i32, dz: i32) -> At {
         let (x, y, z) = self.floor;
         (x + dx, y + dy, z + dz)

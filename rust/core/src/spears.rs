@@ -9,6 +9,7 @@ use crate::{
     fighting::{Foe, KNOCK, PLAYERS, Target, Who},
     game::{Game, MAX_PLAYERS, Mode, write_sound},
     generated::{
+        feats::ADVENTURE_SPEAR_MANY_MOBS,
         ids::packet::play::clientbound::{ENTITY_EVENT, SWING_ANIMATION},
         items::SPEARS,
     },
@@ -85,9 +86,11 @@ struct Blow {
 }
 
 /// Whom a spear has touched just now: the place in [`Target::all`], and for how many ticks it
-/// doesn't count again.
+/// doesn't count again. And all of them since it is held out, one bit each.
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Recent([(u8, u8); 4]);
+pub(crate) struct Recent([(u8, u8); 4], u64);
+
+const _: () = assert!(EVERYONE <= u64::BITS as usize);
 
 impl Recent {
     fn pass(&mut self) {
@@ -102,6 +105,7 @@ impl Recent {
         if self.0.iter().any(|&(n, left)| n == number && left > 0) {
             return false;
         }
+        self.1 |= 1 << number;
         if let Some(oldest) = self.0.iter_mut().min_by_key(|(_, left)| *left) {
             *oldest = (number, PAUSE);
         }
@@ -345,7 +349,11 @@ impl<F: Flash> Game<'_, F> {
         if let Some(player) = &mut self.players[slot]
             && let Some(using) = &mut player.using
         {
+            const MANY: u32 = 5;
             using.recent = recent;
+            if hits > 0 && recent.1.count_ones() >= MANY {
+                player.achieve(ADVENTURE_SPEAR_MANY_MOBS);
+            }
         }
         (0..hits).for_each(|_| self.has_pierced(slot, hand));
         Ok(())

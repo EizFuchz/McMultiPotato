@@ -9,6 +9,7 @@ use common::{
 use mc_core::{
     bytes::{Put, Reader},
     game::Mode,
+    generated::feats::HUSBANDRY_ROOT,
     generated::ids::{
         block, item,
         packet::play::{clientbound, serverbound},
@@ -387,8 +388,10 @@ fn hunger_healing_and_eating() {
     site.client.wait(20);
     assert_eq!(site.health().1, 10);
     site.client.use_item(0.0, 0.0);
+    assert!(!site.has_done(HUSBANDRY_ROOT));
     let packets = site.client.wait(33);
     assert_eq!(site.health().1, 15);
+    assert!(site.has_done(HUSBANDRY_ROOT));
     let mut eaten = find(&packets, clientbound::ENTITY_EVENT).unwrap();
     assert_eq!((eaten.i32(), eaten.u8()), (Some(1), Some(9)));
     assert_eq!(site.slot(36).count, 1);

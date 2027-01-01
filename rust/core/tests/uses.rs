@@ -9,6 +9,7 @@ use common::{
 use mc_core::{
     blocks::{Block, Direction, Property},
     bytes::{Put, Reader},
+    generated::feats::{HUSBANDRY_MAKE_A_SIGN_GLOW, HUSBANDRY_WAX_OFF, HUSBANDRY_WAX_ON},
     generated::ids::{
         block, item,
         packet::play::{clientbound, serverbound},
@@ -429,6 +430,7 @@ fn honeycomb_and_axes_change_copper() {
     site.client.click(at, UP, MIDDLE);
     assert_eq!(look(&site.game, at), block::WAXED_WEATHERED_COPPER);
     assert_eq!(site.count(item::HONEYCOMB), 1);
+    assert!(site.has_done(HUSBANDRY_WAX_ON) && !site.has_done(HUSBANDRY_WAX_OFF));
     assert_eq!(events(&other.read()), [(3003, 0)]);
     assert_eq!(events(&site.client.read()), [], "that client knows");
     site.give(HAND, item::IRON_AXE, 1);
@@ -444,6 +446,7 @@ fn honeycomb_and_axes_change_copper() {
         assert_eq!(sounds(&packets), [(sound, 1.0, 1.0)]);
     }
     assert_eq!(site.slot(HAND).damage, 3);
+    assert!(site.has_done(HUSBANDRY_WAX_OFF));
 }
 
 #[test]
@@ -767,6 +770,7 @@ fn signs_can_be_written_on() {
     let packets = site.client.read();
     assert_eq!(signs(&packets), [([red(true), back.clone()], false)]);
     assert_eq!(sounds(&packets), [(SOUND_GLOW_INK_SAC_USE, 1.0, 1.0)]);
+    assert!(site.has_done(HUSBANDRY_MAKE_A_SIGN_GLOW));
     site.give(HAND, item::HONEYCOMB, 1);
     site.client.click(at, NORTH, MIDDLE);
     let packets = site.client.read();

@@ -18,7 +18,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, and cats. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, and advancements. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -46,8 +46,8 @@ Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly al
 | All ores, as in the original | The eight ores of the Overworld are there, but each only appears once a block next to it is removed. Ores that are visible in caves are for the ESP32-S31 |
 | Far terrain with Distant Horizons | Works with the mod in the client, as far as players have explored |
 | Granite, diorite, andesite and tuff | Possible in the same way as ores. But everything that appears takes space in the storage |
-| Copper that weathers, a recipe book, cats and wolves | **done in v0.8.1**, see below |
-| Advancements, hoppers, copper golems | larger steps, which may still fit |
+| Copper that weathers, a recipe book, cats and wolves, advancements | **done in v0.8.1**, see below |
+| Hoppers, copper golems | larger steps, which may still fit |
 | Landscape as in newer versions: higher mountains, fewer small lakes, ravines, large ore veins, amethyst | for the ESP32-S31. Other heights don't match what was built in existing worlds, so this needs a new world |
 | Dungeons, mineshafts, trial chambers, villagers | for the ESP32-S31 |
 | The right skins | for the ESP32-S31. The server has to get them from Mojang over an encrypted connection, which needs about as much memory as is free here |
@@ -129,6 +129,17 @@ Nobody has looked at it with a real client yet. It takes no more memory and 8 KB
 What is missing: cats that sit on chests, lie on beds and bring gifts, armour for wolves, and all other kinds of wolves.
 
 On board 1, a wolf and a cat were tamed, coloured, and followed a simulated player, and the wolf helped to kill a zombie within 7 seconds. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 45 to 48 ms instead of 34 to 38 ms, and a chunk took 3% longer. Nobody has looked at it with a real client yet. It takes 240 bytes of memory and 11 KB of the firmware, which leaves 25 KB.
+
+**Players can make 29 advancements** (`rust/core/src/feats.rs`), all that are possible here and need one thing only. A click on the button in the pause menu or the key `L` shows them, and everyone reads in the chat who has made one.
+
+- **They belong to three tabs:** 11 about the way from the first cobblestone to diamond armour, 8 about adventures such as killing a monster, a shot into the middle of a target or a fall from the top of the world to its bottom, and 10 about plants, animals, fishing, signs and copper.
+- **As in the original**, clients see what someone has done and the next two after that, three hard ones give 50 or 100 experience, and the first one of each tab comes without a message.
+- **Only one bit for each of them is stored**, with the player. Clients get the names, pictures and places when they can see them, 0.2 KB each. A program makes the table out of the original's data.
+- **Two things are simpler:** the advancement for a kill goes to the last player who has hit the animal or monster within 5 seconds, and there is no game rule that turns off the messages.
+
+What is missing: everything about enchanting, the Nether, the End, villagers, and trims, and the advancements that need many things, such as visiting all landscapes.
+
+On board 1, a simulated player made 4 of them, another one read the messages, and they were still there after joining again and after a restart. The original client's own code reads all of it. Ticks and chunks take no longer than before. Nobody has looked at it with a real client yet. It takes 544 bytes of memory and 13 KB of the firmware, which leaves 12 KB.
 
 **Small wishes from the playtest:**
 

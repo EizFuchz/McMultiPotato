@@ -10,6 +10,7 @@
 //! Then run `cargo run -p codegen` in `rust/`.
 
 mod blocks;
+mod feats;
 mod survival;
 
 use std::{
@@ -249,6 +250,7 @@ fn main() -> Result<()> {
     survival.write(&out)?;
     let table = blocks::blocks(&blocks, &data.join("tags"), &built_in, &survival)?;
     fs::write(out.join("blocks.rs"), table)?;
+    fs::write(out.join("feats.rs"), feats::feats(&data, &built_in)?)?;
     let configuration = configuration(&packets, &data, &synchronized, &built_in)?;
     fs::write(out.join("configuration.bin"), &configuration)?;
     println!("configuration.bin: {} bytes", configuration.len());

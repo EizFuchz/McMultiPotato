@@ -20,6 +20,7 @@ use crate::{
     edits::{Failed, Flash, place},
     effects::Effects,
     experience::Experience,
+    feats::Notebook,
     fighting::DISARMED,
     game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, pack, unpack},
     generated::{
@@ -283,6 +284,7 @@ struct Play {
     /// Whether the client has confirmed where it stands. Until then it reports old positions.
     placed: bool,
     chunks: Chunks,
+    feats: Notebook,
     /// Where the recipe book goes on, until the client has all of it. It starts when there is
     /// nothing else to do, so that the player sees the world earlier.
     book: Option<usize>,
@@ -687,6 +689,7 @@ impl Play {
             id: player.as_ref().map_or(0, |player| player.id),
             placed: false,
             chunks: Chunks::around(chunk_of(x), chunk_of(z)),
+            feats: Notebook::default(),
             book: Some(0),
             last_keep_alive: None,
             news,
@@ -1103,6 +1106,9 @@ impl Play {
                 self.teleports += 1;
                 let has_turned = core::mem::take(&mut player.has_turned);
                 write_position(player, self.teleports, has_turned, out);
+            }
+            if self.book.is_none() {
+                self.feats.send(player.feats, out);
             }
             self.show_body(player, out);
             self.show_window(player, out);

@@ -13,6 +13,7 @@ use crate::{
     game::{Game, Mode, pack, write_sound},
     generated::{
         blocks::COMBINED,
+        feats::{HUSBANDRY_WAX_OFF, HUSBANDRY_WAX_ON},
         ids::{
             block::{self, *},
             item::{
@@ -388,6 +389,11 @@ impl<F: Flash> Game<'_, F> {
             if let Some((at, _)) = sign {
                 self.write_on(slot, at, true);
             }
+            if let (Some(player), Some((_, state))) =
+                (&mut self.players[slot], changes.iter().next())
+            {
+                player.has_placed(state);
+            }
             self.consume(slot, hand, Item::of(item).leftover);
         }
         Ok(())
@@ -432,6 +438,7 @@ impl<F: Flash> Game<'_, F> {
         if item == HONEYCOMB {
             self.event(Some(slot), WAX_ON, at, 0);
             self.consume(slot, hand, 0);
+            self.achieve(slot, HUSBANDRY_WAX_ON);
             return;
         }
         let (sound, event) = match way {
@@ -444,6 +451,9 @@ impl<F: Flash> Game<'_, F> {
         self.sound(Some(slot), sound, at, 1.0, 1.0);
         if let Some(event) = event {
             self.event(Some(slot), event, at, 0);
+            if event == WAX_OFF {
+                self.achieve(slot, HUSBANDRY_WAX_OFF);
+            }
         }
         if way == Way::Roots {
             self.drop_from(at.next(click.face), Stack::new(HANGING_ROOTS.into(), 1));

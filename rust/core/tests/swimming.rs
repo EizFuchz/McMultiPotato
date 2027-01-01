@@ -9,6 +9,7 @@ use common::{
 use mc_core::{
     blocks::{Blocks, is_wet},
     bytes::{Put, Reader},
+    generated::feats::HUSBANDRY_TACTICAL_FISHING,
     generated::ids::{
         block,
         item::*,
@@ -184,6 +185,7 @@ fn fish_fit_into_buckets() {
     site.give(HAND, WATER_BUCKET, 1);
     write(&mut site.client, serverbound::INTERACT, &cod);
     assert_eq!(site.slot(HAND).item, COD_BUCKET);
+    assert!(site.has_done(HUSBANDRY_TACTICAL_FISHING));
     let packets = site.client.wait(3);
     assert!(now(&site, &cod).is_none());
     let gone = packets.iter().any(|p| p.0 == clientbound::REMOVE_ENTITIES);

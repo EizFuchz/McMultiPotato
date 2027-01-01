@@ -532,6 +532,8 @@ pub struct Mob {
     pub(crate) fright: u8,
     /// For how many ticks a player still gets something for its death.
     pub(crate) credit: u8,
+    /// The [`mark`] of the last player who hit or fed it, or whose pet did.
+    pub(crate) fan: u16,
     /// How long it still burns, in ticks.
     pub(crate) fire: u16,
     /// How long it still wants to have a young one, in ticks.
@@ -588,6 +590,7 @@ impl Mob {
             last_harm: 0.0,
             fright: 0,
             credit: 0,
+            fan: 0,
             fire: 0,
             love: 0,
             pause: 0,
@@ -1691,6 +1694,7 @@ impl<F: Flash> Game<'_, F> {
         self.tell(mob.id, event::HEARTS);
         let value = 1 + self.random.below(7) as u16;
         self.add_orb(mob.motion.spot, [0.0; 3], value);
+        self.note_birth(mob);
         self.adopt(mob)?;
         self.settle(&child).map(|_| ())
     }
@@ -1942,7 +1946,7 @@ impl<F: Flash> Game<'_, F> {
             && let Who::Player(name) = &foe.who
         {
             self.join_in(name, mob);
-            mob.credit = Mob::CREDIT;
+            (mob.credit, mob.fan) = (Mob::CREDIT, mark(name));
         }
         mob.idle = 0;
         if !is_guarded {
@@ -1978,6 +1982,7 @@ impl<F: Flash> Game<'_, F> {
         if mob.credit > 0 {
             let points = self.worth(mob);
             self.award(mob.motion.spot.exact(), points);
+            self.note_kill(mob, kind == DAMAGE_ARROW);
         }
         let home = core::mem::replace(&mut mob.home, Home::New);
         herds::forget(&mut self.world.edits, home)?;
@@ -2126,6 +2131,7 @@ impl<F: Flash> Game<'_, F> {
         let hand = player.inventory.hand(other_hand);
         let item = player.inventory.get(hand).item;
         let survival = player.mode == Mode::Survival;
+        let fan = mark(&player.name);
         let at = mob.motion.spot.exact();
         let mut leftover = None;
         if mob.species.is_swimmer() {
@@ -2189,7 +2195,7 @@ impl<F: Flash> Game<'_, F> {
                 // A tenth of the time that is left.
                 mob.grow(-mob.age / 200);
             } else {
-                mob.love = LOVE;
+                (mob.love, mob.fan) = (LOVE, fan);
                 self.tell(mob.id, event::HEARTS);
             }
             if mob.species == Species::Pig {

@@ -476,6 +476,7 @@ const FRESH: Condition = Condition {
         }; 6],
     ),
     gold: 0.0,
+    feats: 0,
 };
 
 /// A power cut while the place of a player is stored must not mix up two places.

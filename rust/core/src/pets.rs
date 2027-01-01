@@ -9,7 +9,10 @@ use crate::{
     edits::{Failed, Flash},
     fighting::{Foe, Target, Who},
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
-    generated::ids::{item::*, registry::*},
+    generated::{
+        feats::HUSBANDRY_TAME_AN_ANIMAL,
+        ids::{item::*, registry::*},
+    },
     herds::Species,
     inventory::Stack,
     items::Item,
@@ -265,6 +268,7 @@ impl<F: Flash> Game<'_, F> {
                 (mob.bond.owner, mob.bond.waits) = (own, true);
                 mob.health = most_health(mob.species, &mob.bond).max(mob.health);
                 mob.give_up();
+                self.achieve(slot, HUSBANDRY_TAME_AN_ANIMAL);
             }
             self.tell(mob.id, if works { TAMED } else { REFUSES });
         } else if is_food && mob.health < most && (is_wolf || is_own) {
@@ -390,7 +394,8 @@ impl<F: Flash> Game<'_, F> {
         if mob.bond.owner != 0
             && let Some(other) = self.mobs.get_mut(i)
         {
-            other.credit = other.credit.max(Mob::CREDIT); // as if the owner had done it
+            // As if the owner had done it.
+            (other.credit, other.fan) = (Mob::CREDIT, mob.bond.owner);
         }
         let own = self.mobs.away;
         let felt = self.wound_target(Target::Mob(i), harm, &foe, Cause::Monster)?;

@@ -9,6 +9,7 @@ use crate::{
     edits::{Failed, Flash},
     fighting::PLAYERS,
     game::{Game, MAX_PLAYERS, Mode},
+    generated::feats::HUSBANDRY_TACTICAL_FISHING,
     generated::ids::{
         block::WATER,
         item::{COD_BUCKET, SALMON_BUCKET, WATER_BUCKET},
@@ -334,6 +335,7 @@ impl<F: Flash> Game<'_, F> {
             }
         });
         mob.dying = DEATH + 1; // without anyone noticing
+        self.achieve(slot, HUSBANDRY_TACTICAL_FISHING);
     }
 }
 

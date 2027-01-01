@@ -10,6 +10,7 @@ use mc_core::{
     bytes::{Put, Reader},
     game::Player,
     gear::Gear,
+    generated::feats::{ADVENTURE_KILL_A_MOB, ADVENTURE_ROOT, HUSBANDRY_TAME_AN_ANIMAL},
     generated::ids::{
         block,
         item::*,
@@ -174,7 +175,7 @@ fn bones_tame_wolves() {
     assert!(refused < 30, "one in three");
     assert_eq!(u32::from(site.slot(36).count), 63 - refused);
     assert_eq!((tame.health, tame.coat.colour), (40.0, colour::RED));
-    assert!(tame.bond.waits);
+    assert!(tame.bond.waits && site.has_done(HUSBANDRY_TAME_AN_ANIMAL));
     site.client.wait(5);
     assert!(now(&site, &wolf).unwrap().bond.sits);
 
@@ -415,6 +416,7 @@ fn wolves_help_their_owners() {
     site.client.wait(160);
     assert!(now(&site, &cow).is_none());
     let things = site.game.borrow();
+    assert!(site.has_done(ADVENTURE_ROOT) && !site.has_done(ADVENTURE_KILL_A_MOB));
     let orbs = things.orbs.list().iter().flatten().count();
     assert!(orbs > 0, "as if the owner had done it");
     drop(things);
@@ -430,6 +432,7 @@ fn wolves_help_their_owners() {
     assert!(hunts(&site, &wolf));
     site.client.wait(300);
     assert!(now(&site, &zombie).is_none());
+    assert!(site.has_done(ADVENTURE_KILL_A_MOB));
     assert!(now(&site, &wolf).is_some());
 
     // But they know better than to bite creepers.

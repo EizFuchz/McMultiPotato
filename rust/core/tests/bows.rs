@@ -11,6 +11,7 @@ use common::{
 use mc_core::{
     bytes::{Put, Reader},
     game::Player,
+    generated::feats::ADVENTURE_SHOOT_ARROW,
     generated::ids::{
         block,
         item::*,
@@ -212,6 +213,7 @@ fn arrows_hurt() {
         .find(|mob| mob.id == cow.id)
         .map(|m| m.health);
     assert_eq!(health, Some(8.0), "a weak arrow");
+    assert!(site.has_done(ADVENTURE_SHOOT_ARROW));
     let hits = [&packets[..], &later[..]].concat();
     let harm = find(&hits, clientbound::DAMAGE_EVENT).unwrap();
     let mut harm = harm;

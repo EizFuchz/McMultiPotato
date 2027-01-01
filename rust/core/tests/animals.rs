@@ -9,6 +9,7 @@ use common::{
 use mc_core::{
     blocks::{Blocks, Pos},
     bytes::{Put, Reader},
+    generated::feats::HUSBANDRY_BREED_AN_ANIMAL,
     generated::ids::{
         block,
         item::*,
@@ -480,6 +481,7 @@ fn wheat_brings_cows_together() {
     drop(game);
     let baby = *animals(&site.game).iter().find(|m| m.is_young()).unwrap();
     assert!(baby.age < -23_800);
+    assert!(site.has_done(HUSBANDRY_BREED_AN_ANIMAL));
     assert!(now(&site, &cows[0]).unwrap().age > 5800);
 
     // Each time it eats, a tenth of its childhood is over.

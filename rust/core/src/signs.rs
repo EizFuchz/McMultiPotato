@@ -8,6 +8,7 @@ use crate::{
     containers::contents,
     edits::{Edits, Failed, Flash, MAX_NUMBERS},
     game::{Game, MAX_PLAYERS, pack},
+    generated::feats::HUSBANDRY_MAKE_A_SIGN_GLOW,
     generated::ids::{
         item::{BLACK_DYE, GLOW_INK_SAC, HONEYCOMB, INK_SAC, WHITE_DYE},
         packet::play::clientbound,
@@ -251,6 +252,9 @@ impl<F: Flash> Game<'_, F> {
             self.event(None, WAX_ON, at, 0);
         } else {
             self.sound(None, sound, at, 1.0, 1.0);
+        }
+        if item == GLOW_INK_SAC {
+            self.achieve(slot, HUSBANDRY_MAKE_A_SIGN_GLOW);
         }
         sign.store(&mut self.world.edits, at)?;
         self.news.publish(None, |p| sign.show(at, state, p));

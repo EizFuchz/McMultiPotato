@@ -9,6 +9,7 @@ use crate::{
     fighting::Target,
     flowing::current,
     game::{Game, Mode, Player},
+    generated::feats::HUSBANDRY_FISHY_BUSINESS,
     generated::ids::{
         block,
         effect::{LUCK, UNLUCK},
@@ -269,6 +270,9 @@ impl<F: Flash> Game<'_, F> {
             let [x, y, z] = way.map(|c| c * FORCE);
             let speed = [x, y + root(far) * UP, z];
             let found = self.find(slot, line.is_open);
+            if matches!(found.item, COD | SALMON | TROPICAL_FISH | PUFFERFISH) {
+                self.achieve(slot, HUSBANDRY_FISHY_BUSINESS);
+            }
             let id = self.new_id();
             let found = Loose::new(id, found, shot.spot.exact(), speed, 0);
             self.pile.add(found);

@@ -12,6 +12,7 @@ use mc_core::{
     bytes::{Put, Reader},
     clock::Clock,
     game::Player,
+    generated::feats::ADVENTURE_SLEEP_IN_BED,
     generated::ids::{
         block, item,
         packet::play::{clientbound, serverbound},
@@ -134,6 +135,7 @@ fn a_night_in_bed() {
     let packets = site.client.wait(1);
     confirm(&mut site.client, &packets);
     let id = with(&site.game, 0, |p| p.id);
+    assert!(site.has_done(ADVENTURE_SLEEP_IN_BED));
     let (at, _) = moved(&packets).unwrap();
     let lying = [
         f64::from(bed.0) + 0.5,

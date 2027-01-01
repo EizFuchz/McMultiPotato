@@ -11,6 +11,7 @@ use crate::{
     bytes::{Put, Text, Word},
     edits::{Failed, Flash},
     game::{Game, Mode},
+    generated::feats::ADVENTURE_SLEEP_IN_BED,
     generated::ids::{
         block::{
             CACTUS, CAMPFIRE, FIRE, LAVA, LAVA_CAULDRON, MAGMA_BLOCK, POWDER_SNOW, SHELF_MUSHROOM,
@@ -145,6 +146,7 @@ impl<F: Flash> Game<'_, F> {
                 since: ticks,
                 is_disturbed: false,
             });
+            player.achieve(ADVENTURE_SLEEP_IN_BED);
             player.put_at([x, y + height / 16.0 + 0.125, z]);
         }
         self.save(slot)

@@ -36,6 +36,7 @@ pub mod edits;
 pub mod effects;
 pub mod experience;
 pub mod falling;
+pub mod feats;
 pub mod fighting;
 pub mod fire;
 pub mod fishing;
@@ -82,6 +83,7 @@ pub mod world;
 /// Numbers from the official server's data reports. See the `codegen` crate.
 pub mod generated {
     pub mod blocks;
+    pub mod feats;
     pub mod ids;
     pub mod items;
     pub mod potions;

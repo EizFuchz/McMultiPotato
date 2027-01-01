@@ -9,6 +9,7 @@ use crate::{
     edits::{Failed, Flash},
     effects::Effects,
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
+    generated::feats::STORY_DEFLECT_ARROW,
     generated::ids::{effect::FIRE_RESISTANCE, packet::play::clientbound, registry::*},
     herds::Species,
     inventory::{ARMOUR, HELMET},
@@ -286,6 +287,9 @@ impl<F: Flash> Game<'_, F> {
         let is_blocked = by.is_some_and(|foe| self.block(slot, amount, foe));
         if is_blocked {
             amount = 0.0;
+            if cause == Cause::Arrow {
+                self.achieve(slot, STORY_DEFLECT_ARROW);
+            }
         }
         if cause == Cause::Anvil && has_helmet {
             self.wear(slot, HELMET, wear_of(amount));
@@ -454,6 +458,7 @@ impl<F: Flash> Game<'_, F> {
             death.tell(&name, p);
             p.bool(false); // in the chat
         });
+        self.note_death(slot, death.by);
     }
 
     /// Kills a player on their own wish.

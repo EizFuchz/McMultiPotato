@@ -9,6 +9,7 @@ use crate::{
     edits::{Failed, Flash},
     fighting::{Foe, PLAYERS, Target, Who},
     game::{Game, MAX_PLAYERS, Mode, Player},
+    generated::feats::ADVENTURE_SHOOT_ARROW,
     generated::ids::{
         effect::{GLOWING, SLOWNESS, WEAKNESS},
         item::{ARROW, SPECTRAL_ARROW, TIPPED_ARROW},
@@ -422,6 +423,10 @@ impl<F: Flash> Game<'_, F> {
             shot.revision = shot.revision.wrapping_add(1);
             return Ok(true);
         }
+        if let Some((free, at)) = block {
+            let state = self.world.block(at);
+            self.note_hit(shot, way.map(|c| c * free), state);
+        }
         if let (true, Some((_, at))) = (is_thrown, block) {
             return self.splash(shot, free, Hit::Block(at)).map(|_| false);
         }
@@ -566,8 +571,9 @@ impl<F: Flash> Game<'_, F> {
             self.hear_shot(shot);
             let own = self.players.iter_mut().flatten();
             let mut own = own.filter(|player| player.id == i32::from(shot.by));
-            if let (Target::Player(_), Some(player)) = (target, own.next()) {
-                player.stance.has_hit = true;
+            if let Some(player) = own.next() {
+                player.achieve(ADVENTURE_SHOOT_ARROW);
+                player.stance.has_hit |= matches!(target, Target::Player(_));
             }
         }
         Ok(felt)

@@ -14,6 +14,7 @@ use mc_core::{
     effects::{Effect, Effects},
     game::Player,
     gear::{Gear, Tool},
+    generated::feats::STORY_DEFLECT_ARROW,
     generated::ids::{
         block, effect,
         item::*,
@@ -503,6 +504,7 @@ fn shields_stop_arrows() {
         before = flying;
     }
     assert!(blocked >= 2, "{blocked} arrows");
+    assert!(site.has_done(STORY_DEFLECT_ARROW));
     assert!(site.slot(OTHER_HAND).damage > 0);
     // It doesn't help from behind.
     site.client.stand(above(site.floor), -EAST, 0.0);
