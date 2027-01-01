@@ -152,7 +152,7 @@ fn end(start: Pos, mut route: Route) -> Pos {
 
 fn search(site: &Site, start: Pos, goal: Pos) -> (Route, u32) {
     let mut search = Box::new(Search::new());
-    search.begin(start, goal, COW);
+    search.begin(start, goal, COW, false);
     let mut game = site.game.borrow_mut();
     for turn in 1.. {
         if let Progress::Found(route) = search.go_on(&mut game.world, 50) {

@@ -25,7 +25,7 @@ use crate::{
     flowing::{Area, Flow},
     generated::ids::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, SLIME_BLOCK, STONE, WATER},
-        effect::{GLOWING, INVISIBILITY, JUMP_BOOST, LEVITATION, SLOW_FALLING},
+        effect::{JUMP_BOOST, LEVITATION, SLOW_FALLING},
         item::{BOW, BUCKET, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, LILY_PAD},
         packet::play::clientbound,
         registry::{SOUND_GENERIC_BURN, SOUND_STONECUTTER_TAKE_RESULT},
@@ -204,12 +204,10 @@ impl Player {
     /// What clients want to know about each entity, one bit each.
     pub fn flags(&self) -> u8 {
         let burns = self.body.fire > 0;
-        let looks = [INVISIBILITY, GLOWING].map(|kind| u8::from(self.effects.has(kind)));
         u8::from(burns)
             | u8::from(self.sneaking) << 1
             | u8::from(self.sprinting) << 3
-            | looks[0] << 5
-            | looks[1] << 6
+            | self.effects.flags()
     }
 
     /// Whether the player uses an item for a while, and with which hand, one bit each.
@@ -1438,12 +1436,13 @@ impl<'a, F: Flash> Game<'a, F> {
         if let Some(digging) = player.digging.take()
             && digging.stage > 0
         {
-            self.show_cracks(slot, id, digging.at, u8::MAX);
+            self.show_cracks(Some(slot), id, digging.at, u8::MAX);
         }
     }
 
-    fn show_cracks(&mut self, slot: usize, id: i32, at: Pos, stage: u8) {
-        self.news.publish(Some(slot), |p| {
+    /// Shows everyone but `except` how far someone is with breaking a block.
+    pub(crate) fn show_cracks(&mut self, except: Option<usize>, id: i32, at: Pos, stage: u8) {
+        self.news.publish(except, |p| {
             p.varint(clientbound::BLOCK_DESTRUCTION);
             p.varint(id);
             p.i64(pack(at));
@@ -1477,7 +1476,7 @@ impl<'a, F: Flash> Game<'a, F> {
         }
         let stage = (digging.progress * 10.0).min(9.0) as u8;
         if core::mem::replace(&mut digging.stage, stage) != stage {
-            self.show_cracks(slot, id, at, stage);
+            self.show_cracks(Some(slot), id, at, stage);
         }
         Ok(())
     }

@@ -7,7 +7,7 @@ use crate::{
     game::Game,
     generated::potions::POTIONS,
     math::Turn,
-    potions::{Potion, is_quick},
+    potions::Potion,
     shots::{Kind, Shot},
     walking::Spot,
 };
@@ -77,12 +77,9 @@ impl<F: Flash> Game<'_, F> {
             match target {
                 Target::Player(slot) => self.feel_part(slot, potion, SHARE, PART),
                 Target::Mob(i) => {
-                    if !potion.effects.iter().any(is_quick) {
-                        continue; // it does nothing to them
-                    }
                     self.with_mob(i, |game, mob| {
                         for given in potion.effects {
-                            game.mob_feels(mob, cloud, given, SHARE);
+                            game.mob_feels(mob, cloud, given, SHARE, (given.ticks / PART).max(1));
                         }
                     });
                 }

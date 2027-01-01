@@ -10,12 +10,13 @@ use crate::{
     bytes::Put,
     difficulty::Difficulty,
     edits::{Chunk, Failed, Flash},
+    effects::FOREVER,
     fighting::{Foe, Target, Who},
     game::{Game, MAX_PLAYERS},
     gear::{Gear, Tool},
     generated::ids::{
         block::AIR,
-        effect::{HUNGER, SLOWNESS, WEAKNESS},
+        effect::{HUNGER, INVISIBILITY, REGENERATION, SLOWNESS, SPEED, STRENGTH, WEAKNESS},
         packet::play::clientbound::SET_EQUIPMENT,
         registry::*,
     },
@@ -338,6 +339,76 @@ impl<F: Flash> Game<'_, F> {
         Ok(())
     }
 
+    /// Lets a zombie hit a closed door that is in its way until it breaks.
+    #[inline(never)]
+    pub(crate) fn break_door(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        const TAKES: u8 = 240;
+        const NEAR: f32 = 1.5;
+        /// Once it has begun, it goes on up to here, even if it doesn't want to go there any more.
+        const BESIDE: f32 = 2.0;
+        const HITS: i32 = 1019;
+        const BREAKS: i32 = 1021;
+        const STAGES: u32 = 10;
+        /// Clients then forget about the cracks.
+        const OVER: u8 = u8::MAX;
+        let door = self.door_before(mob).filter(|at| {
+            let [x, _, z] = mob.motion.spot.to(&Spot::on(*at));
+            let near = if mob.swell > 0 { BESIDE } else { NEAR };
+            self.clock.difficulty == Difficulty::Hard && x * x + z * z < near * near
+        });
+        let Some(at) = door else {
+            if mob.swell > 0 {
+                mob.swell = 0;
+                self.show_cracks(None, mob.id.into(), mob.motion.spot.cell, OVER);
+            }
+            return Ok(());
+        };
+        let stage = |ticks: u8| (u32::from(ticks) * STAGES / u32::from(TAKES)) as u8;
+        // It stays where it is until the door breaks.
+        mob.tried = 0;
+        mob.swell += 1;
+        if self.random.below(20) == 0 {
+            self.event(None, HITS, at, 0);
+            self.swing(mob.id.into(), None);
+        }
+        if mob.swell < TAKES {
+            if stage(mob.swell) != stage(mob.swell - 1) || mob.swell == 1 {
+                self.show_cracks(None, mob.id.into(), at, stage(mob.swell));
+            }
+            return Ok(());
+        }
+        mob.swell = 0;
+        self.show_cracks(None, mob.id.into(), at, OVER);
+        self.event(None, BREAKS, at, 0);
+        let changes = self.plan(|draft| draft.remove(at));
+        self.drop_all(&changes, None, 0);
+        self.apply(&changes)
+    }
+
+    /// The upper half of a closed door where a monster is, or where it goes next.
+    fn door_before(&mut self, mob: &Mob) -> Option<Pos> {
+        let own = mob.motion.spot.cell;
+        let next = mob.next.to(&mob.motion.spot);
+        let [x, z] = mob.facing();
+        let ahead = match x.abs() > z.abs() {
+            true => [x.signum() as i32, 0],
+            false => [0, z.signum() as i32],
+        };
+        let ahead = Pos {
+            x: own.x + ahead[0],
+            z: own.z + ahead[1],
+            ..own
+        };
+        let sides = Direction::ALL
+            .into_iter()
+            .filter(|side| side.is_horizontal());
+        let sides = sides.filter(|_| mob.swell > 0).map(|side| own.next(side));
+        let places = [Some(own), next, next.map(|_| ahead)];
+        let places = places.into_iter().flatten().chain(sides);
+        let mut uppers = places.map(|at| at.next(Direction::Up));
+        uppers.find(|&at| self.world.footing(at).matter() == Matter::Door)
+    }
+
     /// Goes on with a hunt for one tick. Returns where the monster steps aside to.
     #[inline(never)]
     pub(crate) fn hunt(
@@ -345,12 +416,14 @@ impl<F: Flash> Game<'_, F> {
         mob: &mut Mob,
         people: &People,
     ) -> Result<Option<[f32; 2]>, Failed> {
-        if mob.swell & LIT != 0 {
+        if mob.species == Species::Creeper && mob.swell & LIT != 0 {
             mob.stop();
             return self.burn_fuse(mob).map(|()| None);
         }
         let Task::Hunt(mut hunt) = mob.task else {
-            mob.swell = mob.swell.saturating_sub(1);
+            if mob.species == Species::Creeper {
+                mob.swell = mob.swell.saturating_sub(1);
+            }
             mob.set_mood(0);
             return Ok(None);
         };
@@ -431,7 +504,7 @@ impl<F: Flash> Game<'_, F> {
         if touches && hunt.sees && hunt.pause == 0 {
             hunt.pause = PAUSE;
             self.swing(mob.id.into(), None);
-            let harm = mob.species.traits().harm + mob.gear.harm();
+            let harm = (mob.species.traits().harm + mob.gear.harm() + mob.force()).max(0.0);
             let foe = Self::foe(mob);
             let felt = self.hurt(person.slot, Cause::Monster, harm, Some(&foe));
             // The rest only comes from a bare hand.
@@ -733,13 +806,24 @@ impl<F: Flash> Game<'_, F> {
         };
         self.add(place, &record, crate::herds::Home::New);
         let (difficulty, special) = (self.clock.difficulty, self.clock.special());
-        let gear = Gear::pick(species, difficulty, special, &mut self.random);
+        let mut gear = Gear::pick(species, difficulty, special, &mut self.random);
+        gear.breaks_doors |= leads;
         let friends = match species.is_zombie() {
             true => self.random.below(20) + more_friends,
             false => 0,
         };
         if let Some(mob) = self.mobs.monster_mut(place) {
             (mob.gear, mob.friends) = (gear, friends as u8);
+            let is_lucky = self.random.up_to(1.0) < 0.1 * special;
+            if species == Species::Spider && difficulty == Difficulty::Hard && is_lucky {
+                let kind = match self.random.below(5) {
+                    0 | 1 => SPEED,
+                    2 => STRENGTH,
+                    3 => REGENERATION,
+                    _ => INVISIBILITY,
+                };
+                mob.feel(kind, 1, FOREVER);
+            }
         }
     }
 

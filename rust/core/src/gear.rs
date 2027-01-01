@@ -51,6 +51,8 @@ pub struct Gear {
     pub kind: u8,
     /// The pieces of armour, one bit each from the helmet to the boots.
     pub worn: u8,
+    /// Whether it can break doors when the world is hard.
+    pub breaks_doors: bool,
 }
 
 impl Gear {
@@ -78,6 +80,7 @@ impl Gear {
             gear.worn = (1 << (more + 1)) - 1;
             gear.kind = better as u8;
         }
+        gear.breaks_doors = species.is_zombie() && happens(0.1 * special);
         let is_armed = species.is_zombie() && happens(if is_hard { 0.05 } else { 0.01 });
         if gear.worn != 0 {
             gear.kind += random.below(3) as u8;
@@ -130,7 +133,7 @@ pub(crate) fn used(item: u16, random: &mut Random) -> Stack {
     let mut stack = Stack::one(item);
     let most = u32::from(Item::of(item).durability);
     let better = random.below(most.saturating_sub(3).max(1));
-    stack.damage = (most - random.below(1 + better)) as u16;
+    stack.damage = (most - random.below(1 + better)).min(most.max(1) - 1) as u16;
     stack
 }
 
@@ -217,6 +220,7 @@ mod tests {
             tool: Tool::Shovel,
             kind: 4,
             worn: 0b1011,
+            breaks_doors: false,
         };
         let expected = [IRON_SHOVEL, 0, IRON_BOOTS, 0, IRON_CHESTPLATE, IRON_HELMET];
         assert_eq!(gear.items(), expected);

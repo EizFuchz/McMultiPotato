@@ -7,16 +7,26 @@
 use crate::{
     blocks::{Block, Blocks, Pos, flags, is_wet},
     body::{Cause, MAX_HEALTH, pos},
-    edits::Flash,
+    edits::{Failed, Flash},
     fighting::PLAYERS,
     game::{Game, Player},
-    generated::ids::{effect::*, registry::*},
+    generated::{
+        ids::{effect::*, registry::*},
+        potions::POTIONS,
+    },
+    herds::Species,
     items::{ALL_EFFECTS, AWAY, Food},
+    mobs::Mob,
+    potions::Potion,
     terrain::MIN_Y,
 };
 
 /// How many effects someone can have at once. If there are more, the one that would end first goes.
 pub const MOST: usize = 6;
+/// The same for an animal or a monster.
+pub const MOST_OF_MOB: usize = 2;
+/// The time that an effect lasts which never ends. Only monsters can have one.
+pub(crate) const FOREVER: u16 = u16::MAX;
 /// More golden hearts than this can't be stored.
 const MOST_GOLD: f32 = 400.0;
 
@@ -64,10 +74,28 @@ impl Effect {
 }
 
 /// All effects of someone. Each one keeps its place until it is over.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Effects(pub [Effect; MOST]);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Effects<const N: usize = MOST>(pub [Effect; N]);
 
-impl Effects {
+impl<const N: usize> Default for Effects<N> {
+    fn default() -> Self {
+        Self([Effect::NONE; N])
+    }
+}
+
+impl<const N: usize> Effects<N> {
+    /// The kinds that there are.
+    pub(crate) fn kinds(&self) -> impl Iterator<Item = u8> {
+        let all = self.0.iter().filter(|effect| effect.left > 0);
+        all.map(|effect| effect.kind)
+    }
+
+    /// The bits for clients that stand for being invisible and for glowing.
+    pub(crate) fn flags(&self) -> u8 {
+        let looks = [INVISIBILITY, GLOWING].map(|kind| u8::from(self.has(kind)));
+        looks[0] << 5 | looks[1] << 6
+    }
+
     /// How strong an effect is, or 0 if there is none.
     pub fn level(&self, kind: u8) -> u8 {
         let mut found = self.0.iter().filter(|effect| effect.left > 0);
@@ -99,6 +127,37 @@ impl Effects {
             if effect.kind == kind || kind == ALL_EFFECTS {
                 *effect = Effect::NONE;
             }
+        }
+    }
+}
+
+impl Mob {
+    /// How much faster or slower effects make it.
+    pub(crate) fn pace(&self) -> f32 {
+        let level = |kind| f32::from(self.effects.level(kind));
+        (1.0 + 0.2 * level(SPEED)) * (1.0 - 0.15 * level(SLOWNESS)).max(0.0)
+    }
+
+    /// How much more its blows hurt, or less.
+    pub(crate) fn force(&self) -> f32 {
+        let level = |kind| f32::from(self.effects.level(kind));
+        3.0 * level(STRENGTH) - 4.0 * level(WEAKNESS)
+    }
+
+    /// Gives it an effect for some ticks, unless its species doesn't feel that.
+    pub(crate) fn feel(&mut self, kind: u8, level: u8, ticks: u16) {
+        let is_immune = match kind {
+            POISON => self.species.is_undead() || self.species == Species::Spider,
+            REGENERATION => self.species.is_undead(),
+            _ => false,
+        };
+        if !is_immune && ticks > 0 {
+            self.effects.give(Effect {
+                kind,
+                level,
+                left: ticks,
+            });
+            self.change_looks();
         }
     }
 }
@@ -231,6 +290,47 @@ impl<F: Flash> Game<'_, F> {
         harm
     }
 
+    /// Lets one tick of the effects of an animal or a monster pass.
+    pub(crate) fn mob_feels_on(&mut self, mob: &mut Mob) -> Result<(), Failed> {
+        let mut harm = None;
+        let mut heals = false;
+        for i in 0..MOST_OF_MOB {
+            let effect = &mut mob.effects.0[i];
+            if effect.left == 0 {
+                continue;
+            }
+            // What never ends needs another clock.
+            let lasts = effect.left == FOREVER;
+            let now = match lasts {
+                true => Effect {
+                    left: self.ticks as u16,
+                    ..*effect
+                },
+                false => *effect,
+            };
+            match effect.kind {
+                REGENERATION => heals |= now.is_due(50),
+                POISON if now.is_due(25) && mob.health > 1.0 => harm = Some(DAMAGE_MAGIC),
+                WITHER if now.is_due(40) => harm = Some(DAMAGE_WITHER),
+                _ => {}
+            }
+            if !lasts {
+                effect.left -= 1;
+                if effect.left == 0 {
+                    *effect = Effect::NONE;
+                    mob.change_looks();
+                }
+            }
+        }
+        if heals {
+            mob.heal(1.0);
+        }
+        match harm {
+            Some(kind) => self.harm(mob, 1.0, kind),
+            None => Ok(()),
+        }
+    }
+
     /// Moves a player to a random place nearby, if there is a good one.
     #[inline(never)]
     fn whisk_away(&mut self, slot: usize) {
@@ -269,6 +369,21 @@ impl<F: Flash> Game<'_, F> {
     }
 }
 
+/// The colour of the swirls around someone with an effect.
+pub(crate) fn colour(kind: u8) -> i32 {
+    const OPAQUE: i32 = 0xFF << 24;
+    let is_it = |potion: &&Potion| matches!(potion.effects, [given] if given.kind == kind);
+    match kind {
+        GLOWING => OPAQUE | 0x94_A0_61,
+        HUNGER => OPAQUE | 0x58_76_53,
+        WITHER => OPAQUE | 0x73_61_56,
+        HASTE => OPAQUE | 0xD9_C0_43,
+        MINING_FATIGUE => OPAQUE | 0x4A_42_17,
+        RESISTANCE => OPAQUE | 0x91_46_F0,
+        _ => POTIONS.iter().find(is_it).map_or(OPAQUE, |p| p.colour),
+    }
+}
+
 /// How much an effect heals or hurts that only does something at once.
 pub(crate) fn at_once(heals: bool, level: u8, share: f32) -> f32 {
     let most = if heals { 4 } else { 6 } << (level.clamp(1, 16) - 1);
@@ -289,7 +404,7 @@ mod tests {
 
     #[test]
     fn the_better_effect_counts() {
-        let mut effects = Effects::default();
+        let mut effects: Effects = Effects::default();
         assert!(!effects.has(SPEED), "the first kind has the number 0");
         effects.give(effect(SPEED, 1, 100));
         effects.give(effect(POISON, 2, 50));

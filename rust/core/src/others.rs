@@ -5,7 +5,7 @@ use crate::{
     boats::{Boats, MAX_BOATS, SEATS, crew},
     body::{MAX_HEALTH, pos},
     bytes::{Put, Writer},
-    clouds,
+    clouds, effects,
     experience::{MAX_ORBS, Orb, Orbs},
     falling::{Falling, FallingBlocks, MAX_FALLING},
     game::{MAX_PLAYERS, Player, pack},
@@ -83,6 +83,8 @@ struct Seen {
     yaw: u8,
     pitch: u8,
     flags: u8,
+    /// Changes with the kinds of effects that someone has.
+    feels: u8,
     crouches: bool,
     asleep: bool,
     dead: bool,
@@ -101,6 +103,7 @@ impl Seen {
             yaw: angle(player.yaw),
             pitch: angle(player.pitch),
             flags: player.flags(),
+            feels: (player.effects.kinds()).fold(0, |all, kind| all ^ (kind + 1).wrapping_mul(37)),
             crouches: player.crouches(),
             asleep: player.sleeping.is_some(),
             dead: player.death.is_some(),
@@ -222,7 +225,17 @@ impl Known {
         }
         // This has to come before the movement. Clients put someone into bed as soon as they hear
         // of it, and if a movement has begun already, they add both: the player floats.
-        let looks = |seen: &Seen| (seen.flags, seen.crouches, seen.asleep, seen.dead, seen.uses);
+        let looks = |seen: &Seen| {
+            let Seen { flags, feels, .. } = *seen;
+            (
+                flags,
+                feels,
+                seen.crouches,
+                seen.asleep,
+                seen.dead,
+                seen.uses,
+            )
+        };
         if old.is_none_or(|old| looks(&old) != looks(&now)) {
             const HEALTH: u8 = 9;
             const ALL_SKIN_LAYERS: u8 = 0x7F;
@@ -234,6 +247,7 @@ impl Known {
                 p.put(&[USES, 0, now.uses]);
                 p.put(&[HEALTH, 3]);
                 p.f32(if now.dead { 0.0 } else { MAX_HEALTH });
+                write_swirls(player.effects.kinds(), p);
                 p.put(&[16, 0, ALL_SKIN_LAYERS]);
                 p.u8(0xFF); // the end
             });
@@ -872,6 +886,23 @@ fn move_mob(mob: &Mob, is_one_step: bool, out: &mut Writer) {
     turn_head(id, shown.head, out);
 }
 
+/// Lets coloured swirls appear around someone who has effects.
+fn write_swirls(kinds: impl Iterator<Item = u8>, p: &mut Writer) {
+    const SWIRLS: [u8; 2] = [10, 17];
+    let mut all = [0; effects::MOST];
+    let mut count = 0;
+    for (place, kind) in all.iter_mut().zip(kinds) {
+        *place = effects::colour(kind);
+        count += 1;
+    }
+    p.put(&SWIRLS);
+    p.varint(count as i32);
+    for &colour in &all[..count] {
+        p.varint(PARTICLE_ENTITY_EFFECT);
+        p.i32(colour);
+    }
+}
+
 fn show_looks(mob: &Mob, out: &mut Writer) {
     // Each value has a number and a type.
     const FLAGS: [u8; 2] = [0, 0];
@@ -889,7 +920,8 @@ fn show_looks(mob: &Mob, out: &mut Writer) {
         p.varint(SET_ENTITY_DATA);
         p.varint(mob.id.into());
         p.put(&FLAGS);
-        p.u8(mob.burns().into());
+        p.u8(u8::from(mob.burns()) | mob.effects.flags());
+        write_swirls(mob.effects.kinds(), p);
         if mob.species.is_monster() {
             p.put(&HANDS);
             p.u8(mob.is_in(mood::DRAWS).into());

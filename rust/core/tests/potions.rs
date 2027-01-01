@@ -490,6 +490,77 @@ fn healing_hurts_the_undead() {
 }
 
 #[test]
+fn animals_and_monsters_feel_potions() {
+    let number = |kind: u8| {
+        let is_it =
+            |potion: &mc_core::potions::Potion| potion.effects.iter().any(|e| e.kind == kind);
+        POTIONS.iter().position(is_it).unwrap() as u16
+    };
+    for (egg, kind, is_felt) in [
+        (COW_SPAWN_EGG, effect::SLOWNESS, true),
+        (COW_SPAWN_EGG, effect::POISON, true),
+        (ZOMBIE_SPAWN_EGG, effect::POISON, false),
+        (SPIDER_SPAWN_EGG, effect::POISON, false),
+        (SPIDER_SPAWN_EGG, effect::INVISIBILITY, true),
+        (ZOMBIE_SPAWN_EGG, effect::REGENERATION, false),
+    ] {
+        let mut site = Site::new();
+        site.client.command("gamemode creative");
+        site.client.command("time set midnight");
+        site.game.borrow_mut().mobs.monster_limit = 1;
+        site.game.borrow_mut().mobs.limit = 1;
+        let place = site.beside(3, 0, 0);
+        site.give(HAND, egg, 1);
+        site.client.click(place, UP, TOP);
+        site.client.read();
+        let egg_of = |mob: &&mc_core::mobs::Mob| mob.species.egg() == egg;
+        let mob = |site: &Site| {
+            let game = site.game.borrow();
+            *game.mobs.list().iter().flatten().find(egg_of).unwrap()
+        };
+        let [x, y, z] = mob(&site).motion.spot.exact();
+        site.client.stand([x - 1.0, y, z], -90.0, 60.0);
+        site.client.wait(5);
+        hold(&site, HAND, bottle(SPLASH_POTION, number(kind)));
+        site.client.use_item(-90.0, 60.0);
+        let packets = site.client.wait(12);
+        let feels = mob(&site).effects.level(kind) > 0;
+        assert_eq!(feels, is_felt, "{egg} {kind}");
+        if !is_felt {
+            continue;
+        }
+        // Clients see swirls of the right colour, or not much at all.
+        let colour = POTIONS[usize::from(number(kind))].colour.to_be_bytes();
+        let id = mob(&site).id.into();
+        let shown = packets.iter().any(|(packet, contents)| {
+            let mut p = Reader(contents);
+            *packet == clientbound::SET_ENTITY_DATA
+                && p.varint() == Some(id)
+                && p.take(2) == Some(&[0, 0][..])
+                && p.u8()
+                    == Some(if kind == effect::INVISIBILITY {
+                        1 << 5
+                    } else {
+                        0
+                    })
+                && p.take(3) == Some(&[10, 17, 1][..])
+                && p.varint() == Some(PARTICLE_ENTITY_EFFECT)
+                && p.take(4) == Some(&colour[..])
+        });
+        assert!(shown, "{kind}");
+        let health = mob(&site).health;
+        let ticks = mob(&site).effects.0.iter().map(|e| e.left).max().unwrap();
+        site.client.skip(u32::from(ticks));
+        let after = mob(&site);
+        assert_eq!(after.effects, Default::default(), "it is over");
+        match kind {
+            effect::POISON => assert!((0.1..=1.0).contains(&after.health), "but it never kills"),
+            _ => assert_eq!(after.health, health),
+        }
+    }
+}
+
+#[test]
 fn water_puts_out_fires() {
     let mut site = Site::new();
     site.client.command("gamemode creative");

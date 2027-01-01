@@ -84,7 +84,11 @@ Not released.
 
 Fire also spreads more easily the harder it is. Hits of burning zombies and husks last longer on hard, and when the world is old, above all at full moon. The original also counts how long players have been in each place, which nobody remembers here.
 
-**Still missing from hard:** zombies that break doors, and spiders with effects. A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies, and the board still knew the difficulty after a restart. The rest is tested on the PC, and nobody has played it with a real client yet. All of this takes 240 bytes of memory and 2 KB of the firmware. Versions before this one take an easy or hard world for a peaceful one.
+**On hard, a few zombies break doors**, and some spiders have an effect that never ends: speed, strength, regeneration or invisibility. How many depends on the age of the world, up to one in ten, but the leaders among zombies always can. It takes them 12 seconds, everybody sees the cracks, and the door drops as an item. Iron doors hold, and so do all doors on easy and normal. On board 1, a door fell to a crowd of zombies after 12 seconds.
+
+**Animals and monsters feel all potions now**, from splashes, clouds and tipped arrows: they get slower or faster, weaker or stronger, lose health or regain it, glow or can't be seen. The undead don't care about poison and regeneration, and spiders not about poison. Each of them can have two effects at a time. Players, animals and monsters with effects are surrounded by coloured swirls.
+
+A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies, and the board still knew the difficulty after a restart. The rest is tested on the PC, and nobody has played it with a real client yet. All of this takes about 800 bytes of memory and 8 KB of the firmware. Versions before this one take an easy or hard world for a peaceful one.
 
 **Some monsters wear armour or carry a weapon**, by the original's rules:
 
@@ -331,7 +335,7 @@ What is missing: other fish, glow squid, dolphins and turtles, bubbles in the wa
 
 - **A brewing stand** takes 20 seconds for up to three bottles, and one blaze powder lasts for 20 times. Everyone sees the bottles in it. It goes on where it was after closing it or after a power cut, like a furnace.
 - **Drinking** takes 1.6 seconds and leaves the bottle.
-- **Splash potions** work on everyone within 4 blocks, less further away. Animals and monsters feel only healing and harming, which work the other way round on zombies, skeletons and the like.
+- **Splash potions** work on everyone within 4 blocks, less further away. Healing and harming work the other way round on zombies, skeletons and the like. Before v0.8.1, animals and monsters felt only these two.
 - **Lingering potions** leave a cloud for up to 25 seconds (`rust/core/src/clouds.rs`). It becomes smaller all the time, and more each time that it works on someone.
 - **Tipped arrows** give an eighth of the time of their potion. Eight of them come out of the crafting grid, with a lingering potion in the middle. Spectral arrows let players glow.
 - **Bottles** take water from lakes and cauldrons and pour it back. A splash of water puts out fires, campfires and burning players. Water on dirt makes mud.

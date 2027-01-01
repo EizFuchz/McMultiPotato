@@ -9,9 +9,9 @@ use common::{
     site::{At, Site, above, click, find, look, put},
 };
 use mc_core::{
-    blocks::{Block, Blocks, Pos, flags},
+    blocks::{Block, Blocks, Pos, Property, flags},
     bytes::{Put, Reader},
-    effects::Effects,
+    effects::{Effect, Effects},
     game::Player,
     gear::{Gear, Tool},
     generated::ids::{
@@ -369,7 +369,10 @@ fn skeletons_shoot() {
         site.client.wait(10);
         let game = site.game.borrow();
         let mut arrows = game.shots.list().iter().flatten();
-        arrows.any(|arrow| arrow.stuck && arrow.spot.cell.x == site.floor.0 - 3)
+        arrows.any(|arrow| {
+            let Pos { x, y, .. } = arrow.spot.cell;
+            arrow.stuck && x == site.floor.0 - 3 && y > site.floor.1 + 1
+        })
     });
     assert!(limit.is_some(), "every arrow hits");
     kill(&mut site, &skeleton);
@@ -734,7 +737,8 @@ fn monsters_come_at_night() {
     });
     println!("{found:?}");
     let count = monsters(&game).len();
-    assert!((8..=12).contains(&count), "{count}");
+    // Up to 12, and the last ones bring up to three others.
+    assert!((8..=15).contains(&count), "{count}");
     assert!(found.iter().filter(|&&n| n > 0).count() >= 3);
 
     // They stay where the player is, and leave with the night's end or the wish for peace.
@@ -965,6 +969,7 @@ fn armour_protects_monsters() {
             tool: mob.gear.tool,
             kind,
             worn,
+            breaks_doors: false,
         };
         dress(&site, &mob, gear);
         site.give(36, IRON_SWORD, 1);
@@ -987,6 +992,7 @@ fn monsters_drop_what_they_wear() {
         tool: Tool::Sword,
         kind: 5,
         worn: 15,
+        breaks_doors: false,
     };
     let mut dropped = Vec::new();
     for _ in 0..40 {
@@ -1031,6 +1037,7 @@ fn helmets_keep_the_sun_away_for_a_while() {
         tool: Tool::Shovel,
         kind: 0,
         worn: 3,
+        breaks_doors: false,
     };
     dress(&site, &zombie, gear);
     let mut other = TestClient::on(&site.game, "Tester_2");
@@ -1070,6 +1077,112 @@ fn helmets_keep_the_sun_away_for_a_while() {
     assert_eq!(breaks.count(), 1);
     site.client.wait(200);
     assert!(now(&site.game, &zombie).is_none_or(|mob| mob.burns() || mob.dying > 0));
+}
+
+#[test]
+fn some_zombies_break_doors() {
+    let mut help = Vec::new();
+    for (difficulty, breaks_doors) in [("hard", true), ("hard", false), ("normal", true)] {
+        let mut site = night();
+        site.client.command(&format!("difficulty {difficulty}"));
+        // The player waits in a small house, and looks out above the walls.
+        for (dx, dz) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (dx, dz))) {
+            for dy in 1..=3 {
+                let is_wall = (dx, dz) != (0, 0) && dy == 1 || dy == 3;
+                let state = if is_wall { block::GLASS } else { block::AIR };
+                put(&site.game, site.beside(dx, dy, dz), state);
+            }
+        }
+        let door = Block::of(block::OAK_DOOR);
+        let half = |tall| {
+            let east = door.with(block::OAK_DOOR, Property::Facing, 3);
+            door.with(east, Property::Tall, tall)
+        };
+        let [lower, upper] = [site.beside(1, 1, 0), site.beside(1, 2, 0)];
+        put(&site.game, lower, half(1));
+        put(&site.game, upper, half(0));
+        let at = site.beside(3, 0, 4); // it sees the player beside the door
+        let zombie = summon(&mut site, Species::Zombie, at);
+        let gear = Gear {
+            breaks_doors,
+            ..Gear::default()
+        };
+        dress(&site, &zombie, gear);
+        let mut stages = Vec::new();
+        let mut ticks = 0;
+        while ticks < 1500 && look(&site.game, upper) != block::AIR {
+            with(&site, |p| p.body.health = 20.0);
+            let packets = site.client.wait(1);
+            ticks += 1;
+            for (_, contents) in packets
+                .iter()
+                .filter(|p| p.0 == clientbound::BLOCK_DESTRUCTION)
+            {
+                let mut p = Reader(contents);
+                assert_eq!(p.varint(), Some(zombie.id.into()));
+                stages.push((p.i64(), p.u8()).1.unwrap());
+            }
+        }
+        let is_gone = look(&site.game, lower) == block::AIR;
+        assert_eq!(is_gone, difficulty == "hard" && breaks_doors, "{ticks}");
+        if !is_gone {
+            assert!(stages.is_empty() && look(&site.game, lower) == half(1));
+            continue;
+        }
+        // It may lose interest in between, and begin again.
+        assert!(ticks > 240, "{ticks}");
+        assert_eq!(
+            stages[stages.len() - 11..],
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 255]
+        );
+        let game = site.game.borrow();
+        help.extend(game.pile.items().iter().flatten().map(|i| i.stack.item));
+        drop(game);
+        let blows = wounds(&mut site, 100);
+        assert!(!blows.is_empty(), "it comes in");
+    }
+    assert_eq!(help, [OAK_DOOR], "the door is left");
+}
+
+#[test]
+fn spiders_can_have_effects() {
+    let mut site = night();
+    site.client.command("difficulty hard");
+    site.client.command("time add 64d");
+    let mut kinds = BTreeSet::new();
+    for _ in 0..200 {
+        let at = site.beside(3, 0, 0);
+        let spider = summon(&mut site, Species::Spider, at);
+        let effects = spider.effects.0.iter().filter(|effect| effect.left > 0);
+        kinds.extend(effects.map(|effect| effect.kind));
+        kill(&mut site, &spider);
+    }
+    println!("{kinds:?}");
+    let known = [
+        effect::SPEED,
+        effect::STRENGTH,
+        effect::REGENERATION,
+        effect::INVISIBILITY,
+    ];
+    assert!(kinds.len() >= 2 && kinds.iter().all(|kind| known.contains(kind)));
+
+    site.client.command("difficulty normal");
+    let at = site.beside(2, 0, 0);
+    let spider = summon(&mut site, Species::Spider, at);
+    let forever = Effect {
+        kind: effect::STRENGTH,
+        level: 1,
+        left: u16::MAX,
+    };
+    for mob in site.game.borrow_mut().mobs.monsters_mut() {
+        mob.effects.0[0] = forever;
+    }
+    let blows = wounds(&mut site, 200);
+    assert!(
+        !blows.is_empty() && blows.iter().all(|blow| blow.1 == 5.0),
+        "{blows:?}"
+    );
+    assert_eq!(now(&site.game, &spider).unwrap().effects.0[0], forever);
 }
 
 #[test]

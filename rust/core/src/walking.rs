@@ -4,7 +4,7 @@
 //! because the ESP32 has to work out longer ones in software.
 
 use crate::{
-    blocks::{Block, Pos, Property, Rule},
+    blocks::{Block, Pos, Property, Rule, flags},
     edits::{Failed, Flash, position},
     flowing::{Current, current},
     generated::ids::block::*,
@@ -111,6 +111,8 @@ pub enum Matter {
     Grass,
     /// Sheep eat it.
     Tuft,
+    /// A closed door that opens by hand. Some zombies can break it.
+    Door,
 }
 
 impl Footing {
@@ -153,6 +155,7 @@ impl Footing {
             FIRE | SOUL_FIRE | CACTUS | CAMPFIRE | SOUL_CAMPFIRE | MAGMA_BLOCK
             | SWEET_BERRY_BUSH | WITHER_ROSE => Harmful,
             FERN | SHORT_DRY_GRASS | TALL_DRY_GRASS => Tuft,
+            _ if height > 0 && block.knows(Property::Hinge) && block.has(flags::SWITCH) => Door,
             _ => Plain,
         };
         Self::new(height.min(Self::FENCE), matter)
@@ -170,6 +173,7 @@ impl Footing {
             3 => Matter::Harmful,
             4 => Matter::Grass,
             5 => Matter::Tuft,
+            6 => Matter::Door,
             _ => Matter::Plain,
         }
     }
@@ -818,6 +822,8 @@ pub struct Search {
     goal: Pos,
     /// How many blocks high the creature is.
     tall: i32,
+    /// Whether closed doors are no obstacle for it.
+    breaks_doors: bool,
     count: u8,
     /// The one that is nearest to the goal.
     best: u8,
@@ -855,6 +861,7 @@ impl Search {
             start: START,
             goal: START,
             tall: 1,
+            breaks_doors: false,
             count: 0,
             best: 0,
             nodes: [NODE; _],
@@ -864,8 +871,9 @@ impl Search {
         }
     }
 
-    pub fn begin(&mut self, start: Pos, goal: Pos, size: Size) {
+    pub fn begin(&mut self, start: Pos, goal: Pos, size: Size, breaks_doors: bool) {
         (self.start, self.goal) = (start, goal);
+        self.breaks_doors = breaks_doors;
         self.tall = whole(size.height) + 1;
         (self.count, self.best, self.waiting) = (0, 0, 0);
         self.table = [NONE; _];
@@ -1019,10 +1027,14 @@ impl Search {
         let at = self.pos(node.at);
         let mut sides = [None; 4];
         for (found, side) in sides.iter_mut().zip(SIDES) {
-            *found = enter(world, at, side, self.tall);
+            *found = match self.breaks_doors && is_door(world, at, side) {
+                true => Some((0, DOOR)),
+                false => enter(world, at, side, self.tall),
+            };
         }
         // Corners can't be cut.
-        let is_flat = |side: Option<(i32, u16)>| side.is_some_and(|(dy, _)| dy <= 0);
+        let is_flat =
+            |side: Option<(i32, u16)>| side.is_some_and(|(dy, danger)| dy <= 0 && danger != DOOR);
         for i in 0..8 {
             let (way, found, length) = if i < 4 {
                 (SIDES[i], sides[i], STRAIGHT)
@@ -1056,6 +1068,21 @@ impl Default for Search {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Marks the way through a door. It is as good as any other.
+const DOOR: u16 = 1;
+
+/// Whether there is a closed door beside a block that someone could break.
+fn is_door<F: Flash>(world: &mut World<F>, from: Pos, [dx, dz]: [i32; 2]) -> bool {
+    [0, 1].into_iter().all(|up| {
+        let at = Pos {
+            x: from.x + dx,
+            y: from.y + up,
+            z: from.z + dz,
+        };
+        world.footing(at).matter() == Matter::Door
+    })
 }
 
 /// Whether a creature can go from one block to one beside it. Returns how far up or down that is,
@@ -1122,5 +1149,9 @@ fn enter<F: Flash>(
 
 /// The height of the ground in a block that someone stands in.
 pub fn floor<F: Flash>(world: &mut World<F>, at: Pos) -> f32 {
-    f32::from(world.footing(at).height()) / 16.0
+    let footing = world.footing(at);
+    match footing.matter() {
+        Matter::Door => 0.0, // nobody stands on top of it
+        _ => f32::from(footing.height()) / 16.0,
+    }
 }

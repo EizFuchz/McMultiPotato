@@ -50,6 +50,14 @@ pub(crate) fn is_quick(given: &Given) -> bool {
     matches!(given.kind, INSTANT_HEALTH | INSTANT_DAMAGE)
 }
 
+/// How long an effect lasts if only a share of it arrives.
+fn ticks_of(given: &Given, share: f32) -> u16 {
+    /// It isn't worth it for less than that.
+    const LEAST: u16 = 20;
+    let ticks = (f32::from(given.ticks) * share + 0.5) as u16;
+    if ticks > LEAST { ticks } else { 0 }
+}
+
 /// Whether something can hold a potion.
 pub fn holds_potion(item: u16) -> bool {
     matches!(
@@ -170,25 +178,30 @@ impl<F: Flash> Game<'_, F> {
     /// Gives a player a part of an effect: a part of the time, or if it only does something at
     /// once, a part of that.
     fn feel_share(&mut self, slot: usize, given: &Given, share: f32) {
-        /// It isn't worth it for less than that.
-        const LEAST: u16 = 20;
-        let ticks = (f32::from(given.ticks) * share + 0.5) as u16;
+        let ticks = ticks_of(given, share);
         match given.kind {
             INSTANT_HEALTH | INSTANT_DAMAGE => {
                 self.give_part(slot, given.kind, given.level, share);
             }
-            _ if ticks > LEAST => self.give_effect(slot, given.kind, given.level, ticks),
+            _ if ticks > 0 => self.give_effect(slot, given.kind, given.level, ticks),
             _ => {}
         }
     }
 
-    /// Animals and monsters only feel what heals or hurts at once. For the undead, it is the other
-    /// way round.
-    pub(crate) fn mob_feels(&mut self, mob: &mut Mob, shot: &Shot, given: &Given, share: f32) {
+    /// Lets an animal or a monster feel an effect for some ticks, or if it does everything at once,
+    /// a share of it. For the undead, healing and hurting are the other way round.
+    pub(crate) fn mob_feels(
+        &mut self,
+        mob: &mut Mob,
+        shot: &Shot,
+        given: &Given,
+        share: f32,
+        ticks: u16,
+    ) {
         let heals = match given.kind {
             INSTANT_HEALTH => !mob.species.is_undead(),
             INSTANT_DAMAGE => mob.species.is_undead(),
-            _ => return,
+            kind => return mob.feel(kind, given.level, ticks),
         };
         let amount = at_once(heals, given.level, share);
         if heals {
@@ -248,7 +261,7 @@ impl<F: Flash> Game<'_, F> {
                             mob.fire = 0;
                         }
                         for given in potion.effects {
-                            game.mob_feels(mob, shot, given, share);
+                            game.mob_feels(mob, shot, given, share, ticks_of(given, share));
                         }
                     });
                 }

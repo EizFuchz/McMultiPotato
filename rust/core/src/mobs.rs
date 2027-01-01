@@ -10,10 +10,17 @@ use crate::{
     bytes::Put,
     difficulty::Difficulty,
     edits::{Failed, Flash},
+    effects::{Effects, MOST_OF_MOB},
     fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, Who, away_from, soften},
     game::{Game, MAX_PLAYERS, Mode, pack, write_sound},
     gear::{self, Gear},
-    generated::ids::{block, item::*, packet::play::clientbound, registry::*},
+    generated::ids::{
+        block,
+        effect::{FIRE_RESISTANCE, RESISTANCE},
+        item::*,
+        packet::play::clientbound,
+        registry::*,
+    },
     herds::{
         self, Climate, HERD, Home, NEW_BORN, Near, Record, Region, Species, new_animal, region_of,
         species_in,
@@ -441,10 +448,11 @@ pub struct Mob {
     /// What a monster shows about its plans. See [`mood`](crate::monsters::mood).
     pub(crate) mood: u8,
     /// How close a creeper is to exploding, in ticks, and [`LIT`](crate::monsters::LIT) if a player
-    /// lit it.
+    /// lit it. For a zombie, for how many ticks it has hit a door.
     pub(crate) swell: u8,
     /// Whether lightning has hit a creeper. It explodes twice as strongly then.
     pub is_charged: bool,
+    pub effects: Effects<MOST_OF_MOB>,
     /// What a monster wears and holds.
     pub gear: Gear,
     /// How likely it is that a zombie gets help when it is hurt, in half percents.
@@ -503,6 +511,7 @@ impl Mob {
             mood: 0,
             swell: 0,
             is_charged: false,
+            effects: Effects::default(),
             gear: Gear::default(),
             friends: 0,
             health: record.health,
@@ -558,7 +567,9 @@ impl Mob {
     }
 
     pub(crate) fn heal(&mut self, amount: f32) {
-        self.health = (self.health + amount).min(self.species.traits().health);
+        // The leaders of zombies have more than others.
+        let most = self.species.traits().health.max(self.health);
+        self.health = (self.health + amount).min(most);
     }
 
     pub(crate) fn size(&self) -> Size {
@@ -755,7 +766,7 @@ impl Mob {
                 true => [x / away, z / away],
                 false => self.yaw.way(),
             };
-            drive.speed = self.species.traits().pace * self.hurry();
+            drive.speed = self.species.traits().pace * self.hurry() * self.pace();
             const CLIMBS: f32 = 0.6;
             let is_close = away < (2.0 * size.half).max(1.0);
             if y > CLIMBS && is_close && self.jump_pause == 0 {
@@ -999,6 +1010,9 @@ impl<F: Flash> Game<'_, F> {
                 if mob.dying > DEATH {
                     return Ok(()); // it exploded
                 }
+                if mob.gear.breaks_doors {
+                    self.break_door(mob)?;
+                }
             }
             if !is_swimmer {
                 if ticks.is_multiple_of(2) && !matches!(mob.task, Task::Hunt(_)) {
@@ -1093,6 +1107,7 @@ impl<F: Flash> Game<'_, F> {
         mob.guard = mob.guard.saturating_sub(1);
         mob.fright = mob.fright.saturating_sub(1);
         mob.credit = mob.credit.saturating_sub(1);
+        self.mob_feels_on(mob)?;
         if mob.species.is_monster() {
             return Ok(());
         }
@@ -1406,7 +1421,9 @@ impl<F: Flash> Game<'_, F> {
             {
                 mobs.seeker = mob.id;
                 let start = mob.motion.spot.cell;
-                mobs.search.begin(start, goal, mob.size());
+                let breaks_doors =
+                    mob.gear.breaks_doors && self.clock.difficulty == Difficulty::Hard;
+                mobs.search.begin(start, goal, mob.size(), breaks_doors);
             }
         }
         let Progress::Found(route) = mobs.search.go_on(&mut self.world, SEARCH_EFFORT) else {
@@ -1702,9 +1719,21 @@ impl<F: Flash> Game<'_, F> {
         let amount = match kind {
             _ if armour.points == 0 => amount,
             DAMAGE_DROWN | DAMAGE_FALL | DAMAGE_IN_WALL | DAMAGE_MAGIC | DAMAGE_ON_FIRE
-            | DAMAGE_OUT_OF_WORLD => amount,
+            | DAMAGE_OUT_OF_WORLD | DAMAGE_WITHER => amount,
             _ => soften(amount, armour.points.into(), armour.toughness.into()),
         };
+        let is_fire = matches!(
+            kind,
+            DAMAGE_CAMPFIRE | DAMAGE_HOT_FLOOR | DAMAGE_IN_FIRE | DAMAGE_LAVA | DAMAGE_ON_FIRE
+        );
+        if is_fire && mob.effects.has(FIRE_RESISTANCE) {
+            return Ok(false);
+        }
+        let held = match kind {
+            DAMAGE_OUT_OF_WORLD => 0,
+            _ => mob.effects.level(RESISTANCE).min(5),
+        };
+        let amount = amount * (1.0 - 0.2 * f32::from(held));
         let is_guarded = mob.guard > GUARD / 2;
         let more = if is_guarded {
             amount - mob.last_harm

@@ -513,6 +513,13 @@ impl<F: Flash> Game<'_, F> {
         hits.min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
+    /// How long the effects of monsters' arrows last, in ticks.
+    const LASTS: u16 = 600;
+    /// The same for being seen by everyone.
+    const GLOWS: u16 = 200;
+    /// The effects of a potion on an arrow last for a part of the time.
+    const PART: u16 = 8;
+
     /// Lets an arrow hit someone. Returns whether they felt it.
     fn pierce(&mut self, shot: &mut Shot, target: Target) -> Result<bool, Failed> {
         /// Those who are hit by a burning arrow burn for this many ticks.
@@ -534,8 +541,14 @@ impl<F: Flash> Game<'_, F> {
                         if shot.fire > 0 {
                             mob.set_fire(BURNS);
                         }
+                        match shot.tip {
+                            Tip::Effect(kind) => mob.feel(kind, 1, Self::LASTS),
+                            Tip::Spectral => mob.feel(GLOWING, 1, Self::GLOWS),
+                            _ => {}
+                        }
                         for given in shot.potion().map_or(&[][..], |potion| potion.effects) {
-                            game.mob_feels(mob, shot, given, 1.0);
+                            let ticks = (given.ticks / Self::PART).max(1);
+                            game.mob_feels(mob, shot, given, 1.0, ticks);
                         }
                     }
                     Ok(felt)
@@ -562,19 +575,13 @@ impl<F: Flash> Game<'_, F> {
 
     /// Everything that an arrow does to a player besides hurting.
     fn feel_arrow(&mut self, slot: usize, shot: &Shot) {
-        /// Of the effects of monsters, in ticks.
-        const LASTS: u16 = 600;
-        /// Of being seen by everyone.
-        const GLOWS: u16 = 200;
-        /// The effects of a potion last for a part of the time.
-        const PART: u16 = 8;
         match shot.tip {
             Tip::Plain => {}
-            Tip::Effect(kind) => self.give_effect(slot, kind, 1, LASTS),
-            Tip::Spectral => self.give_effect(slot, GLOWING, 1, GLOWS),
+            Tip::Effect(kind) => self.give_effect(slot, kind, 1, Self::LASTS),
+            Tip::Spectral => self.give_effect(slot, GLOWING, 1, Self::GLOWS),
             Tip::Potion(_) => {
                 if let Some(potion) = shot.potion() {
-                    self.feel_part(slot, potion, 1.0, PART);
+                    self.feel_part(slot, potion, 1.0, Self::PART);
                 }
             }
         }
