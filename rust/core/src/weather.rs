@@ -354,7 +354,8 @@ impl<F: Flash> Game<'_, F> {
             return Ok(());
         }
         self.strike_at(target)?;
-        self.light_around(target)
+        self.light_around(target)?;
+        self.clean_copper(target)
     }
 
     /// Lets lightning strike, which hurts everyone there and lights a few fires.

@@ -699,3 +699,69 @@ fn wild_plants_can_stay() {
     let flowers = [AZURE_BLUET, CORNFLOWER, RED_TULIP, LILY_OF_THE_VALLEY];
     assert!(flowers.iter().all(|&flower| count(flower) > 0));
 }
+
+#[test]
+fn copper_weathers() {
+    let mut site = Site::new();
+    let block = site.put(0, 1, 2, COPPER_BLOCK);
+    let waxed = site.put(0, 3, -4, WAXED_COPPER_BLOCK);
+    let upper = with(COPPER_DOOR, Property::Tall, 0);
+    site.put(4, 1, -4, with(COPPER_DOOR, Property::Tall, 1));
+    site.put(4, 2, -4, upper);
+    let single = |kind: u16| Block::of(kind).default;
+    site.put(-4, 1, -4, with(COPPER_CHEST, Property::Chest, 1));
+    site.put(-3, 1, -4, with(COPPER_CHEST, Property::Chest, 2));
+    let ages = [
+        COPPER_BLOCK,
+        EXPOSED_COPPER,
+        WEATHERED_COPPER,
+        OXIDIZED_COPPER,
+    ];
+    let (mut turns, mut times) = (0, Vec::new());
+    for next in &ages[1..] {
+        while look(&site.game, block) != *next {
+            let now = look(&site.game, block);
+            assert!(ages.contains(&now));
+            site.turns(1);
+            turns += 1;
+            assert!(turns < 600, "{now} {times:?}");
+        }
+        times.push(turns);
+    }
+    // One in 23 turns to begin with, and one in 18 later, if it is alone.
+    assert!(turns > 15, "{times:?}");
+    site.turns(300);
+    assert_eq!(look(&site.game, block), OXIDIZED_COPPER);
+    assert_eq!(look(&site.game, waxed), WAXED_COPPER_BLOCK);
+    // Both halves of doors and chests go together.
+    let [lower, upper] = [1, 2].map(|y| site.look(4, y, -4));
+    assert_eq!([lower, upper].map(single), [OXIDIZED_COPPER_DOOR; 2]);
+    assert_eq!(
+        (get(lower, Property::Tall), get(upper, Property::Tall)),
+        (1, 0)
+    );
+    let halves = [-4, -3].map(|x| site.look(x, 1, -4));
+    assert_eq!(halves.map(single), [OXIDIZED_COPPER_CHEST; 2]);
+    assert_eq!(halves.map(|half| get(half, Property::Chest)), [1, 2]);
+}
+
+#[test]
+fn copper_waits_for_its_neighbours() {
+    let mut site = Site::new();
+    // The one in the middle is older, and the others keep it from going on.
+    for x in -2..=2 {
+        site.put(x, 1, 0, if x == 0 { EXPOSED_COPPER } else { COPPER_BLOCK });
+    }
+    let mut last = 0;
+    for _ in 0..3000 {
+        site.turns(1);
+        let ages = [-2, -1, 0, 1, 2].map(|x| mc_core::copper::age(site.look(x, 1, 0)).unwrap());
+        let (least, most) = (ages.iter().min().unwrap(), ages.iter().max().unwrap());
+        assert!(most - least <= 1, "{ages:?}");
+        last = *least;
+        if last == 3 {
+            break;
+        }
+    }
+    assert_eq!(last, 3);
+}

@@ -27,6 +27,7 @@ pub mod clouds;
 pub mod commands;
 pub mod confetti;
 pub mod containers;
+pub mod copper;
 pub mod crafting;
 pub mod deflate;
 pub mod difficulty;

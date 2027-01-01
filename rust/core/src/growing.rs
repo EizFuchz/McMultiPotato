@@ -10,6 +10,7 @@ use crate::{
         Block, Blocks, Direction, Draft, FALSE, Pos, Property, Rule, TRUE, flags, gives_shade,
         is_wet,
     },
+    copper::weathered,
     edits::{Failed, Flash, PLACES, place},
     game::{Game, show},
     generated::ids::{block::*, item},
@@ -111,6 +112,7 @@ fn has_turns(state: u16) -> bool {
         || is_cauldron(block)
         || block.get(state, Property::Stage).is_some()
         || changes.contains(&block.default)
+        || weathered(state).is_some()
 }
 
 /// The highest age of a crop that needs farmland, if it is one.
@@ -464,6 +466,7 @@ impl<F: Flash> Game<'_, F> {
                 Ok(())
             }
             _ if is_cauldron(block) => self.fill_cauldron(at, state),
+            _ if weathered(state).is_some() => self.weather_copper(at, state),
             _ if block.get(state, Property::Stage).is_some() => {
                 let is_time = self.random.below(7) == 0;
                 if is_time && self.world.is_lit(at.next(Direction::Up), LIGHT)? {

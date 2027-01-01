@@ -320,3 +320,28 @@ fn lightning_charges_creepers() {
     let lost = lost.count();
     assert!(lost > 40, "only {lost} blocks"); // ordinary ones break about 20
 }
+
+#[test]
+fn lightning_cleans_copper() {
+    let mut site = rainy("weather thunder");
+    let roof: Vec<At> = (-4..=4)
+        .flat_map(|dx| (-4..=4).map(move |dz| (dx, dz)))
+        .map(|(dx, dz)| site.beside(dx, 15, dz))
+        .collect();
+    roof.iter()
+        .for_each(|&at| put(&site.game, at, OXIDIZED_COPPER));
+    let struck = site.beside(2, 15, 1);
+    let packets = strike(&mut site, struck);
+    assert_eq!(bolts(&packets).len(), 1);
+    assert_eq!(look(&site.game, struck), COPPER_BLOCK, "all at once");
+    let sparks = packets.iter().filter(|p| p.0 == clientbound::LEVEL_EVENT);
+    let sparks = sparks.filter(|(_, contents)| Reader(contents).i32() == Some(3002));
+    assert!(
+        (3..=40).contains(&sparks.count()),
+        "3 to 5 ways with up to 8 steps"
+    );
+    let cleaner = roof
+        .iter()
+        .filter(|&&at| look(&site.game, at) != OXIDIZED_COPPER);
+    assert!((2..=40).contains(&cleaner.count()));
+}

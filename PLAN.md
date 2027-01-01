@@ -46,7 +46,8 @@ Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly al
 | All ores, as in the original | The eight ores of the Overworld are there, but each only appears once a block next to it is removed. Ores that are visible in caves are for the ESP32-S31 |
 | Far terrain with Distant Horizons | Works with the mod in the client, as far as players have explored |
 | Granite, diorite, andesite and tuff | Possible in the same way as ores. But everything that appears takes space in the storage |
-| Recipe book, advancements, cats and wolves, hoppers, copper golems and copper that weathers | larger steps, which may still fit |
+| Copper that weathers | **done in v0.8.1**, see below |
+| Recipe book, advancements, cats and wolves, hoppers, copper golems | larger steps, which may still fit |
 | Landscape as in newer versions: higher mountains, fewer small lakes, ravines, large ore veins, amethyst | for the ESP32-S31. Other heights don't match what was built in existing worlds, so this needs a new world |
 | Dungeons, mineshafts, trial chambers, villagers | for the ESP32-S31 |
 | The right skins | for the ESP32-S31. The server has to get them from Mojang over an encrypted connection, which needs about as much memory as is free here |
@@ -106,6 +107,8 @@ A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies
 - **Zombies with a spear** run at players from 10 blocks away, go back a few blocks, and run again. After 12 seconds they rest. Each hit costs about 5 half hearts on normal, and more if the player runs towards them.
 
 Two simulated players on board 1 lost 3 half hearts to a stab and 6 to a charge. The original client's own code reads the 68 packets that were recorded there. Nobody has looked at it with a real client yet. This takes 64 bytes of memory and 9 KB of the firmware.
+
+**Copper weathers** by the original's rules (`rust/core/src/copper.rs`): all 15 kinds of things made of it, in three steps, unless they are waxed. Copper waits for younger copper up to 4 blocks away, and old copper around it makes it faster. A single block takes about 20 minutes of playing nearby for each step if nothing is around it, and large roofs take many hours. Both halves of doors and chests change together. Lightning cleans the copper that it strikes and some around it. Axes and honeycombs worked before. All of it is only tested on the PC so far. It takes no more memory and 3 KB of the firmware.
 
 **Small wishes from the playtest:**
 

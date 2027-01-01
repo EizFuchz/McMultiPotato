@@ -655,20 +655,25 @@ impl<'a, W: Blocks> Draft<'a, W> {
     /// Lets a tool turn a block into another one, if that works from this side.
     pub fn change(&mut self, click: &Click, &Change(from, to, way): &Change) {
         let at = click.at;
-        let state = self.block(at);
         match way {
-            Way::Alike => {
-                let chest = self.other_half_of_chest(at, state).map(|half| half.0);
-                let other = self.partner(at, state).or(chest);
-                for at in [Some(at), other].into_iter().flatten() {
-                    let state = self.block(at);
-                    self.set(at, state - from + to);
-                }
-            }
+            Way::Alike => return self.turn_into(at, &Change(from, to, way)),
             Way::Open if click.face == Down || self.block(at.next(Up)) != AIR => return,
             Way::Open | Way::Roots => {
                 self.set(at, to);
             }
+        }
+        self.settle();
+    }
+
+    /// Turns a block into one with the same properties, together with the other half of a door or
+    /// chest.
+    pub fn turn_into(&mut self, at: Pos, &Change(from, to, _): &Change) {
+        let state = self.block(at);
+        let chest = self.other_half_of_chest(at, state).map(|half| half.0);
+        let other = self.partner(at, state).or(chest);
+        for at in [Some(at), other].into_iter().flatten() {
+            let state = self.block(at);
+            self.set(at, state - from + to);
         }
         self.settle();
     }
