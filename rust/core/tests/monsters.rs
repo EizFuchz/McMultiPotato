@@ -63,9 +63,10 @@ fn summon(site: &mut Site, species: Species, at: At) -> Mob {
 }
 
 fn kill(site: &mut Site, mob: &Mob) {
+    let before = site.game.borrow().clock.difficulty.name();
     site.client.command("difficulty peaceful");
     site.client.wait(11);
-    site.client.command("difficulty normal");
+    site.client.command(&format!("difficulty {before}"));
     assert!(now(&site.game, mob).is_none());
 }
 
@@ -149,7 +150,7 @@ fn time_passes_and_is_remembered() {
 
     let site = Site::on(&flash);
     let clock = site.game.borrow().clock;
-    assert!((13_000..13_500).contains(&clock.of_day()) && clock.peaceful);
+    assert!((13_000..13_500).contains(&clock.of_day()) && clock.difficulty.is_peaceful());
 }
 
 #[test]
@@ -836,6 +837,185 @@ fn a_peaceful_world_heals() {
     site.client.click(site.beside(2, 0, 0), UP, [0.5, 1.0, 0.5]);
     assert!(monsters(&site.game).is_empty());
     assert_eq!(site.slot(36).count, 1);
+}
+
+/// Everything that hurts the player while some ticks pass: the kind and how much.
+fn wounds(site: &mut Site, ticks: u32) -> Vec<(i32, f32)> {
+    let own = with(site, |p| p.id);
+    let mut all = Vec::new();
+    for _ in 0..ticks {
+        with(site, |p| (p.body.health, p.body.food) = (20.0, 17));
+        let packets = site.client.wait(1);
+        let lost = 20.0 - with(site, |p| p.body.health);
+        all.extend(harm(&packets, own).first().map(|&kind| (kind, lost)));
+    }
+    all
+}
+
+#[test]
+fn monsters_hurt_more_when_it_is_hard() {
+    let mut site = night();
+    for (difficulty, number, expected) in [("easy", 1, 2.5), ("normal", 2, 3.0), ("hard", 3, 4.5)] {
+        site.client.command(&format!("difficulty {difficulty}"));
+        let told = site.client.read();
+        let mut told = find(&told, clientbound::CHANGE_DIFFICULTY).unwrap();
+        assert_eq!((told.varint(), told.0), (Some(number), &[1][..]));
+        let at = site.beside(2, 0, 0);
+        let zombie = summon(&mut site, Species::Zombie, at);
+        let blows = wounds(&mut site, 60);
+        assert!(!blows.is_empty());
+        let fits = |&(kind, lost): &(i32, f32)| kind == DAMAGE_MOB_ATTACK && lost == expected;
+        assert!(blows.iter().all(fits), "{difficulty}: {blows:?}");
+        kill(&mut site, &zombie);
+        // Nothing else cares about it.
+        let cactus = site.beside(0, 1, 0);
+        put(&site.game, cactus, block::CACTUS);
+        let pricks = wounds(&mut site, 30);
+        assert!(!pricks.is_empty());
+        let fits = |&(kind, lost): &(i32, f32)| kind == DAMAGE_CACTUS && lost == 1.0;
+        assert!(pricks.iter().all(fits), "{difficulty}: {pricks:?}");
+        put(&site.game, cactus, block::AIR);
+        site.client.wait(20);
+    }
+}
+
+#[test]
+fn husks_are_more_dangerous_when_the_world_is_old() {
+    // At first 0.75, 1.5 and 2.25, and after 64 days with a full moon 1.125, 2.5 and 3.75.
+    for (difficulty, days, expected) in [
+        ("easy", 0, None),
+        ("easy", 64, Some(140)),
+        ("normal", 0, Some(140)),
+        ("normal", 64, Some(280)),
+        ("hard", 0, Some(280)),
+        ("hard", 64, Some(420)),
+    ] {
+        let mut site = night();
+        for _ in 0..days {
+            let clock = &mut site.game.borrow_mut().clock;
+            clock.set(0);
+            clock.set(18_000);
+        }
+        site.client.command(&format!("difficulty {difficulty}"));
+        let at = site.beside(2, 0, 0);
+        summon(&mut site, Species::Husk, at);
+        let is_hit = (0..60).any(|_| !wounds(&mut site, 1).is_empty());
+        assert!(is_hit);
+        let effect = with(&site, |p| p.effects.0[0]);
+        let left = with(&site, |p| p.effects.has(effect::HUNGER)).then_some(effect.left);
+        let near = |left: u32, all: u32| (all - 2..=all).contains(&left);
+        let fits = match (left, expected) {
+            (Some(left), Some(all)) => near(u32::from(left), all),
+            (left, all) => left.is_none() && all.is_none(),
+        };
+        assert!(fits, "{difficulty}, {days} days: {left:?}");
+    }
+}
+
+#[test]
+fn skeletons_shoot_more_often_when_it_is_hard() {
+    let mut shots = [0; 3];
+    for (difficulty, count) in ["easy", "normal", "hard"].into_iter().zip(&mut shots) {
+        let mut site = night();
+        runway(&site, 12);
+        site.client.command(&format!("difficulty {difficulty}"));
+        let at = site.beside(9, 0, 0);
+        summon(&mut site, Species::Skeleton, at);
+        for _ in 0..600 {
+            with(&site, |p| p.body.health = 20.0);
+            let packets = site.client.wait(1);
+            *count += usize::from(sounds(&packets).contains(&SOUND_SKELETON_SHOOT));
+        }
+    }
+    // It draws the bow for 20 ticks, and waits for 40, or 20 on hard.
+    let [easy, normal, hard] = shots;
+    println!("{shots:?}");
+    assert!(
+        easy.abs_diff(normal) <= 1 && (8..=10).contains(&normal),
+        "{shots:?}"
+    );
+    assert!((12..=15).contains(&hard), "{shots:?}");
+}
+
+#[test]
+fn zombies_get_help_when_it_is_hard() {
+    let calls = |difficulty: &str| {
+        let mut site = night();
+        for dx in -4..=42 {
+            for dz in -24..=24 {
+                put(&site.game, site.beside(dx, 0, dz), block::STONE);
+            }
+        }
+        let mut help = 0;
+        site.client.command(&format!("difficulty {difficulty}"));
+        for _ in 0..4 {
+            let at = site.beside(2, 0, 0);
+            let zombie = summon(&mut site, Species::Zombie, at);
+            let mut all = vec![zombie.id];
+            for _ in 0..6 {
+                with(&site, |p| p.body.health = 20.0);
+                let Some(hurt) = now(&site.game, &zombie) else {
+                    break;
+                };
+                for mob in site.game.borrow_mut().mobs.monsters_mut() {
+                    mob.friends = 200;
+                }
+                // No others come by themselves in between.
+                site.game.borrow_mut().mobs.monster_limit = MAX_MONSTERS;
+                site.client
+                    .write(serverbound::ATTACK, |p| p.varint(hurt.id.into()));
+                site.client.write(serverbound::PUNCH, |_| {});
+                site.client.read();
+                site.game.borrow_mut().mobs.monster_limit = 0;
+                let caller = now(&site.game, &zombie).unwrap();
+                let came = monsters(&site.game).len() > all.len();
+                assert_eq!(caller.friends, if came { 190 } else { 200 });
+                for mob in monsters(&site.game) {
+                    if !all.contains(&mob.id) {
+                        all.push(mob.id);
+                        help += 1;
+                        assert_eq!(mob.species, Species::Zombie);
+                        let far = away(&site, &mob);
+                        assert!((7.0..57.0).contains(&far), "{far}");
+                        assert!(!(10..100).contains(&mob.friends), "it gets less help");
+                    }
+                }
+                site.client.wait(12);
+            }
+            kill(&mut site, &zombie);
+        }
+        help
+    };
+    assert_eq!(calls("normal"), 0);
+    let help = calls("hard");
+    println!("{help} came");
+    assert!(help >= 4, "{help}");
+}
+
+#[test]
+fn the_difficulty_is_remembered() {
+    for difficulty in ["easy", "hard", "normal", "peaceful"] {
+        let flash = Ram::new();
+        let mut site = Site::on(&flash);
+        site.client.command("gamerule keep_inventory true");
+        site.client.command(&format!("difficulty {difficulty}"));
+        drop(site);
+        let mut site = Site::on(&flash);
+        let clock = site.game.borrow().clock;
+        assert_eq!(clock.difficulty.name(), difficulty);
+        assert!(clock.keep_inventory && clock.locator_bar);
+        site.client.read();
+        site.client.command("difficulty");
+        let told = site.client.read();
+        let chat = find(&told, clientbound::SYSTEM_CHAT).unwrap().0;
+        let text = String::from_utf8_lossy(chat);
+        assert!(text.contains(difficulty), "{text}");
+        assert!(find(&told, clientbound::CHANGE_DIFFICULTY).is_none());
+        site.client.command("difficulty deadly");
+        let told = site.client.read();
+        assert_eq!(count(&told, clientbound::SYSTEM_CHAT), 1);
+        assert_eq!(site.game.borrow().clock.difficulty.name(), difficulty);
+    }
 }
 
 fn interact(client: &mut TestClient, mob: &Mob) {

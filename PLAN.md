@@ -41,10 +41,10 @@ Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly al
 
 | What | Where it stands |
 |---|---|
-| Keep the inventory after death, sugar cane that is always one block high, kelp farms, players who float above their beds, a bar that shows where the other players are, protection right after joining | **done in v0.8.1**, see below |
+| Keep the inventory after death, sugar cane that is always one block high, kelp farms, players who float above their beds, a bar that shows where the other players are, protection right after joining, easy and hard | **done in v0.8.1**, see below |
 | All ores, as in the original | The eight ores of the Overworld are there, but each only appears once a block next to it is removed. Ores that are visible in caves are for the ESP32-S31 |
 | Far terrain with Distant Horizons | Works with the mod in the client, as far as players have explored |
-| Easy and hard, creepers with confetti instead of damage, leaf litter, too many animals in one place hurt each other, a whitelist, a choice of world seeds | **small steps for the current board** |
+| Creepers with confetti instead of damage, leaf litter, too many animals in one place hurt each other, a whitelist, a choice of world seeds | **small steps for the current board** |
 | Granite, diorite, andesite and tuff | Possible in the same way as ores. But everything that appears takes space in the storage |
 | Recipe book, advancements, cats and wolves, hoppers, copper golems and copper that weathers | larger steps, which may still fit |
 | Landscape as in newer versions: higher mountains, fewer small lakes, ravines, large ore veins, amethyst | for the ESP32-S31. Other heights don't match what was built in existing worlds, so this needs a new world |
@@ -69,6 +69,22 @@ Not released.
 **A bar above the hotbar shows in which directions the other players are**, as in the original. Up to 8 chunks away, clients hear of each block that someone walks, farther away only of the chunk, and beyond 332 blocks only of the direction, in steps of half a degree. Whoever sneaks, is invisible, or wears a carved pumpkin or a head is not on it. `/gamerule locator_bar false` turns it off for everyone. This takes 272 bytes of memory and 2 KB of the firmware. Two simulated players tried it on board 1, and the original client's own code reads the 48 packets that were recorded there. Nobody has looked at it with a real client yet.
 
 **Nothing can hurt players who have just joined**, until 5 seconds after their client has loaded the world, or until they hit someone. In the original, this ends as soon as the world is loaded, and after 3 seconds at the latest. Clients wait for up to 30 seconds, and so does the server now. Simulated players who joined in lava on board 1 were first hurt 5.4 seconds after they had loaded, and after 30 seconds if they never said so. For players who come back to life, the original's rule still applies.
+
+**`/difficulty easy` and `/difficulty hard`** exist besides `peaceful` and `normal`. Without one of them, the command says what applies. These things depend on it, with the original's numbers:
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| A zombie's hit, in half hearts | 2.5 | 3 | 4.5 |
+| What the same arrow or explosion does to players, compared to normal | about half | | half as much again |
+| Hunger takes players down to | 5 hearts | half a heart | death |
+| Skeletons wait between two shots | 2 s | 2 s | 1 s |
+| Skeletons aim | badly | better | well |
+| Lightning lights fires | no | yes | yes |
+| Zombies that are hurt may get help from a new one | no | no | yes |
+
+Fire also spreads more easily the harder it is. Hits of burning zombies and husks last longer on hard, and when the world is old, above all at full moon. The original also counts how long players have been in each place, which nobody remembers here.
+
+**Still missing from hard:** monsters with armour and better weapons, zombies that break doors, and spiders with effects. A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies, and the board still knew the difficulty after a restart. The rest is tested on the PC, and nobody has played it with a real client yet. All of this takes 240 bytes of memory and 2 KB of the firmware. Versions before this one take an easy or hard world for a peaceful one.
 
 **From the playtest:**
 
@@ -543,7 +559,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **Explosions** hurt and push everyone around, break blocks as far as these allow it, and empty chests.
 - **They drop** what they do in the original game, the rare things only if a player had to do with it.
 - **There are day and night now.** The time is stored, and only goes on while someone plays. `/time set day`, `noon`, `night`, `midnight` or a number changes it.
-- **`/difficulty peaceful`** removes all monsters, heals players and keeps them fed. `/difficulty normal` brings them back.
+- **`/difficulty peaceful`** removes all monsters, heals players and keeps them fed. `/difficulty normal` brings them back. Since v0.8.1, there are `easy` and `hard` too.
 - **Spawn eggs** work for all four, but not in a peaceful world.
 
 What is missing: most other monsters, weapons and armour for zombies, and fights among monsters. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit before v0.8.0.
@@ -674,7 +690,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **Farmland** gets wet from water within 4 blocks and dries out without it. Jumping on it tramples it. Grass spreads to dirt, and dies under blocks.
 - **Oak, birch, jungle and spruce saplings** become trees. Leaves drop saplings, and short grass drops wheat seeds.
 - **Bone meal** works on all of these, and on grass, where it makes grass and flowers grow.
-- **Hunger takes players down to half a heart**, like on normal difficulty, now that there is something to eat.
+- **Hunger takes players down to half a heart** on normal difficulty, now that there is something to eat.
 
 What is missing: only blocks that somebody placed or changed grow, not the plants of the generated world. Carrots, potatoes and bone meal only come from creative mode so far. The other saplings, large trees from four saplings, bamboo, kelp, vines and mushrooms don't grow. Light from the sky only falls straight down here, and light from torches goes through walls.
 

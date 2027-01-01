@@ -252,6 +252,17 @@ impl<F: Flash> Game<'_, F> {
         if !player.is_prey(ticks) {
             return false;
         }
+        // Like in the original, an arrow is as harmful as ever when the monster is gone.
+        let is_by_monster = by.is_some_and(|foe| {
+            let is_there = || self.mobs.index(foe.id as u16).is_some();
+            matches!(foe.who, Who::Monster(_)) && (cause != Cause::Arrow || is_there())
+        });
+        if is_by_monster || cause == Cause::Explosion {
+            amount = self.clock.difficulty.scale(amount);
+            if amount <= 0.0 {
+                return false;
+            }
+        }
         if cause.is_fire() && player.effects.has(FIRE_RESISTANCE) {
             return false;
         }

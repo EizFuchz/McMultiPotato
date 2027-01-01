@@ -6,6 +6,7 @@
 use crate::{
     bytes::{Put, Writer},
     clock::{self, Rule},
+    difficulty::Difficulty,
     edits::{Failed, Flash},
     game::{Game, Mode, Player},
     generated::ids::{
@@ -19,8 +20,8 @@ use crate::{
 
 const HELP: &str = "There is only /gamemode survival or creative, /tp to a player or place, /kill, \
                     /time set day, noon, night or midnight, /weather clear, rain or thunder, \
-                    /difficulty peaceful or normal, /effect give @s or clear, /xp add @s, and \
-                    /gamerule keep_inventory or locator_bar true or false";
+                    /difficulty peaceful, easy, normal or hard, /effect give @s or clear, \
+                    /xp add @s, and /gamerule keep_inventory or locator_bar true or false";
 
 /// The effects that make a difference here.
 const EFFECTS: [u8; 27] = [
@@ -60,7 +61,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
     const REST: u8 = 2;
     const COMPLETE: u8 = 4;
     /// The place of the first name of an effect in the list.
-    const NAMES: usize = 35;
+    const NAMES: usize = 37;
     const PLAYER: &str = "destination";
     const PLACE: &str = "location";
     /// Each with the numbers of the words that can follow.
@@ -75,7 +76,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
         (WORD | COMPLETE, &[], "noon"),
         (WORD | COMPLETE, &[], "night"),
         (WORD | COMPLETE, &[], "midnight"),
-        (WORD, &[12, 13], "difficulty"),
+        (WORD | COMPLETE, &[12, 35, 13, 36], "difficulty"),
         (WORD | COMPLETE, &[], "peaceful"),
         (WORD | COMPLETE, &[], "normal"),
         (WORD, &[15, 16], "effect"),
@@ -99,6 +100,8 @@ pub(crate) fn write_commands(out: &mut Writer) {
         (WORD | COMPLETE, &[], "true"),
         (WORD | COMPLETE, &[], "false"),
         (WORD | COMPLETE, &[32, 33], "locator_bar"),
+        (WORD | COMPLETE, &[], "easy"),
+        (WORD | COMPLETE, &[], "hard"),
     ];
     const BEFORE_NAMES: usize = 16;
     const LAST: u8 = (NAMES + EFFECTS.len()) as u8;
@@ -189,14 +192,20 @@ pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Resu
             };
             travel(game, slot, words)?
         }
-        ("difficulty", "peaceful") => {
-            game.set_peaceful(true)?;
+        ("difficulty", "") => {
+            let difficulty = game.clock.difficulty;
+            if let Some(player) = &mut game.players[slot] {
+                player.hint = Some(difficulty.meaning());
+            }
             true
         }
-        ("difficulty", "normal") => {
-            game.set_peaceful(false)?;
-            true
-        }
+        ("difficulty", name) => match Difficulty::of(name) {
+            Some(difficulty) => {
+                game.set_difficulty(difficulty)?;
+                true
+            }
+            None => false,
+        },
         ("gamerule", name) => match (Rule::of(name), next()) {
             (Some(rule), "") => {
                 let is_on = *game.clock.rule(rule);

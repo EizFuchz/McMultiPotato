@@ -9,6 +9,7 @@ use common::{
 use mc_core::{
     blocks::Direction,
     bytes::{Put, Reader},
+    difficulty::Difficulty,
     experience::{Experience, MAX_ORBS, Orb},
     generated::ids::{
         block, item,
@@ -360,7 +361,7 @@ fn the_dead_keep_everything_if_the_world_says_so() {
     drop(site);
     let mut site = Site::on(&flash);
     let clock = site.game.borrow().clock;
-    assert!(clock.keep_inventory && !clock.peaceful);
+    assert!(clock.keep_inventory && clock.difficulty == Difficulty::Normal);
     assert!(clock.of_day().abs_diff(before.of_day()) < 200);
     assert!(has_all(&site));
 

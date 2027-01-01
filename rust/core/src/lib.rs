@@ -28,6 +28,7 @@ pub mod commands;
 pub mod containers;
 pub mod crafting;
 pub mod deflate;
+pub mod difficulty;
 pub mod edits;
 pub mod effects;
 pub mod experience;

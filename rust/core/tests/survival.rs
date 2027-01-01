@@ -423,6 +423,13 @@ fn hunger_healing_and_eating() {
     set(&site, 20.0, 0, 0.0);
     site.client.wait(80 * 22);
     assert_eq!(site.health(), (1.0, 0), "hunger does not kill");
+    site.client.command("difficulty easy");
+    set(&site, 20.0, 0, 0.0);
+    site.client.wait(80 * 22);
+    assert_eq!(site.health(), (10.0, 0), "it even leaves half of it");
+    site.client.command("difficulty hard");
+    site.client.wait(80 * 11);
+    assert_eq!(site.health().0, 0.0, "it kills when it is hard");
 }
 
 #[test]

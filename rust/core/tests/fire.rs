@@ -296,9 +296,13 @@ fn lightning_lights_fires() {
     // One where it strikes, and others where they hit the ground: 1 in 3 of the four tries.
     assert!((30..60).contains(&fires), "{fires} from 20 bolts");
 
-    site.client.command("difficulty peaceful");
-    game(&site, |game| game.strike_near([x, z]).unwrap());
-    assert_eq!(count(&site, site.floor, 3, is_burning), 0);
+    for difficulty in ["peaceful", "easy"] {
+        site.client.command(&format!("difficulty {difficulty}"));
+        for _ in 0..5 {
+            game(&site, |game| game.strike_near([x, z]).unwrap());
+            assert_eq!(count(&site, site.floor, 3, is_burning), 0);
+        }
+    }
 }
 
 #[test]

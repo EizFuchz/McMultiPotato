@@ -8,6 +8,7 @@ use crate::{
     blocks::{Blocks, Direction, Pos},
     body::{Cause, is_wall},
     bytes::Put,
+    difficulty::Difficulty,
     edits::{Failed, Flash},
     fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, Who, away_from, soften},
     game::{Game, MAX_PLAYERS, Mode, pack, write_sound},
@@ -443,6 +444,8 @@ pub struct Mob {
     pub(crate) swell: u8,
     /// Whether lightning has hit a creeper. It explodes twice as strongly then.
     pub is_charged: bool,
+    /// How likely it is that a zombie gets help when it is hurt, in half percents.
+    pub friends: u8,
     pub health: f32,
     /// In ticks. See [`Record::age`].
     pub age: i16,
@@ -496,6 +499,7 @@ impl Mob {
             mood: 0,
             swell: 0,
             is_charged: false,
+            friends: 0,
             health: record.health,
             age: record.age,
             home,
@@ -835,8 +839,13 @@ impl Mobs {
         self.list[MAX_ANIMALS..].iter().flatten()
     }
 
-    pub(crate) fn monsters_mut(&mut self) -> impl Iterator<Item = &mut Mob> {
+    pub fn monsters_mut(&mut self) -> impl Iterator<Item = &mut Mob> {
         self.list[MAX_ANIMALS..].iter_mut().flatten()
+    }
+
+    /// The monster in this place of the list.
+    pub(crate) fn monster_mut(&mut self, place: usize) -> Option<&mut Mob> {
+        self.list[place].as_mut()
     }
 
     fn free_in(&self, mut places: core::ops::Range<usize>) -> Option<usize> {
@@ -914,7 +923,7 @@ mod event {
 }
 
 impl<F: Flash> Game<'_, F> {
-    fn people(&self) -> People {
+    pub(crate) fn people(&self) -> People {
         let mut people = [None; MAX_PLAYERS];
         for (slot, (person, player)) in people.iter_mut().zip(self.players.iter()).enumerate() {
             let player = player.as_ref().filter(|player| player.death.is_none());
@@ -1718,6 +1727,9 @@ impl<F: Flash> Game<'_, F> {
                 mob.motion.knock(KNOCK, away);
             }
         }
+        if mob.friends > 0 && self.clock.difficulty == Difficulty::Hard {
+            self.call_friend(mob, by)?;
+        }
         if mob.health > 0.0 {
             if is_monster && let Some(foe) = by {
                 self.provoke(mob, foe.id);
@@ -1982,11 +1994,11 @@ impl<F: Flash> Game<'_, F> {
             let place = self
                 .mobs
                 .free_for_monster()
-                .filter(|_| !self.clock.peaceful);
+                .filter(|_| !self.clock.difficulty.is_peaceful());
             if let Some(place) = place {
                 self.add_monster(place, species, at);
             } else if let Some(player) = &mut self.players[slot] {
-                player.hint = Some(match self.clock.peaceful {
+                player.hint = Some(match self.clock.difficulty.is_peaceful() {
                     true => "Monsters disappear at once in a peaceful world",
                     false => "There are too many monsters around already",
                 });

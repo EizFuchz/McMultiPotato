@@ -8,6 +8,7 @@ use common::{
 };
 use mc_core::{
     bytes::{Put, Reader},
+    difficulty::Difficulty,
     game::Player,
     generated::ids::{
         block, item,
@@ -197,7 +198,7 @@ fn the_world_can_do_without_the_bar() {
     drop(pair);
     let mut pair = Pair::on(&flash);
     let clock = pair.site.game.borrow().clock;
-    assert!(!clock.locator_bar && !clock.keep_inventory && !clock.peaceful);
+    assert!(!clock.locator_bar && !clock.keep_inventory && clock.difficulty == Difficulty::Normal);
     assert_eq!(pair.goes_to(above(pair.site.beside(3, 0, 0))), []);
     pair.other.command("gamerule locatorBar true");
     let (x, y, z) = pair.site.beside(3, 1, 0);

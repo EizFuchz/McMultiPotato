@@ -54,7 +54,10 @@ fn clients_can_complete_commands() {
     assert_eq!(after(&["gamerule"]), ["keep_inventory", "locator_bar"]);
     assert_eq!(after(&["gamerule", "locator_bar"]), ["true", "false"]);
     assert_eq!(after(&["gamerule", "keep_inventory"]), ["true", "false"]);
-    assert_eq!(after(&["difficulty"]), ["peaceful", "normal"]);
+    assert_eq!(
+        after(&["difficulty"]),
+        ["peaceful", "easy", "normal", "hard"]
+    );
     assert_eq!(after(&["tp"]), ["destination", "location"]);
     assert!(after(&["effect", "give", "@s"]).contains(&"speed"));
 }

@@ -1,15 +1,15 @@
 //! Monsters: how they appear in the dark, hunt players, and burn in the sun.
 //!
-//! The rules and numbers are those of the original game at normal difficulty. There are far fewer
-//! of them than there, so they stay closer to the players. Nothing about them is stored: they are
-//! gone when nobody is near.
+//! The rules and numbers are those of the original game. There are far fewer of them than there, so
+//! they stay closer to the players. Nothing about them is stored: they are gone when nobody is near.
 
 use crate::{
     blasts::CREEPER,
     blocks::{Block, Blocks, Direction, Pos, flags},
     body::Cause,
+    difficulty::Difficulty,
     edits::{Chunk, Failed, Flash},
-    fighting::{Foe, Who},
+    fighting::{Foe, Target, Who},
     game::{Game, MAX_PLAYERS},
     generated::ids::{
         block::AIR,
@@ -159,7 +159,7 @@ impl<F: Flash> Game<'_, F> {
         let away = players.map(|player| mob.motion.spot.square_to(&Spot::new(player.at)));
         let nearest_one = away.fold(f32::MAX, f32::min);
         let is_bored = mob.idle > LONG && nearest_one > FAR * FAR;
-        let leaves = self.clock.peaceful || nearest_one > GONE * GONE;
+        let leaves = self.clock.difficulty.is_peaceful() || nearest_one > GONE * GONE;
         if leaves || is_bored && self.random.below(80) == 0 {
             return Ok(false);
         }
@@ -270,6 +270,52 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
+    /// Lets another zombie appear somewhere near one that was hurt, if it is lucky.
+    #[inline(never)]
+    pub(crate) fn call_friend(&mut self, mob: &mut Mob, by: Option<&Foe>) -> Result<(), Failed> {
+        const TRIES: usize = 50;
+        const NEAR: u32 = 7;
+        const FAR: u32 = 40;
+        const NEAREST: f32 = 7.0;
+        /// Neither of them gets help so easily any more.
+        const LESS: u8 = 10;
+        if self.random.below(200) >= mob.friends.into() {
+            return Ok(());
+        }
+        let people = self.people();
+        let prey = |person: &&Person| match mob.task {
+            Task::Hunt(hunt) => usize::from(hunt.slot) == person.slot,
+            _ => by.is_some_and(|foe| self.id_of(Target::Player(person.slot)) == Some(foe.id)),
+        };
+        let mut all = people.iter().flatten();
+        let (Some(&prey), Some(place)) = (all.find(prey), self.mobs.free_for_monster()) else {
+            return Ok(());
+        };
+        let from = mob.motion.spot.cell;
+        for _ in 0..TRIES {
+            let mut away = || {
+                let far = NEAR + self.random.below(FAR - NEAR + 1);
+                far as i32 * (self.random.below(3) as i32 - 1)
+            };
+            let at = Pos {
+                x: from.x + away(),
+                y: from.y + away(),
+                z: from.z + away(),
+            };
+            if !self.can_stand(at) || !self.is_haunted(at, mob.species, &people, NEAREST)? {
+                continue;
+            }
+            self.add_monster(place, mob.species, at);
+            if let Some(friend) = self.mobs.monster_mut(place) {
+                friend.start_hunting(prey.slot, Hunt::MEMORY);
+                friend.friends = friend.friends.saturating_sub(LESS);
+            }
+            mob.friends = mob.friends.saturating_sub(LESS);
+            break;
+        }
+        Ok(())
+    }
+
     /// Goes on with a hunt for one tick. Returns where the monster steps aside to.
     #[inline(never)]
     pub(crate) fn hunt(
@@ -366,17 +412,19 @@ impl<F: Flash> Game<'_, F> {
             let harm = mob.species.traits().harm;
             let foe = Self::foe(mob);
             let felt = self.hurt(person.slot, Cause::Monster, harm, Some(&foe));
+            let threat = self.clock.threat();
+            let whole = threat as u16;
             if felt
                 && mob.burns()
-                && self.random.below(100) < 45
+                && self.random.up_to(1.0) < threat * 0.3
                 && let Some(player) = &mut self.players[person.slot]
             {
                 const BURNS: u16 = 40;
-                player.body.fire = player.body.fire.max(BURNS);
+                player.body.fire = player.body.fire.max(BURNS * whole);
             }
-            if felt && mob.species == Species::Husk {
+            if felt && mob.species == Species::Husk && whole > 0 {
                 const HUNGRY: u16 = 140;
-                self.give_effect(person.slot, HUNGER, 1, HUNGRY);
+                self.give_effect(person.slot, HUNGER, 1, HUNGRY * whole);
             }
         }
         let leaps = mob.species == Species::Spider
@@ -441,8 +489,6 @@ impl<F: Flash> Game<'_, F> {
         const ENOUGH: i8 = 20;
         const LOST: i8 = -60;
         const DRAWN: u8 = 20;
-        const PAUSE: u8 = 40;
-        const LONG_PAUSE: u8 = 70;
         const TURNS: f32 = 30.0;
         let [x, y, z] = mob.motion.spot.to(&person.spot);
         let away = x * x + y * y + z * z;
@@ -473,7 +519,9 @@ impl<F: Flash> Game<'_, F> {
                 hunt.draws = 0;
             } else if hunt.sees && hunt.draws > DRAWN {
                 let is_slow = mob.species == Species::Parched;
-                (hunt.draws, hunt.pause) = (0, if is_slow { LONG_PAUSE } else { PAUSE });
+                let is_hard = self.clock.difficulty == Difficulty::Hard;
+                let pause = if is_slow { 70 } else { 40 } - if is_hard { 20 } else { 0 };
+                (hunt.draws, hunt.pause) = (0, pause);
                 self.shoot_at(mob, person);
             }
         } else if hunt.pause == 0 && hunt.watched >= LOST {
@@ -510,7 +558,8 @@ impl<F: Flash> Game<'_, F> {
 
     fn shoot_at(&mut self, mob: &Mob, person: &Person) {
         const SPEED: f32 = 1.6;
-        const SPREAD: f32 = 0.0172 * 6.0;
+        let difficulty = f32::from(self.clock.difficulty.number());
+        let spread = 0.0172 * (14.0 - 4.0 * difficulty);
         /// Where it aims at, from the feet.
         const CHEST: f32 = 0.6;
         let mut from = mob.motion.spot;
@@ -524,9 +573,9 @@ impl<F: Flash> Game<'_, F> {
             let mut part = || self.random.up_to(1.0);
             (part() - part()) * spread
         };
-        let speed = way.map(|c| (c / long + luck(SPREAD)) * SPEED);
+        let speed = way.map(|c| (c / long + luck(spread)) * SPEED);
         let mut shot = Shot::new(Kind::Arrow, mob.id, from, speed);
-        shot.harm = 2.0 + 0.22 + luck(0.574);
+        shot.harm = 2.0 + 0.11 * difficulty + luck(0.574);
         shot.tip = match mob.species {
             Species::Stray => Tip::Effect(SLOWNESS),
             Species::Parched => Tip::Effect(WEAKNESS),
@@ -543,7 +592,7 @@ impl<F: Flash> Game<'_, F> {
     pub(crate) fn bring_monsters(&mut self, people: &People) -> Result<(), Failed> {
         const EVERY: u32 = 4;
         const PACK: u8 = 4;
-        if self.clock.peaceful || !self.ticks.is_multiple_of(EVERY) {
+        if self.clock.difficulty.is_peaceful() || !self.ticks.is_multiple_of(EVERY) {
             return Ok(());
         }
         let Some(place) = self.mobs.free_for_monster() else {
@@ -580,7 +629,7 @@ impl<F: Flash> Game<'_, F> {
             };
             at = beside;
         }
-        if self.is_haunted(at, species, people)? {
+        if self.is_haunted(at, species, people, NEAREST)? {
             self.add_monster(place, species, at);
         } else if left + 1 == PACK {
             self.mobs.pack.left = 0;
@@ -640,6 +689,12 @@ impl<F: Flash> Game<'_, F> {
 
     pub(crate) fn add_monster(&mut self, place: usize, species: Species, at: Pos) {
         let is_young = species.is_zombie() && self.random.below(20) == 0;
+        // Where it is very dangerous, some zombies lead others.
+        let leads = species.is_zombie() && self.random.up_to(1.0) < 0.05 * self.clock.special();
+        let (more_health, more_friends) = match leads {
+            true => (2.0 + self.random.up_to(3.0), 100 + self.random.below(50)),
+            false => (1.0, 0),
+        };
         let record = Record {
             species,
             coat: Coat {
@@ -649,10 +704,16 @@ impl<F: Flash> Game<'_, F> {
             },
             spot: Spot::on(at),
             yaw: Turn(self.random.below(1 << 16) as u16),
-            health: species.traits().health,
+            health: species.traits().health * more_health,
             age: if is_young { NEW_BORN } else { 0 },
         };
         self.add(place, &record, crate::herds::Home::New);
+        if species.is_zombie() {
+            let friends = self.random.below(20) + more_friends;
+            if let Some(mob) = self.mobs.monster_mut(place) {
+                mob.friends = friends as u8;
+            }
+        }
     }
 
     /// Picks a place around a player where monsters might appear.
@@ -702,12 +763,18 @@ impl<F: Flash> Game<'_, F> {
         Ok(None)
     }
 
-    /// Whether a monster can appear somewhere.
-    fn is_haunted(&mut self, at: Pos, species: Species, people: &People) -> Result<bool, Failed> {
+    /// Whether a monster can appear somewhere, if no player is closer than `nearest`.
+    fn is_haunted(
+        &mut self,
+        at: Pos,
+        species: Species,
+        people: &People,
+        nearest: f32,
+    ) -> Result<bool, Failed> {
         let spot = Spot::on(at);
         let away = |person: &Person| person.spot.square_to(&spot);
-        let nearest = people.iter().flatten().map(away).fold(f32::MAX, f32::min);
-        if !(NEAREST * NEAREST..GONE * GONE).contains(&nearest) || !self.can_stand(at) {
+        let closest = people.iter().flatten().map(away).fold(f32::MAX, f32::min);
+        if !(nearest * nearest..GONE * GONE).contains(&closest) || !self.can_stand(at) {
             return Ok(false);
         }
         if species.needs_sky() && !self.world.sees_sky(at)? {

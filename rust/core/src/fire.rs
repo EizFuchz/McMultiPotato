@@ -8,6 +8,7 @@ use core::num::NonZeroU8;
 
 use crate::{
     blocks::{Block, Blocks, Direction, Pos, burning, flags, is_firm},
+    difficulty::Difficulty,
     edits::{Failed, Flash},
     game::Game,
     generated::ids::{
@@ -223,7 +224,7 @@ impl<F: Flash> Game<'_, F> {
         if !self.may_spread() {
             return Ok(());
         }
-        let eager = if self.clock.peaceful { 40 } else { 54 };
+        let eager = 40 + 7 * u32::from(self.clock.difficulty.number());
         let mut result = Ok(());
         for i in 0..3 * 3 * 6 {
             let (x, z, y) = (i / 18 - 1, i / 6 % 3 - 1, i % 6 - 1);
@@ -296,11 +297,11 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// Lets lightning light a few fires.
+    /// Lets lightning light a few fires, unless the world is peaceful or easy.
     #[inline(never)]
     pub(crate) fn light_around(&mut self, at: Pos) -> Result<(), Failed> {
         const TRIES: usize = 4;
-        if self.clock.peaceful {
+        if self.clock.difficulty < Difficulty::Normal {
             return Ok(());
         }
         let mut result = Ok(());

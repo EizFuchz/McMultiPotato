@@ -2,6 +2,7 @@
 
 use crate::{
     blocks::{Block, Blocks, Pos, flags, is_wet},
+    difficulty::Difficulty,
     generated::ids::{
         block::{
             BLACK_STAINED_GLASS, CACTUS, CAMPFIRE, CARVED_PUMPKIN, DIRT_PATH, FARMLAND, FIRE,
@@ -218,7 +219,7 @@ impl Body {
     }
 
     /// Lets one tick of hunger and healing pass. Returns what hurts, and how much.
-    pub fn digest(&mut self) -> Option<(Cause, f32)> {
+    pub fn digest(&mut self, difficulty: Difficulty) -> Option<(Cause, f32)> {
         const ROUND: f32 = 4.0;
         if self.exhaustion > ROUND {
             self.exhaustion -= ROUND;
@@ -246,8 +247,7 @@ impl Body {
         } else if self.food == 0 {
             if self.timer >= 80 {
                 self.timer = 0;
-                // Like at normal difficulty, hunger does not kill.
-                if self.health > 1.0 {
+                if self.health > difficulty.least_health() {
                     return Some((Cause::Hunger, 1.0));
                 }
             }

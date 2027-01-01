@@ -4,6 +4,7 @@
 
 use crate::{
     bytes::{Put, Writer},
+    difficulty::Difficulty,
     edits::{Edits, Failed, Flash, kept},
     generated::ids::{
         packet::play::clientbound::{CHANGE_DIFFICULTY, SET_TIME},
@@ -23,6 +24,8 @@ const PART_BITS: u32 = 15;
 const RULE_PEACEFUL: u16 = 1;
 const RULE_KEEP_INVENTORY: u16 = 2;
 const RULE_NO_LOCATOR_BAR: u16 = 4;
+const RULE_EASY: u16 = 8;
+const RULE_HARD: u16 = 16;
 
 /// Something that the original lets players decide with `/gamerule`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,8 +59,7 @@ impl Rule {
 pub struct Clock {
     /// Ticks since the first day began.
     time: u32,
-    /// Whether there are no monsters, and nobody goes hungry.
-    pub peaceful: bool,
+    pub difficulty: Difficulty,
     /// Whether the dead keep their items and experience.
     pub keep_inventory: bool,
     /// Whether clients show in which directions the other players are.
@@ -70,7 +72,7 @@ impl Clock {
     pub const fn new() -> Self {
         Self {
             time: 1000,
-            peaceful: false,
+            difficulty: Difficulty::Normal,
             keep_inventory: false,
             locator_bar: true,
             weather: Weather::new(),
@@ -95,7 +97,12 @@ impl Clock {
             .fold(0, |time: u32, part| (time << PART_BITS).wrapping_add(*part));
         Self {
             time,
-            peaceful: rules & RULE_PEACEFUL != 0,
+            difficulty: match rules {
+                _ if rules & RULE_PEACEFUL != 0 => Difficulty::Peaceful,
+                _ if rules & RULE_EASY != 0 => Difficulty::Easy,
+                _ if rules & RULE_HARD != 0 => Difficulty::Hard,
+                _ => Difficulty::Normal,
+            },
             keep_inventory: rules & RULE_KEEP_INVENTORY != 0,
             locator_bar: rules & RULE_NO_LOCATOR_BAR == 0,
             weather: Weather::from_numbers(weather, time),
@@ -106,7 +113,13 @@ impl Clock {
         let part =
             |number: u32| (self.time >> (number * PART_BITS)) as u16 & ((1 << PART_BITS) - 1);
         let rule = |is_on: bool, bit: u16| if is_on { bit } else { 0 };
-        let rules = rule(self.peaceful, RULE_PEACEFUL)
+        let difficulty = match self.difficulty {
+            Difficulty::Peaceful => RULE_PEACEFUL,
+            Difficulty::Easy => RULE_EASY,
+            Difficulty::Normal => 0,
+            Difficulty::Hard => RULE_HARD,
+        };
+        let rules = difficulty
             | rule(self.keep_inventory, RULE_KEEP_INVENTORY)
             | rule(!self.locator_bar, RULE_NO_LOCATOR_BAR);
         let numbers = [part(0), part(1), rules, part(2)];
@@ -153,6 +166,16 @@ impl Clock {
         if self.weather.is_raining() {
             self.weather.clear_up(self.time);
         }
+    }
+
+    /// See [`Difficulty::threat`].
+    pub(crate) fn threat(&self) -> f32 {
+        self.difficulty.threat(self.time)
+    }
+
+    /// See [`Difficulty::special`].
+    pub(crate) fn special(&self) -> f32 {
+        self.difficulty.special(self.time)
     }
 
     /// How bright it is under the open sky, from 4 to 15.
@@ -208,10 +231,8 @@ impl Clock {
 
     /// Writes a packet about the difficulty, which clients only show in a menu.
     pub fn tell_difficulty(&self, p: &mut Writer) {
-        const PEACEFUL: i32 = 0;
-        const NORMAL: i32 = 2;
         p.varint(CHANGE_DIFFICULTY);
-        p.varint(if self.peaceful { PEACEFUL } else { NORMAL });
+        p.varint(self.difficulty.number().into());
         p.bool(true); // it can't be changed in the menu
     }
 }

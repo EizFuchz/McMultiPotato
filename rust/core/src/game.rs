@@ -14,6 +14,7 @@ use crate::{
     campfires::Campfires,
     clock::{Clock, Rule},
     containers::{Containers, Kind, MAX_FURNACES, Opened, contents, ender_chest},
+    difficulty::Difficulty,
     edits::{Chunk, Edits, Failed, Flash},
     effects::Effects,
     experience::{Experience, Orbs},
@@ -784,15 +785,12 @@ impl<'a, F: Flash> Game<'a, F> {
         self.clock.store(&mut self.world.edits)
     }
 
-    /// Decides whether there are monsters.
-    pub fn set_peaceful(&mut self, peaceful: bool) -> Result<(), Failed> {
-        self.clock.peaceful = peaceful;
+    /// Decides how dangerous the world is.
+    pub fn set_difficulty(&mut self, difficulty: Difficulty) -> Result<(), Failed> {
+        self.clock.difficulty = difficulty;
         let clock = self.clock;
         self.news.publish(None, |p| clock.tell_difficulty(p));
-        self.say(&[match peaceful {
-            true => "The world is peaceful now",
-            false => "The difficulty is normal now",
-        }]);
+        self.say(&[difficulty.meaning(), " now"]);
         self.clock.store(&mut self.world.edits)
     }
 
@@ -1250,8 +1248,8 @@ impl<'a, F: Flash> Game<'a, F> {
         };
         player.body.guard = player.body.guard.saturating_sub(1);
         let effects = Self::feel_effects(player);
-        let hunger = player.body.digest();
-        if self.clock.peaceful {
+        let hunger = player.body.digest(self.clock.difficulty);
+        if self.clock.difficulty.is_peaceful() {
             player.body.recover(self.ticks);
         }
         // Not everyone at the same time.
