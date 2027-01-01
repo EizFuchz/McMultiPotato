@@ -24,4 +24,6 @@ build-std = ["alloc", "core"]
 [env]
 ESP_LOG = "info"
 ESP_HAL_CONFIG_USE_RWTEXT_LD_HOOK = "true" # Runs network code from RAM, see ld/rwtext_hook.x. Nearly doubles Wi-Fi speed.
+ESP_HAL_CONFIG_PLACE_SWITCH_TABLES_IN_RAM = "false" # Only some of them, see ld/rwdata_hook.x.
+ESP_HAL_CONFIG_USE_RWDATA_LD_HOOK = "true"
 ESP_RADIO_CONFIG_WIFI_SOFTAP_SUPPORT = "false" # Saves about 30 KB of flash.

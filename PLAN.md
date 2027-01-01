@@ -32,6 +32,23 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
+**Optional, and not part of the releases:** the branch `morse-led` uses the blue LED that many boards have. It shows how the server is doing, and what players write in the chat as Morse code. It takes 0.6 KB of memory and 9 KB of the firmware.
+
+### Not released yet: more free memory
+
+**The stack has 5 KB more.** The compiler turns many decisions into lookup tables, and `esp-hal` puts all of them into RAM. Now only those that are needed all the time stay there (`rust/firmware/ld/rwdata_hook.x`): the ones of interrupts, of the network and of the inner loops for making chunks. The others are read from flash.
+
+| Four simulated players on board 1 fly, build and fight for a minute, in alternating runs | v0.8.0 | now |
+|---|---|---|
+| Free on the stack at the deepest calls | 1.6 KB | 6.6 KB |
+| Making a chunk | 4.2 ms | 4.2 ms |
+| Average delay of a tick, three runs each | 2.1 ms | 2.0 ms |
+| 99% of ticks are late by at most, seven and eight runs | 28 to 39 ms | 32 to 46 ms |
+| The latest tick, seven and eight runs | 81 to 155 ms | 76 to 204 ms |
+| Size of the firmware | 1,201 KB | 1,201 KB |
+
+The averages are the same. The rare long delays differ more from run to run than between the versions.
+
 ### Not released yet: the blue LED
 
 **It shows how the server is doing** (`light.rs`, and `light_up` in `server.rs`). The table in the README has the meanings. The chip's own dimmer blinks and dims it, so it also works while Wi-Fi blocks everything else. `Game::glow` decides how bright it is, and `morse.rs` turns the chat into Morse code: at most 64 characters, with 150 ms for a short sign.
@@ -856,7 +873,24 @@ Measured with two simulated players on the second board.
 | Changes that were not confirmed within 1.5 to 3 seconds | 7 of 272,227, in 3 of the 1,440 minutes |
 
 - **The Wi-Fi paused now and then**, for up to 7 seconds. In 38 minutes, a confirmation took longer than a second. The 7 late ones belong to such pauses. The server went on during all of them, since no tick was more than 52 ms late, and the Wi-Fi connection stayed. What caused the pauses is unknown.
-- **Later versions have not been tested for that long.** They do much more, and leave less memory for the Wi-Fi.
+
+**The second 24-hour test** ran on board 3 with v0.7.1, until 2027-01-01. This time, the four players also fought, died, opened barrels and lit TNT.
+
+| What | Result |
+|---|---|
+| Restarts, lost Wi-Fi connections, failed joins, damaged packets | none |
+| Visits, chunks sent, distance flown | 466, 1.5 million, 987 km |
+| Changes, explosions | 194,668, 4,252 |
+| Built places compared after coming back | 205,089 blocks in 136 checks, 18 different: 6 barrels that were open before, and 12 times grass or dirt, most likely because grass grows and withers meanwhile |
+| Wi-Fi heap in use | 48 KB from the first hour to the last, 76 KB at the peak |
+| How late ticks were | 49 ms (99%), once 4.8 s |
+| Until a change was confirmed | 23 ms (median), 88 ms (99%) in a typical minute |
+| Changes that were not confirmed within 3 seconds | 21, in 7 of the 1,440 minutes |
+
+- **The server stood still once, for 4.8 seconds,** after 6.5 hours, in a minute with 28 TNT. The cause is unknown. A simulation on the PC, with the times of the flash chip, went through 300 such explosions six times, and no step needed more than 0.25 s of them. v0.8.0 may still do it.
+- **The same simulation shows what v0.8.0 brings:** steps with more than 60 ms of work for the flash chip happen 61 to 145 times there, and 2,091 to 2,610 times in v0.7.1.
+- **The Wi-Fi paused as in the first test**, for up to 11 seconds. In 34 minutes, a confirmation took longer than a second.
+- **v0.8.0 has not been tested for that long.**
 
 - **Loading code from flash was the real cost.** Flash delivers about 10 MB/s, so large unrolled code takes longer to load than to run. Small loops in instruction RAM won, and most of the speed came from doing less: noise for a whole chunk at once, layers as differences, and the compressor finding repetitions in whole words.
 - **The landscape is the same as before**, checked with 40,000 chunks, so existing worlds still fit what was built in them.
