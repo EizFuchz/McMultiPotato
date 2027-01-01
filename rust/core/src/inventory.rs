@@ -4,9 +4,10 @@
 //! here follow the original game exactly, including the odd ones.
 
 use crate::{
+    book::Recipe,
     bytes::{Put, Writer},
     containers::{ADDED, BOTTLES, FUEL, INPUT, Kind, OUTPUT, POWDER},
-    crafting::{Grid, craft, cuts, fits_smithing, mend, repair, upgrade},
+    crafting::{Grid, craft, cuts, fits_smithing, items_of, matches, mend, repair, upgrade},
     generated::{
         blocks::ITEMS,
         ids::{
@@ -528,6 +529,149 @@ impl Inventory {
             self.news &= !(1 << RESULT) & ((1 << GRID) - 1);
             self.window = Window::Own;
         }
+    }
+
+    /// Puts the ingredients of a recipe into the grid or furnace that is open, like a click in the
+    /// recipe book does: once more than before, or as often as possible with `all`. Returns whether
+    /// the player has everything.
+    #[inline(never)]
+    pub fn lay_out(&mut self, recipe: &Recipe, all: bool, creative: bool, thrown: Thrown) -> bool {
+        const MOST: u8 = 64;
+        let (wide, grid) = match self.window {
+            Window::Own => (2, GRID..CURSOR),
+            Window::CraftingTable => (3, GRID..CURSOR),
+            Window::Furnace(kind) if recipe.is_for(kind) => (1, SHELF + INPUT..SHELF + INPUT + 1),
+            _ => return true,
+        };
+        if recipe.oven.is_some() != (wide == 1) {
+            return true;
+        }
+        // Where everything belongs.
+        let count = recipe.ingredients.len();
+        let [width, height] = recipe.size.unwrap_or([wide, count.div_ceil(wide)]);
+        if width > wide || height > wide {
+            return true;
+        }
+        let middle = |size: usize| usize::from(wide == 3 && size == 1 && recipe.size.is_some());
+        let (left, top) = (middle(width), middle(height));
+        let mut wanted = [(0, &0); 9];
+        for (i, ingredient) in recipe.ingredients.iter().enumerate() {
+            let (x, y) = (left + i % width, top + i / width);
+            wanted[i] = (grid.start + 3 * y + x, ingredient);
+        }
+        let wanted = &wanted[..count];
+
+        // The grid has to be emptied first.
+        let filled = (grid.clone()).filter(|&place| !self.stacks[place].is_empty());
+        let needed = |place: usize| {
+            let stack = self.stacks[place];
+            let is_like = |other: &&Stack| other.is_like(stack) && !other.is_empty();
+            let has_space = |other: &Stack| other.count < other.most();
+            let mut stored = self.stacks[MAIN..OTHER_HAND].iter().filter(is_like);
+            let is_first = !self.stacks[grid.start..place].iter().any(|o| is_like(&o));
+            if !is_first || stored.any(has_space) {
+                return 0;
+            }
+            let same = self.stacks[grid.clone()].iter().filter(is_like);
+            let count: usize = same.map(|stack| usize::from(stack.count)).sum();
+            count.div_ceil(stack.most().into())
+        };
+        let stored = self.stacks[MAIN..OTHER_HAND].iter();
+        let free = stored.filter(|stack| stack.is_empty()).count();
+        if !creative && filled.clone().map(needed).sum::<usize>() > free {
+            return true;
+        }
+
+        let fits = |place: usize| {
+            let wish = wanted.iter().find(|(wanted, _)| *wanted == place);
+            let ingredient = wish.map_or(&0, |wish| wish.1);
+            matches(*ingredient, self.stacks[place].item)
+        };
+        let is_there = grid.clone().all(fits);
+        let (mut times, mut too_many) = (0, MOST + 1);
+        while too_many - times > 1 {
+            let middle = (times + too_many) / 2;
+            match self.pick_items(wanted, grid.clone(), middle) {
+                Some(_) => times = middle,
+                None => too_many = middle,
+            }
+        }
+        let has_all = times > 0;
+        if has_all {
+            let counts = filled.map(|place| self.stacks[place]);
+            if is_there {
+                // Nothing more fits, or is there.
+                if counts
+                    .clone()
+                    .any(|stack| times.min(stack.most()) <= stack.count)
+                {
+                    return true;
+                }
+            }
+            let least = counts.map(|stack| stack.count).min().unwrap_or(0);
+            if !all {
+                times = if is_there { least + 1 } else { 1 };
+            }
+        }
+        let items = self.pick_items(wanted, grid.clone(), times);
+        for place in grid.clone() {
+            let mut stack = self.take(place, u8::MAX);
+            if !self.add(&mut stack) {
+                thrown(stack);
+            }
+        }
+        if has_all && let Some(items) = items {
+            let chosen = items[..count].iter().filter(|&&item| item != 0);
+            let times = chosen.fold(times, |times, &item| times.min(Item::of(item).most));
+            for (&(place, _), &item) in wanted.iter().zip(&items) {
+                let mut left = if item == 0 { 0 } else { times };
+                for from in (HOTBAR..OTHER_HAND).chain(MAIN..HOTBAR) {
+                    if left > 0 && self.stacks[from].is_like(Stack::one(item)) {
+                        let taken = self.take(from, left);
+                        left -= taken.count;
+                        self.put(place, taken.of(taken.count + self.stacks[place].count));
+                    }
+                }
+            }
+        }
+        if wide > 1 {
+            self.update_result();
+        }
+        has_all
+    }
+
+    /// Chooses an item for each ingredient, so that there is enough to make something this often.
+    fn pick_items(
+        &self,
+        wanted: &[(usize, &u16)],
+        grid: core::ops::Range<usize>,
+        times: u8,
+    ) -> Option<[u16; 9]> {
+        let mut chosen = [0; 9];
+        // What only one item fits for comes first.
+        for is_special in [true, false] {
+            for (i, (_, ingredient)) in wanted.iter().enumerate() {
+                let items = items_of(ingredient);
+                if **ingredient == 0 || (items.len() == 1) != is_special {
+                    continue;
+                }
+                let left = |item: u16| {
+                    let places = (MAIN..OTHER_HAND).chain(grid.clone());
+                    let like = Stack::one(item);
+                    let stacks = places.map(|place| self.stacks[place]);
+                    let all = stacks.filter(|stack| stack.is_like(like));
+                    let all: u16 = all.map(|stack| u16::from(stack.count)).sum();
+                    let used = chosen.iter().filter(|&&other| other == item).count();
+                    all.checked_sub(used as u16 * u16::from(times))
+                };
+                // Rather more of the same than a mixture.
+                let enough = items
+                    .iter()
+                    .filter(|&&item| left(item) >= Some(times.into()));
+                chosen[i] = *enough.max_by_key(|&&item| (chosen.contains(&item), left(item)))?;
+            }
+        }
+        Some(chosen)
     }
 
     /// Takes everything away.

@@ -503,6 +503,14 @@ fn ids(
         ("PARTICLE_SPLASH", "particle_type", "splash"),
         ("PARTICLE_SQUID_INK", "particle_type", "squid_ink"),
         ("PARTICLE_SWEEP", "particle_type", "sweep_attack"),
+        ("SHOWS_EMPTY", "slot_display", "empty"),
+        ("SHOWS_ANY_FUEL", "slot_display", "any_fuel"),
+        ("SHOWS_ITEM", "slot_display", "item"),
+        ("SHOWS_STACK", "slot_display", "item_stack"),
+        ("SHOWS_ITEMS", "slot_display", "tag"),
+        ("RECIPE_SHAPED", "recipe_display", "crafting_shaped"),
+        ("RECIPE_SHAPELESS", "recipe_display", "crafting_shapeless"),
+        ("RECIPE_FURNACE", "recipe_display", "furnace"),
     ] {
         let id = index(built_in, registry, entry)?;
         writeln!(code, "    pub const {name}: i32 = {id};")?;

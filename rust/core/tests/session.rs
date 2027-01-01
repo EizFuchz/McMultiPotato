@@ -106,13 +106,16 @@ fn joins_and_gets_every_chunk_once() {
         ]
     );
     assert!(!ids.contains(&KEEP_ALIVE), "the client can't answer it yet");
+    let [chunk, book] = [LEVEL_CHUNK_WITH_LIGHT, RECIPE_BOOK_ADD]
+        .map(|wanted| ids.iter().position(|&id| id == wanted).unwrap());
+    assert!(chunk < book, "the world is more urgent");
     let chunks = client.collect_chunks(first);
     assert_eq!(chunks[0], (0, 0), "the player's own chunk comes first");
     assert_eq!(chunks.len(), CHUNKS);
     let expected = SIDE.flat_map(|x| SIDE.map(move |z| (x, z)));
     assert_eq!(BTreeSet::from_iter(chunks), expected.collect());
     println!("{} bytes for the whole join", client.bytes);
-    assert!(client.bytes < CHUNKS * 3000 + 23_000);
+    assert!(client.bytes < CHUNKS * 3000 + 23_000 + 70_000);
 }
 
 #[test]

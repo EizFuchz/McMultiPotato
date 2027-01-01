@@ -672,10 +672,66 @@ impl<'a> Survival<'a> {
         Ok(())
     }
 
+    /// Everything that recipes use as an ingredient and that stands for more than one item: what it is,
+    /// and its name. Clients know these names, which are shorter than long lists.
+    fn ingredient_tags(&self, recipes: &[Value]) -> Result<(Vec<BTreeSet<usize>>, Vec<String>)> {
+        let (mut sets, mut names) = (Vec::new(), Vec::new());
+        for recipe in recipes {
+            let keys = recipe["key"].as_object().into_iter();
+            let others = ["ingredient", "input", "material"].map(|name| &recipe[name]);
+            let all = (keys.flat_map(|keys| keys.values()))
+                .chain(list(&recipe["ingredients"]))
+                .chain(others);
+            for name in all.filter_map(Value::as_str) {
+                let items = self.entries("item", &Value::from(name))?;
+                if items.len() > 1 && !sets.contains(&items) {
+                    sets.push(items);
+                    names.push(short(name.trim_start_matches('#')).to_owned());
+                }
+            }
+        }
+        Ok((sets, names))
+    }
+
     /// The source code of `recipes.rs`.
     pub fn recipes(&self) -> Result<String> {
         let folder = self.data.join("recipe");
-        let mut sets: Vec<BTreeSet<usize>> = Vec::new();
+        let names = json_files(&folder)?;
+        let read_one = |name: &String| read(&folder.join(format!("{name}.json")));
+        let all: Vec<Value> = names.iter().map(read_one).collect::<Result<_>>()?;
+        let usual = |recipe: &&Value| {
+            let kind = recipe["type"].as_str().map(short).unwrap_or("");
+            let is_cooking = matches!(kind, "smelting" | "blasting" | "smoking");
+            is_cooking
+                || kind.starts_with("crafting_") && !recipe["result"]["components"].is_object()
+        };
+        let in_book: Vec<Value> = all.iter().filter(usual).cloned().collect();
+        let (mut sets, tags) = self.ingredient_tags(&in_book)?;
+        // Each pair of a group and a category in the recipe book has a number. Groups come first.
+        let code = |recipe: &Value| {
+            let group = recipe["group"].as_str().unwrap_or("");
+            let station = match recipe["type"].as_str().map(short) {
+                Some("smelting") => "furnace",
+                Some("blasting") => "blast_furnace",
+                Some("smoking") => "smoker",
+                _ => "crafting",
+            };
+            let category = match recipe["category"].as_str().unwrap_or("misc") {
+                "building" => "building_blocks",
+                other => other,
+            };
+            (
+                group.is_empty(),
+                group.to_owned(),
+                format!("{station}_{category}"),
+            )
+        };
+        let codes: BTreeSet<_> = in_book.iter().map(code).collect();
+        let code = |recipe: &Value| -> Result<u16> {
+            let code = code(recipe);
+            let number = codes.iter().position(|other| *other == code);
+            Ok(number.ok_or("unknown group")? as u16)
+        };
         let mut ingredient = |names: &Value| -> Result<u16> {
             let items = self.entries("item", names)?;
             if items.len() == 1 {
@@ -689,12 +745,14 @@ impl<'a> Survival<'a> {
         };
         let mut shaped: BTreeMap<(usize, usize), Vec<Vec<u16>>> = BTreeMap::new();
         let mut shapeless: BTreeMap<usize, Vec<Vec<u16>>> = BTreeMap::new();
+        let mut shaped_codes: BTreeMap<(usize, usize), Vec<u16>> = BTreeMap::new();
+        let mut shapeless_codes: BTreeMap<usize, Vec<u16>> = BTreeMap::new();
+        let mut cooking = Vec::new();
         let mut cooked: BTreeMap<usize, (usize, u8, u8)> = BTreeMap::new();
         let cuts = self.cuts()?;
         let mut upgrades = Vec::new();
         let mut left_out = BTreeMap::new();
-        for name in json_files(&folder)? {
-            let recipe: Value = read(&folder.join(format!("{name}.json")))?;
+        for (name, recipe) in names.iter().zip(&all) {
             let kind = recipe["type"].as_str().map(short).ok_or("no type")?;
             let result = &recipe["result"];
             let start = || -> Result<Vec<u16>> {
@@ -719,36 +777,37 @@ impl<'a> Survival<'a> {
                         .collect();
                     let (first_x, last_x) = (columns[0], columns[columns.len() - 1]);
                     let (first_y, last_y) = (rows[0], rows[rows.len() - 1]);
-                    let mut code = start()?;
+                    let mut row = start()?;
                     let places =
                         (first_y..=last_y).flat_map(|y| (first_x..=last_x).map(move |x| (x, y)));
                     for (x, y) in places {
-                        code.push(match key(x, y) {
+                        row.push(match key(x, y) {
                             Some(&key) => ingredient(&recipe["key"][char::from(key).to_string()])?,
                             None => 0,
                         });
                     }
                     let size = (last_x - first_x + 1, last_y - first_y + 1);
-                    shaped.entry(size).or_default().push(code);
-                }
-                "crafting_decorated_pot" => {
-                    let brick = self.item("brick")? as u16;
-                    let mut code = start()?;
-                    code.extend([0, brick, 0, brick, 0, brick, 0, brick, 0]);
-                    shaped.entry((3, 3)).or_default().push(code);
+                    shaped.entry(size).or_default().push(row);
+                    shaped_codes.entry(size).or_default().push(code(recipe)?);
                 }
                 "crafting_shapeless" if !has_components => {
-                    let mut code = start()?;
+                    let mut row = start()?;
                     for names in list(&recipe["ingredients"]) {
-                        code.push(ingredient(names)?);
+                        row.push(ingredient(names)?);
                     }
-                    shapeless.entry(code.len() - 2).or_default().push(code);
+                    let count = row.len() - 2;
+                    shapeless.entry(count).or_default().push(row);
+                    shapeless_codes
+                        .entry(count)
+                        .or_default()
+                        .push(code(recipe)?);
                 }
                 "crafting_transmute" if recipe["material_count"].is_null() => {
-                    let mut code = start()?;
-                    code.push(ingredient(&recipe["input"])?);
-                    code.push(ingredient(&recipe["material"])?);
-                    shapeless.entry(2).or_default().push(code);
+                    let mut row = start()?;
+                    row.push(ingredient(&recipe["input"])?);
+                    row.push(ingredient(&recipe["material"])?);
+                    shapeless.entry(2).or_default().push(row);
+                    shapeless_codes.entry(2).or_default().push(code(recipe)?);
                 }
                 "smelting" | "blasting" | "smoking" | "campfire_cooking" => {
                     let time = if kind == "campfire_cooking" { 600 } else { 200 };
@@ -767,6 +826,10 @@ impl<'a> Survival<'a> {
                         return Err(format!("{name} is worth too much").into());
                     }
                     let points = points.round() as u8;
+                    if way < 8 {
+                        let item = ingredient(&recipe["ingredient"])?;
+                        cooking.push(format!("({item}, {way}, {}),", code(recipe)?));
+                    }
                     for item in self.entries("item", &recipe["ingredient"])? {
                         let entry = cooked.entry(item).or_insert((result, 0, points));
                         if (entry.0, entry.2) != (result, points) || entry.1 & way != 0 {
@@ -798,7 +861,7 @@ impl<'a> Survival<'a> {
             "// Generated by `codegen` from the reports of Minecraft {VERSION}. Do not edit.\n\n\
              /// Ingredients from here on are not items, but indexes into [`SETS`].\n\
              pub const SETS_FROM: u16 = {SETS_FROM};\n\n\
-             /// Ingredients that can be different items, in ascending order.\n\
+             /// Ingredients that can be different items, in ascending order. The first ones are [`TAGS`].\n\
              #[rustfmt::skip]\n\
              pub static SETS: [&[u16]; {}] = [\n",
             sets.len()
@@ -806,6 +869,17 @@ impl<'a> Survival<'a> {
         for set in &sets {
             let items: Vec<_> = set.iter().map(usize::to_string).collect();
             writeln!(code, "    &[{}],", items.join(", "))?;
+        }
+        write!(
+            code,
+            "];\n\n\
+             /// The names of the first [`SETS`].\n\
+             #[rustfmt::skip]\n\
+             pub static TAGS: [&str; {}] = [\n",
+            tags.len()
+        )?;
+        for name in tags {
+            writeln!(code, "    {name:?},")?;
         }
         let table = |recipes: Option<&Vec<Vec<u16>>>| {
             let recipes = recipes.into_iter().flatten().map(|recipe| {
@@ -874,6 +948,58 @@ impl<'a> Survival<'a> {
         )?;
         for [item, result] in upgrades {
             writeln!(code, "    ({item}, {result}),")?;
+        }
+        code += "];\n";
+        write!(
+            code,
+            "\n/// What belongs together in the recipe book: the category of each group. Only the first\n\
+             /// [`GROUPED`] are really groups.\n\
+             pub const GROUPED: usize = {};\n\
+             #[rustfmt::skip]\n\
+             pub static GROUPS: [u8; {}] = [\n",
+            codes.iter().filter(|code| !code.0).count(),
+            codes.len()
+        )?;
+        for codes in codes.iter().collect::<Vec<_>>().chunks(24) {
+            let category = |code: &&(bool, String, String)| -> Result<String> {
+                let number = index(self.built_in, "recipe_book_category", &code.2)?;
+                Ok(number.to_string())
+            };
+            let line: Vec<_> = codes.iter().map(category).collect::<Result<_>>()?;
+            writeln!(code, "    {},", line.join(", "))?;
+        }
+        let sizes = (1..=3).flat_map(|width| (1..=3).map(move |height| (width, height)));
+        let with_shape = sizes
+            .filter_map(|size| shaped_codes.remove(&size))
+            .flatten();
+        let others = shapeless_codes.into_values().flatten();
+        let book: Vec<_> = with_shape
+            .chain(others)
+            .map(|code| code.to_string())
+            .collect();
+        write!(
+            code,
+            "];\n\n\
+             /// The place in [`GROUPS`] for everything in [`SHAPED`] and [`SHAPELESS`], one after the\n\
+             /// other.\n\
+             #[rustfmt::skip]\n\
+             pub static BOOK: [u8; {}] = [\n",
+            book.len()
+        )?;
+        for line in book.chunks(24) {
+            writeln!(code, "    {},", line.join(", "))?;
+        }
+        write!(
+            code,
+            "];\n\n\
+             /// The recipes for furnaces: the ingredient, where it works as in [`COOKED`], and the place\n\
+             /// in [`GROUPS`].\n\
+             #[rustfmt::skip]\n\
+             pub static COOKING: [(u16, u8, u8); {}] = [\n",
+            cooking.len()
+        )?;
+        for line in cooking.chunks(8) {
+            writeln!(code, "    {}", line.join(" "))?;
         }
         code += "];\n";
         code += &self.repairs()?;

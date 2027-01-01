@@ -153,11 +153,16 @@ fn result(recipe: &[u16]) -> Stack {
     Stack::new(recipe[0].into(), recipe[1].into())
 }
 
-fn matches(ingredient: u16, item: u16) -> bool {
+/// Everything that fits for an ingredient, in ascending order.
+pub fn items_of(ingredient: &u16) -> &[u16] {
     match ingredient.checked_sub(SETS_FROM) {
-        Some(set) => SETS[usize::from(set)].binary_search(&item).is_ok(),
-        None => ingredient == item,
+        Some(set) => SETS[usize::from(set)],
+        None => core::slice::from_ref(ingredient),
     }
+}
+
+pub fn matches(ingredient: u16, item: u16) -> bool {
+    items_of(&ingredient).binary_search(&item).is_ok()
 }
 
 /// Whether these ingredients can be these items in any order.

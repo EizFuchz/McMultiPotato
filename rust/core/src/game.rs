@@ -9,6 +9,7 @@ use crate::{
     },
     boats::{self, Boats, Seat},
     body::{Body, CHECK, Cause, MAX_AIR, Posture, pos},
+    book::Recipe,
     bows::next_arrow,
     bytes::{Put, Writer},
     campfires::Campfires,
@@ -958,6 +959,23 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Handles a click in the inventory or the window that is open.
     pub fn click_slot(&mut self, slot: usize, target: Option<usize>, click: inventory::Click) {
+        self.rearrange(slot, &mut |inventory, creative, thrown| {
+            inventory.click(target, click, creative, thrown);
+        });
+    }
+
+    /// Brings the ingredients of a recipe to where they belong, and as many as possible with `all`.
+    /// Returns whether the player has them.
+    pub fn lay_out(&mut self, slot: usize, recipe: &Recipe, all: bool) -> bool {
+        let mut has_all = true;
+        self.rearrange(slot, &mut |inventory, creative, thrown| {
+            has_all = inventory.lay_out(recipe, all, creative, thrown);
+        });
+        has_all
+    }
+
+    /// Changes something in the window that is open, which others may see as well.
+    fn rearrange(&mut self, slot: usize, act: &mut dyn FnMut(&mut Inventory, bool, Thrown)) {
         let Some(player) = &mut self.players[slot] else {
             return;
         };
@@ -969,7 +987,7 @@ impl<'a, F: Flash> Game<'a, F> {
         let level = player.experience.level;
         player.inventory.levels = if creative { u16::MAX } else { level };
         self.with_inventory(slot, |inventory, thrown| {
-            inventory.click(target, click, creative, thrown);
+            act(inventory, creative, thrown);
         });
         self.hear_work(slot);
         if let (Some(opened), Some(player)) = (&opened, &self.players[slot]) {

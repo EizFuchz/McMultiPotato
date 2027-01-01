@@ -16,6 +16,7 @@ pub mod blasts;
 pub mod blocks;
 pub mod boats;
 pub mod body;
+pub mod book;
 pub mod bows;
 pub mod bytes;
 pub mod cache;

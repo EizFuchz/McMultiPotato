@@ -3443,6 +3443,14 @@ pub mod registry {
     pub const PARTICLE_SPLASH: i32 = 80;
     pub const PARTICLE_SQUID_INK: i32 = 76;
     pub const PARTICLE_SWEEP: i32 = 77;
+    pub const SHOWS_EMPTY: i32 = 0;
+    pub const SHOWS_ANY_FUEL: i32 = 1;
+    pub const SHOWS_ITEM: i32 = 4;
+    pub const SHOWS_STACK: i32 = 5;
+    pub const SHOWS_ITEMS: i32 = 6;
+    pub const RECIPE_SHAPED: i32 = 1;
+    pub const RECIPE_SHAPELESS: i32 = 0;
+    pub const RECIPE_FURNACE: i32 = 2;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_OFF: i32 = 134;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_ON: i32 = 135;
     pub const SOUND_BARREL_CLOSE: i32 = 140;

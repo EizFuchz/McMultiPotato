@@ -12,6 +12,7 @@ use core::{
 use crate::{
     blocks::{Direction, Pos, is_sign, item_for},
     body::MAX_AIR,
+    book::{self, Recipe},
     bows::PEARL_PAUSE,
     bytes::{Put, Reader, Text, Writer},
     campfires::Campfires,
@@ -281,6 +282,9 @@ struct Play {
     /// Whether the client has confirmed where it stands. Until then it reports old positions.
     placed: bool,
     chunks: Chunks,
+    /// Where the recipe book goes on, until the client has all of it. It starts when there is
+    /// nothing else to do, so that the player sees the world earlier.
+    book: Option<usize>,
     /// Starts with the time of joining.
     last_keep_alive: Option<u64>,
     /// Up to where the player has read the news.
@@ -291,6 +295,8 @@ struct Play {
     done: Option<i32>,
     /// Whether the client has to be told which place in the hotbar is selected.
     new_selection: bool,
+    /// The window and the recipe to show in it, because something for it is missing.
+    ghost: Option<(i32, usize)>,
     /// Whether a change could not be stored.
     failed: Option<Failed>,
     items: Items,
@@ -466,12 +472,21 @@ impl Client {
                     if !play.is_current(game) {
                         return Output::Close; // someone with the same name has joined
                     }
+                    if let Some(number) = play.book.filter(|&number| number > 0) {
+                        play.book = book::send(number, out); // nothing else fits in between
+                        return Output::Buffer(out.len());
+                    }
                     play.send(now, game, out);
                     if out.is_empty()
                         && let Some((x, z)) =
                             play.chunks.send(now, &mut game.world, game.campfires, out)
                     {
                         return Output::Chunk(x, z);
+                    }
+                    if out.is_empty()
+                        && let Some(number) = play.book
+                    {
+                        play.book = book::send(number, out);
                     }
                 }
             }
@@ -671,12 +686,14 @@ impl Play {
             id: player.as_ref().map_or(0, |player| player.id),
             placed: false,
             chunks: Chunks::around(chunk_of(x), chunk_of(z)),
+            book: Some(0),
             last_keep_alive: None,
             news,
             others: Others::new(),
             next_look: 0,
             done: None,
             new_selection: player.as_ref().is_some_and(|p| p.inventory.selected() != 0),
+            ghost: None,
             failed: None,
             items: Items::new(),
             orbs: KnownOrbs::new(),
@@ -850,6 +867,21 @@ impl Play {
                     && let Ok(choice) = usize::try_from(button)
                 {
                     game.choose(self.slot, choice);
+                }
+            }
+            PLACE_RECIPE => {
+                let (window, number) = (packet.varint()?, packet.varint()?);
+                let all = packet.u8()? != 0;
+                let is_open = match player.inventory.window {
+                    Window::Own => window == 0,
+                    _ => window == self.window.number && !player.has_new_window,
+                };
+                if let Some(recipe) = usize::try_from(number).ok().and_then(Recipe::get)
+                    && is_open
+                    && player.death.is_none()
+                    && !game.lay_out(self.slot, &recipe, all)
+                {
+                    self.ghost = Some((window, recipe.number));
                 }
             }
             CONTAINER_CLOSE => {
@@ -1325,6 +1357,16 @@ impl Play {
                 p.varint(*update);
                 p.i16(slot as i16);
                 inventory.get(place).write(p);
+            });
+        }
+        // Clients forget it as soon as something in the grid changes.
+        if let Some((number, recipe)) = self.ghost.take()
+            && let Some(recipe) = Recipe::get(recipe)
+        {
+            out.packet(true, |p| {
+                p.varint(PLACE_GHOST_RECIPE);
+                p.varint(number);
+                recipe.show(p);
             });
         }
     }

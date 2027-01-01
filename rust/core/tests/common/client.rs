@@ -161,15 +161,23 @@ impl TestClient {
                     self.received.extend(&*out.written());
                 }
                 Output::Static(bytes) => self.received.extend(bytes),
-                Output::Idle => break,
+                Output::Idle => {
+                    assert_eq!(self.received, [], "a packet was cut off");
+                    break;
+                }
                 Output::Close => self.closed = true,
             }
-            self.bytes += self.received.len();
             let received = std::mem::take(&mut self.received);
             let mut rest = Reader(&received);
             while !rest.0.is_empty() {
-                let len = rest.varint().unwrap() as usize;
-                let frame = rest.take(len).expect("a packet was cut off");
+                let mut reader = Reader(rest.0);
+                let len = reader.varint().unwrap() as usize;
+                let Some(frame) = reader.take(len) else {
+                    self.received = rest.0.to_vec(); // the packet goes on
+                    break;
+                };
+                self.bytes += rest.0.len() - reader.0.len();
+                rest = reader;
                 packets.push(self.unpack(frame));
                 // the login switches to the other format in the middle of the data
                 if !self.compressed && packets.last().unwrap().0 == LOGIN_COMPRESSION {

@@ -18,7 +18,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: players can keep their items when they die, and the stack has more memory. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, and the recipe book. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -46,8 +46,8 @@ Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly al
 | All ores, as in the original | The eight ores of the Overworld are there, but each only appears once a block next to it is removed. Ores that are visible in caves are for the ESP32-S31 |
 | Far terrain with Distant Horizons | Works with the mod in the client, as far as players have explored |
 | Granite, diorite, andesite and tuff | Possible in the same way as ores. But everything that appears takes space in the storage |
-| Copper that weathers | **done in v0.8.1**, see below |
-| Recipe book, advancements, cats and wolves, hoppers, copper golems | larger steps, which may still fit |
+| Copper that weathers, a recipe book | **done in v0.8.1**, see below |
+| Advancements, cats and wolves, hoppers, copper golems | larger steps, which may still fit |
 | Landscape as in newer versions: higher mountains, fewer small lakes, ravines, large ore veins, amethyst | for the ESP32-S31. Other heights don't match what was built in existing worlds, so this needs a new world |
 | Dungeons, mineshafts, trial chambers, villagers | for the ESP32-S31 |
 | The right skins | for the ESP32-S31. The server has to get them from Mojang over an encrypted connection, which needs about as much memory as is free here |
@@ -108,7 +108,15 @@ A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies
 
 Two simulated players on board 1 lost 3 half hearts to a stab and 6 to a charge. The original client's own code reads the 68 packets that were recorded there. Nobody has looked at it with a real client yet. This takes 64 bytes of memory and 9 KB of the firmware.
 
-**Copper weathers** by the original's rules (`rust/core/src/copper.rs`): all 15 kinds of things made of it, in three steps, unless they are waxed. Copper waits for younger copper up to 4 blocks away, and old copper around it makes it faster. A single block takes about 20 minutes of playing nearby for each step if nothing is around it, and large roofs take many hours. Both halves of doors and chests change together. Lightning cleans the copper that it strikes and some around it. Axes and honeycombs worked before. All of it is only tested on the PC so far. It takes no more memory and 3 KB of the firmware.
+**Copper weathers** by the original's rules (`rust/core/src/copper.rs`): all 15 kinds of things made of it, in three steps, unless they are waxed. Copper waits for younger copper up to 4 blocks away, and old copper around it makes it faster. A single block takes 20 to 30 minutes of playing nearby for each step if nothing is around it, and large roofs take many hours. Both halves of doors and chests change together. Lightning cleans the copper that it strikes and some around it. Axes and honeycombs worked before. All of it is only tested on the PC so far. It takes no more memory and 3 KB of the firmware.
+
+**The recipe book works** (`rust/core/src/book.rs`), in the inventory, at crafting tables and in all furnaces. A click on a recipe brings the ingredients to where they belong, another click adds one more of each, and with the shift key it takes as many as possible. If something is missing, the client shows what belongs where.
+
+- **Everyone knows all recipes from the start.** In the original, players learn them one by one. The server would have to remember that for each player, so this is for the ESP32-S31.
+- **Clients get 73 KB about 1,324 recipes** when they join. The board doesn't store this, but writes it out of its tables for crafting, 4 KB at a time. It does so after the first chunks are out, so joining takes as long as before: on board 1, the first chunk arrives after 0.2 s, the recipe book is complete after 1 s, and all chunks are there after 3.1 s.
+- A program that uses the original's own code compared all 1,324 with the original's recipes, and there is no difference. Their groups and categories match too. Left out are the recipes that don't work here either, and those of campfires, which the client never shows.
+
+Nobody has looked at it with a real client yet. It takes no more memory and 8 KB of the firmware.
 
 **Small wishes from the playtest:**
 
@@ -775,7 +783,7 @@ Every player has a game mode of their own. New players and existing worlds start
 
 - **Mining** takes the original times, for all blocks and tools, also under water and in the air. Tools wear out and break. Blocks drop what they should, and only for the right tool where that matters.
 - **Items lie on the ground**, fall, float, join up and get picked up. There can be 64 at once, then the oldest disappear. They last 5 minutes. Up to v0.7.1, they are gone after a restart.
-- **All clicks in the inventory work**, and crafting with 1,218 recipes, in the inventory and at a crafting table.
+- **All clicks in the inventory work**, and crafting with 1,217 recipes, in the inventory and at a crafting table.
 - **Health and hunger**: falling, drowning, lava, fire, cactuses, magma and suffocating hurt. Food fills up, and with enough of it players heal. Whoever dies loses everything there and starts again at the spawn point.
 - **Sand, gravel, concrete powder and anvils fall** when nothing is below them. Whoever gets buried suffocates. Anvils hurt, and get damaged themselves the further they fall. What lands on a slab or torch becomes an item, and concrete powder gets hard in water.
 - **Hoes, shovels and axes change blocks**: they make farmland and paths, strip logs and scrape copper.

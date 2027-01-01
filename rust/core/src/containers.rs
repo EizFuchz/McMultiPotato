@@ -121,14 +121,19 @@ impl Kind {
         !self.is_table() && self != Self::EnderChest
     }
 
-    /// What comes out of this furnace for an item, and how many hundredths of a point that is worth.
-    pub fn result(self, item: u16) -> Option<(Stack, u8)> {
-        let way = match self {
+    /// The number of this furnace in [`COOKED`], or 0.
+    pub fn way(self) -> u8 {
+        match self {
             Self::Furnace => 1,
             Self::BlastFurnace => 2,
             Self::Smoker => 4,
             _ => 0,
-        };
+        }
+    }
+
+    /// What comes out of this furnace for an item, and how many hundredths of a point that is worth.
+    pub fn result(self, item: u16) -> Option<(Stack, u8)> {
+        let way = self.way();
         let index = COOKED.binary_search_by_key(&item, |row| row.0).ok()?;
         let (_, result, ways, points) = COOKED[index];
         (ways & way != 0).then(|| (Stack::new(result.into(), 1), points))
