@@ -41,18 +41,17 @@ Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly al
 
 | What | Where it stands |
 |---|---|
-| Keep the inventory after death, sugar cane that is always one block high, kelp farms, players who float above their beds | **done in v0.8.1**, see below |
-| All ores | The eight ores of the Overworld are there, but each only appears once a block next to it is removed |
+| Keep the inventory after death, sugar cane that is always one block high, kelp farms, players who float above their beds, a bar that shows where the other players are, protection right after joining | **done in v0.8.1**, see below |
+| All ores, as in the original | The eight ores of the Overworld are there, but each only appears once a block next to it is removed. Ores that are visible in caves are for the ESP32-S31 |
 | Far terrain with Distant Horizons | Works with the mod in the client, as far as players have explored |
-| A bar that shows where the other players are, easy and hard, creepers with confetti instead of damage, leaf litter, too many animals in one place hurt each other, a whitelist, a choice of world seeds | **small steps for the current board** |
+| Easy and hard, creepers with confetti instead of damage, leaf litter, too many animals in one place hurt each other, a whitelist, a choice of world seeds | **small steps for the current board** |
 | Granite, diorite, andesite and tuff | Possible in the same way as ores. But everything that appears takes space in the storage |
 | Recipe book, advancements, cats and wolves, hoppers, copper golems and copper that weathers | larger steps, which may still fit |
 | Landscape as in newer versions: higher mountains, fewer small lakes, ravines, large ore veins, amethyst | for the ESP32-S31. Other heights don't match what was built in existing worlds, so this needs a new world |
 | Dungeons, mineshafts, trial chambers, villagers | for the ESP32-S31 |
 | The right skins | for the ESP32-S31. The server has to get them from Mojang over an encrypted connection, which needs about as much memory as is free here |
 | Importing worlds from the original game, Ethernet and power over its cable | for the ESP32-S31 with its SD card |
-| Bugs of the original that players like, such as duplicating items | open: which ones |
-| Spawn, joining, and protection while sleeping | open: what is meant |
+| Bugs of the original that players like, such as duplicating items | to be decided for each version of Minecraft |
 
 | Measured by the board, which ran for 4 hours and 16 minutes | Result |
 |---|---|
@@ -66,6 +65,10 @@ Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly al
 Not released.
 
 **`/gamerule keep_inventory true` lets everyone keep their items and experience when they die**, like in the original. `false` is the default. The old name `keepInventory` works too, and without `true` or `false` the command says what applies. The rule is stored with the time of day and the difficulty, so it outlasts a restart. Versions before this one take a world with this rule for a peaceful one. A simulated player died with and without it on a board, in a build that also had the LED.
+
+**A bar above the hotbar shows in which directions the other players are**, as in the original. Up to 8 chunks away, clients hear of each block that someone walks, farther away only of the chunk, and beyond 332 blocks only of the direction, in steps of half a degree. Whoever sneaks, is invisible, or wears a carved pumpkin or a head is not on it. `/gamerule locator_bar false` turns it off for everyone. This takes 272 bytes of memory and 2 KB of the firmware. Two simulated players tried it on board 1, and the original client's own code reads the 48 packets that were recorded there. Nobody has looked at it with a real client yet.
+
+**Nothing can hurt players who have just joined**, until 5 seconds after their client has loaded the world, or until they hit someone. In the original, this ends as soon as the world is loaded, and after 3 seconds at the latest. Clients wait for up to 30 seconds, and so does the server now. Simulated players who joined in lava on board 1 were first hurt 5.4 seconds after they had loaded, and after 30 seconds if they never said so. For players who come back to life, the original's rule still applies.
 
 **From the playtest:**
 

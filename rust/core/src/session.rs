@@ -743,7 +743,7 @@ impl Play {
                 let mut moves = || Some(packet.u8()? != 0);
                 game.paddle(self.slot, [moves()?, moves()?]);
             }
-            PLAYER_LOADED => player.loading = None,
+            PLAYER_LOADED => player.has_loaded(game.ticks),
             PLAYER_ABILITIES => player.flying = creative && packet.u8()? & 2 != 0,
             PLAYER_COMMAND => {
                 packet.varint()?; // the player
@@ -1081,7 +1081,8 @@ impl Play {
                 let (dx, dz) = (chunk_of(at[0]) - x, chunk_of(at[2]) - z);
                 dx.abs().max(dz.abs()) <= VIEW_DISTANCE
             };
-            self.others.send(self.slot, game.players, is_visible, out);
+            let has_bar = game.clock.locator_bar;
+            (self.others).send(self.slot, game.players, is_visible, has_bar, out);
             let is_visible = |at: Pos| {
                 let (dx, dz) = ((at.x >> 4) - x, (at.z >> 4) - z);
                 dx.abs().max(dz.abs()) <= VIEW_DISTANCE

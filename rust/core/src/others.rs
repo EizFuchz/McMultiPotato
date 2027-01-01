@@ -23,6 +23,7 @@ use crate::{
     },
     herds::{Climate, Species},
     inventory::{HELMET, OTHER_HAND, Stack},
+    locator::{self, Mark},
     loose::{Loose, MAX_LOOSE, Pile},
     mobs::{MAX_MOBS, Mob, Mobs},
     monsters::mood,
@@ -48,7 +49,7 @@ pub fn write_pose(player: &Player, p: &mut Writer) {
     let bed = player.sleeping.map(|sleep| sleep.at);
     p.varint(match bed {
         Some(_) => SLEEPING,
-        None if player.sneaking => SNEAKING,
+        None if player.crouches() => SNEAKING,
         None => STANDING,
     });
     p.put(&[BED, PLACES]);
@@ -71,6 +72,8 @@ struct Known {
     uuid: [u8; 16],
     /// What the client sees of the player, unless they are too far away.
     seen: Option<Seen>,
+    /// Where the client's bar shows the player.
+    mark: Option<Mark>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -80,7 +83,7 @@ struct Seen {
     yaw: u8,
     pitch: u8,
     flags: u8,
-    sneaking: bool,
+    crouches: bool,
     asleep: bool,
     dead: bool,
     life: u8,
@@ -98,7 +101,7 @@ impl Seen {
             yaw: angle(player.yaw),
             pitch: angle(player.pitch),
             flags: player.flags(),
-            sneaking: player.sneaking,
+            crouches: player.crouches(),
             asleep: player.sleeping.is_some(),
             dead: player.death.is_some(),
             life: player.life,
@@ -129,22 +132,31 @@ impl Others {
         known.any(|known| known.id == id && known.seen.is_some())
     }
 
-    /// Tells the client what changed since the last time. `is_visible` gets a player's position.
+    /// Tells the client what changed since the last time, as far as there is space. `is_visible`
+    /// gets a player's position, and `has_bar` is about the one that shows where the others are.
     pub fn send(
         &mut self,
         own_slot: usize,
         players: &[Option<Player>; MAX_PLAYERS],
         is_visible: impl Fn(&[f64; 3]) -> bool,
+        has_bar: bool,
         out: &mut Writer,
     ) {
+        /// More than any of the players below needs.
+        const SPACE: usize = 400;
+        let own = players[own_slot].as_ref().filter(|_| has_bar);
         for (slot, (known, player)) in self.known.iter_mut().zip(players).enumerate() {
             if slot == own_slot {
                 continue;
+            }
+            if out.space() < SPACE {
+                return; // the rest follows next time
             }
             if let Some(old) = known
                 && player.as_ref().is_none_or(|p| p.id != old.id)
             {
                 old.hide(out);
+                locator::show(&mut old.mark, None, &old.uuid, out);
                 out.packet(true, |p| {
                     p.varint(PLAYER_INFO_REMOVE);
                     p.varint(1);
@@ -159,8 +171,13 @@ impl Others {
                     id: player.id,
                     uuid: player.uuid,
                     seen: None,
+                    mark: None,
                 }
             });
+            let is_near = is_visible(&player.at);
+            let own = own.filter(|_| player.is_on_bar());
+            let mark = own.map(|own| Mark::new(&own.at, &player.at, is_near));
+            locator::show(&mut known.mark, mark, &known.uuid, out);
             let mut now = Seen::new(player);
             if let (Some(_), Some(seen)) = (player.seat, known.seen) {
                 now.at = seen.at; // the client moves everyone along with their boat
@@ -168,7 +185,7 @@ impl Others {
             if known.seen.is_some_and(|seen| seen.life != now.life) {
                 known.hide(out);
             }
-            if player.gone || !is_visible(&player.at) {
+            if player.gone || !is_near {
                 known.hide(out);
             } else if known.seen != Some(now) {
                 known.show(player, now, out);
@@ -205,7 +222,7 @@ impl Known {
         }
         // This has to come before the movement. Clients put someone into bed as soon as they hear
         // of it, and if a movement has begun already, they add both: the player floats.
-        let looks = |seen: &Seen| (seen.flags, seen.sneaking, seen.asleep, seen.dead, seen.uses);
+        let looks = |seen: &Seen| (seen.flags, seen.crouches, seen.asleep, seen.dead, seen.uses);
         if old.is_none_or(|old| looks(&old) != looks(&now)) {
             const HEALTH: u8 = 9;
             const ALL_SKIN_LAYERS: u8 = 0x7F;

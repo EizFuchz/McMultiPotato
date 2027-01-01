@@ -22,6 +22,35 @@ const PART_BITS: u32 = 15;
 /// What a world's rules are stored as.
 const RULE_PEACEFUL: u16 = 1;
 const RULE_KEEP_INVENTORY: u16 = 2;
+const RULE_NO_LOCATOR_BAR: u16 = 4;
+
+/// Something that the original lets players decide with `/gamerule`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    KeepInventory,
+    LocatorBar,
+}
+
+impl Rule {
+    /// Finds a rule by the original's name, or by the one that it had in older versions.
+    pub fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "keep_inventory" | "keepInventory" => Self::KeepInventory,
+            "locator_bar" | "locatorBar" => Self::LocatorBar,
+            _ => return None,
+        })
+    }
+
+    /// What it means for players.
+    pub fn meaning(self, is_on: bool) -> &'static str {
+        match (self, is_on) {
+            (Self::KeepInventory, true) => "Players keep their items when they die",
+            (Self::KeepInventory, false) => "Players lose their items when they die",
+            (Self::LocatorBar, true) => "Players see on a bar where the others are",
+            (Self::LocatorBar, false) => "Players don't see on a bar where the others are",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clock {
@@ -31,6 +60,8 @@ pub struct Clock {
     pub peaceful: bool,
     /// Whether the dead keep their items and experience.
     pub keep_inventory: bool,
+    /// Whether clients show in which directions the other players are.
+    pub locator_bar: bool,
     pub weather: Weather,
 }
 
@@ -41,6 +72,7 @@ impl Clock {
             time: 1000,
             peaceful: false,
             keep_inventory: false,
+            locator_bar: true,
             weather: Weather::new(),
         }
     }
@@ -65,6 +97,7 @@ impl Clock {
             time,
             peaceful: rules & RULE_PEACEFUL != 0,
             keep_inventory: rules & RULE_KEEP_INVENTORY != 0,
+            locator_bar: rules & RULE_NO_LOCATOR_BAR == 0,
             weather: Weather::from_numbers(weather, time),
         }
     }
@@ -73,11 +106,19 @@ impl Clock {
         let part =
             |number: u32| (self.time >> (number * PART_BITS)) as u16 & ((1 << PART_BITS) - 1);
         let rule = |is_on: bool, bit: u16| if is_on { bit } else { 0 };
-        let rules =
-            rule(self.peaceful, RULE_PEACEFUL) | rule(self.keep_inventory, RULE_KEEP_INVENTORY);
+        let rules = rule(self.peaceful, RULE_PEACEFUL)
+            | rule(self.keep_inventory, RULE_KEEP_INVENTORY)
+            | rule(!self.locator_bar, RULE_NO_LOCATOR_BAR);
         let numbers = [part(0), part(1), rules, part(2)];
         edits.store_numbers(kept::CLOCK, 0, &numbers)?;
         edits.store_numbers(kept::WEATHER, 0, &self.weather.numbers())
+    }
+
+    pub(crate) fn rule(&mut self, rule: Rule) -> &mut bool {
+        match rule {
+            Rule::KeepInventory => &mut self.keep_inventory,
+            Rule::LocatorBar => &mut self.locator_bar,
+        }
     }
 
     pub fn tick(&mut self) {

@@ -12,13 +12,13 @@ use crate::{
     bows::next_arrow,
     bytes::{Put, Writer},
     campfires::Campfires,
-    clock::Clock,
+    clock::{Clock, Rule},
     containers::{Containers, Kind, MAX_FURNACES, Opened, contents, ender_chest},
     edits::{Chunk, Edits, Failed, Flash},
     effects::Effects,
     experience::{Experience, Orbs},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
-    fighting::{Death, Stance},
+    fighting::{Death, LONGEST_LOADING, Stance},
     fire::{EXTINGUISHED, Fires},
     fishing::Line,
     flowing::{Area, Flow},
@@ -155,6 +155,8 @@ pub struct Player {
     pub stance: Stance,
     /// Since when the client has been loading the world, if it isn't done.
     pub loading: Option<u32>,
+    /// Until when nothing can hurt the player, if they have just joined.
+    pub safe_until: Option<u32>,
 }
 
 impl Player {
@@ -231,6 +233,11 @@ impl Player {
         !self.body.on_ground && !self.flying && self.body.peak > self.at[1]
     }
 
+    /// Whether the player bends down.
+    pub(crate) fn crouches(&self) -> bool {
+        self.sneaking && !self.flying && self.sleeping.is_none()
+    }
+
     fn posture(&self) -> Posture {
         Posture {
             sneaking: self.sneaking,
@@ -240,8 +247,7 @@ impl Player {
     }
 
     pub(crate) fn eyes(&self) -> [f64; 3] {
-        let is_bent = self.sneaking && !self.flying;
-        let height = if is_bent { 1.27 } else { 1.62 };
+        let height = if self.crouches() { 1.27 } else { 1.62 };
         [self.at[0], self.at[1] + height, self.at[2]]
     }
 
@@ -509,6 +515,7 @@ impl<'a, F: Flash> Game<'a, F> {
             weapon: (0, 0),
             stance: Stance::default(),
             loading: Some(self.ticks),
+            safe_until: Some(self.ticks.wrapping_add(LONGEST_LOADING)),
         });
         self.say(&[name.as_str(), " joined the game"]);
         Some(slot)
@@ -789,13 +796,10 @@ impl<'a, F: Flash> Game<'a, F> {
         self.clock.store(&mut self.world.edits)
     }
 
-    /// Decides whether the dead keep their items and experience.
-    pub fn set_keep_inventory(&mut self, keep: bool) -> Result<(), Failed> {
-        self.clock.keep_inventory = keep;
-        self.say(&[match keep {
-            true => "Players keep their items now when they die",
-            false => "Players lose their items now when they die",
-        }]);
+    /// Changes one of the world's rules.
+    pub fn set_rule(&mut self, rule: Rule, is_on: bool) -> Result<(), Failed> {
+        *self.clock.rule(rule) = is_on;
+        self.say(&[rule.meaning(is_on)]);
         self.clock.store(&mut self.world.edits)
     }
 

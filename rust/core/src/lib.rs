@@ -43,6 +43,7 @@ pub mod inventory;
 pub mod items;
 pub mod later;
 pub mod leaves;
+mod locator;
 pub mod loose;
 mod math;
 pub mod mining;

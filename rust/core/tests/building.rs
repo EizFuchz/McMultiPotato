@@ -670,7 +670,9 @@ fn players_see_each_other() {
 
     let tick = |first: &mut TestClient| {
         first.now += 50;
-        first.read()
+        let mut packets = first.read();
+        packets.retain(|p| p.0 != WAYPOINT); // has its own tests
+        packets
     };
     let packets = tick(&mut first);
     let list = [SYSTEM_CHAT, PLAYER_INFO_UPDATE, ADD_ENTITY, SET_ENTITY_DATA];

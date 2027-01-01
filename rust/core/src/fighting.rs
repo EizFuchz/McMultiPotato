@@ -30,6 +30,8 @@ pub(crate) const KNOCK: f32 = 0.4;
 pub const DISARMED: u16 = 100;
 /// The group of sounds that players make.
 pub(crate) const PLAYERS: i32 = 7;
+/// After this time, in ticks, clients show the world even if they don't have all of it.
+pub(crate) const LONGEST_LOADING: u32 = 30 * 20;
 
 /// Someone who can hurt others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,9 +151,20 @@ impl Player {
             .is_some_and(|since| ticks.wrapping_sub(since) < MOST)
     }
 
-    /// Whether monsters can hurt the player.
+    /// Notes that the client has loaded the world.
+    pub(crate) fn has_loaded(&mut self, ticks: u32) {
+        /// So much time has someone who has just joined to look around.
+        const SAFE: u32 = 5 * 20;
+        self.loading = None;
+        let until = ticks.wrapping_add(SAFE);
+        self.safe_until = self.safe_until.map(|latest| latest.min(until));
+    }
+
+    /// Whether anything can hurt the player, such as monsters.
     pub(crate) fn is_prey(&self, ticks: u32) -> bool {
-        self.death.is_none() && self.mode == Mode::Survival && !self.is_loading(ticks)
+        let is_safe = self.safe_until.is_some_and(|until| ticks < until);
+        let is_ready = !is_safe && !self.is_loading(ticks);
+        self.death.is_none() && self.mode == Mode::Survival && is_ready
     }
 
     pub(crate) fn can_block(&self, ticks: u32) -> bool {
@@ -576,6 +589,7 @@ impl<F: Flash> Game<'_, F> {
         if player.is_loading(ticks) || target.is_none() && boat.is_none() {
             return Ok(());
         }
+        player.safe_until = None; // whoever fights doesn't need it
         let weapon = Item::of(player.inventory.held().item);
         let foe = Foe {
             id: player.id,

@@ -355,12 +355,19 @@ impl TestClient {
         });
     }
 
-    /// Joins, and confirms where the player stands and that the world is there.
+    /// Joins, and confirms where the player stands and that the world is there. From then on,
+    /// everything can hurt the player, unlike in reality.
     pub fn join(&mut self) -> (Vec<Packet>, Vec<Packet>) {
         use packet::play::serverbound::*;
         let packets = self.join_unchecked();
         self.write(ACCEPT_TELEPORTATION, |p| p.varint(1));
         self.write(PLAYER_LOADED, |_| {});
+        let mut game = self.game.borrow_mut();
+        let players = game.players.iter_mut().flatten();
+        players
+            .filter(|player| player.name.as_str() == self.name)
+            .for_each(|player| player.safe_until = None);
+        drop(game);
         packets
     }
 

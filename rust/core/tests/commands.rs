@@ -51,7 +51,8 @@ fn clients_can_complete_commands() {
         }
         nodes[at].0.iter().map(|&n| nodes[n].1.as_str()).collect()
     };
-    assert_eq!(after(&["gamerule"]), ["keep_inventory"]);
+    assert_eq!(after(&["gamerule"]), ["keep_inventory", "locator_bar"]);
+    assert_eq!(after(&["gamerule", "locator_bar"]), ["true", "false"]);
     assert_eq!(after(&["gamerule", "keep_inventory"]), ["true", "false"]);
     assert_eq!(after(&["difficulty"]), ["peaceful", "normal"]);
     assert_eq!(after(&["tp"]), ["destination", "location"]);
