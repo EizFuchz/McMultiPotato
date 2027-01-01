@@ -46,6 +46,8 @@ pub enum Cause {
     /// Another player.
     Player,
     Spear,
+    /// The potion of someone else.
+    Spell,
     Void,
     Wall,
     Wither,
@@ -74,6 +76,7 @@ impl Cause {
             Self::Own | Self::Void => DAMAGE_OUT_OF_WORLD,
             Self::Player => DAMAGE_PLAYER_ATTACK,
             Self::Spear => DAMAGE_SPEAR,
+            Self::Spell => DAMAGE_INDIRECT_MAGIC,
             Self::Wall => DAMAGE_IN_WALL,
             Self::Wither => DAMAGE_WITHER,
         }
@@ -114,6 +117,7 @@ impl Cause {
             Self::Own => "genericKill",
             Self::Player => "player",
             Self::Spear => "spear",
+            Self::Spell => "indirectMagic",
             Self::Void => "outOfWorld",
             Self::Wall => "inWall",
             Self::Wither => "wither",
@@ -131,6 +135,7 @@ impl Cause {
                 | Self::Hunger
                 | Self::Magic
                 | Self::Own
+                | Self::Spell
                 | Self::Void
                 | Self::Wall
                 | Self::Wither

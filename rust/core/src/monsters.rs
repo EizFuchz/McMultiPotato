@@ -24,7 +24,7 @@ use crate::{
     math::{Turn, root},
     mobs::{DEATH, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
     pets::{Bond, mark},
-    shots::{Kind, Shot, Tip},
+    shots::{Kind, Tip},
     sight,
     spears::{self, Spear},
     terrain as land,
@@ -64,7 +64,7 @@ pub mod mood {
 pub(crate) struct Hunt {
     pub slot: u8,
     /// Whether it saw the player when it looked last.
-    sees: bool,
+    pub(crate) sees: bool,
     /// How often in a row it didn't, and how often it takes until it forgets them.
     missed: u8,
     patience: u8,
@@ -73,9 +73,9 @@ pub(crate) struct Hunt {
     /// Ticks until it may look for the way again.
     rest: u8,
     /// Ticks since it began to draw its bow or to hold its spear out, or 0.
-    draws: u8,
+    pub(crate) draws: u8,
     /// For how many ticks it has seen the player, or not seen them if it is below zero.
-    watched: i8,
+    pub(crate) watched: i8,
     /// Ticks since it chose a side to step to, or since it lowered its spear. Below zero, it
     /// didn't.
     swayed: i8,
@@ -493,6 +493,7 @@ impl<F: Flash> Game<'_, F> {
             Species::Skeleton | Species::Stray | Species::Parched => {
                 aside = self.aim(mob, &mut hunt, &person)
             }
+            Species::Witch => self.pelt(mob, &mut hunt, &person),
             _ if mob.gear.tool == Tool::Spear => self.joust(mob, &mut hunt, &person)?,
             _ => self.pounce(mob, &mut hunt, &person)?,
         }
@@ -501,7 +502,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Goes to a player.
-    fn chase(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) {
+    pub(crate) fn chase(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) {
         /// The way is only looked for again when there is something to gain, ...
         const PAUSE: u8 = 10;
         /// ... and not so often if the last one didn't lead there.
@@ -780,20 +781,12 @@ impl<F: Flash> Game<'_, F> {
         let spread = 0.0172 * (14.0 - 4.0 * difficulty);
         /// Where it aims at, from the feet.
         const CHEST: f32 = 0.6;
-        let mut from = mob.motion.spot;
-        from.rise(mob.eyes() - 0.1);
-        let [x, y, z] = from.to(&person.spot);
+        let [x, y, z] = mob.motion.spot.to(&person.spot);
         let far = root(x * x + z * z);
         // Arrows fall on the way.
-        let way = [x, y + CHEST + far * 0.2, z];
-        let long = root(way.iter().map(|c| c * c).sum()).max(0.01);
-        let mut luck = |spread: f32| {
-            let mut part = || self.random.up_to(1.0);
-            (part() - part()) * spread
-        };
-        let speed = way.map(|c| (c / long + luck(spread)) * SPEED);
-        let mut shot = Shot::new(Kind::Arrow, mob.id, from, speed);
-        shot.harm = 2.0 + 0.11 * difficulty + luck(0.574);
+        let way = [x, y - mob.eyes() + 0.1 + CHEST + far * 0.2, z];
+        let mut shot = self.hurl(mob, Kind::Arrow, way, SPEED, spread);
+        shot.harm = 2.0 + 0.11 * difficulty + self.random.around(0.574);
         shot.tip = match mob.species {
             Species::Stray => Tip::Effect(SLOWNESS),
             Species::Parched => Tip::Effect(WEAKNESS),
@@ -857,7 +850,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// Picks what appears in some landscape.
     fn kind_of_monster(&mut self, land: land::Kind) -> Species {
-        type Likely = [(Species, u32); 7];
+        type Likely = [(Species, u32); 8];
         const EVERYWHERE: Likely = [
             (Species::Spider, 100),
             (Species::Creeper, 100),
@@ -866,6 +859,7 @@ impl<F: Flash> Game<'_, F> {
             (Species::Husk, 0),
             (Species::Parched, 0),
             (Species::Enderman, 10),
+            (Species::Witch, 5),
         ];
         const DESERT: Likely = [
             (Species::Spider, 100),
@@ -875,6 +869,7 @@ impl<F: Flash> Game<'_, F> {
             (Species::Husk, 80),
             (Species::Parched, 50),
             (Species::Enderman, 10),
+            (Species::Witch, 5),
         ];
         const SNOW: Likely = [
             (Species::Spider, 100),
@@ -884,6 +879,7 @@ impl<F: Flash> Game<'_, F> {
             (Species::Stray, 80),
             (Species::Parched, 0),
             (Species::Enderman, 10),
+            (Species::Witch, 5),
         ];
         let likely = match land {
             land::Kind::Desert => &DESERT,

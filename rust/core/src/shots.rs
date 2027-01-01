@@ -587,7 +587,7 @@ impl<F: Flash> Game<'_, F> {
             Tip::Spectral => self.give_effect(slot, GLOWING, 1, Self::GLOWS),
             Tip::Potion(_) => {
                 if let Some(potion) = shot.potion() {
-                    self.feel_part(slot, potion, 1.0, Self::PART);
+                    self.feel_part(slot, potion, 1.0, Self::PART, None);
                 }
             }
         }
@@ -652,6 +652,7 @@ impl<F: Flash> Game<'_, F> {
         let who = match players.find(|player| player.id == by) {
             Some(player) => Who::Player(player.name),
             None if shot.keep == Keep::Nobody => Who::Monster(match shot.tip {
+                _ if matches!(shot.kind, Kind::Potion(_)) => Species::Witch,
                 Tip::Effect(SLOWNESS) => Species::Stray,
                 Tip::Effect(WEAKNESS) => Species::Parched,
                 _ => Species::Skeleton,

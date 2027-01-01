@@ -3354,6 +3354,7 @@ pub mod registry {
     pub const DAMAGE_FALL: i32 = 10;
     pub const DAMAGE_FALLING_ANVIL: i32 = 11;
     pub const DAMAGE_HOT_FLOOR: i32 = 20;
+    pub const DAMAGE_INDIRECT_MAGIC: i32 = 23;
     pub const DAMAGE_IN_FIRE: i32 = 21;
     pub const DAMAGE_IN_WALL: i32 = 22;
     pub const DAMAGE_LAVA: i32 = 24;
@@ -3427,6 +3428,7 @@ pub mod registry {
     pub const ENTITY_SQUID: i32 = 130;
     pub const ENTITY_STRAY: i32 = 131;
     pub const ENTITY_TNT: i32 = 136;
+    pub const ENTITY_WITCH: i32 = 148;
     pub const ENTITY_WOLF: i32 = 152;
     pub const ENTITY_ZOMBIE: i32 = 154;
     pub const MENU_ANVIL: i32 = 8;
@@ -3572,6 +3574,9 @@ pub mod registry {
     pub const SOUND_SNOWBALL_THROW: i32 = 1571;
     pub const SOUND_SPIDER_AMBIENT: i32 = 1582;
     pub const SOUND_TNT_PRIMED: i32 = 1627;
+    pub const SOUND_WITCH_AMBIENT: i32 = 1778;
+    pub const SOUND_WITCH_DRINK: i32 = 1781;
+    pub const SOUND_WITCH_THROW: i32 = 1783;
     pub const SOUND_WOLF_AMBIENT: i32 = 1807;
     pub const SOUND_WOLF_GROWL: i32 = 1809;
     pub const SOUND_WOLF_PANT: i32 = 1811;

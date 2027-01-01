@@ -64,6 +64,7 @@ impl<F: Flash> Game<'_, F> {
         }
         let potion = potion(number);
         let now = self.ticks as u16;
+        let foe = self.foe_behind(cloud);
         for (i, target) in Target::all().enumerate() {
             let reach = radius(cloud.age, used);
             let is_ready = now.wrapping_sub(self.shots.felt[i]) >= PAUSE;
@@ -75,7 +76,7 @@ impl<F: Flash> Game<'_, F> {
                 continue;
             }
             match target {
-                Target::Player(slot) => self.feel_part(slot, potion, SHARE, PART),
+                Target::Player(slot) => self.feel_part(slot, potion, SHARE, PART, Some(&foe)),
                 Target::Mob(i) => {
                     self.with_mob(i, |game, mob| {
                         for given in potion.effects {

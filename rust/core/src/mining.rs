@@ -63,6 +63,11 @@ impl Random {
         self.below(1000) as f32 * (limit / 1000.0)
     }
 
+    /// A number from nearly `-limit` to nearly `limit`, more likely one in the middle.
+    pub(crate) fn around(&mut self, limit: f32) -> f32 {
+        self.up_to(limit) - self.up_to(limit)
+    }
+
     /// Whether something with a chance of `share` in 65535 happens.
     fn happens(&mut self, share: u16) -> bool {
         self.below(65535) < share.into()

@@ -276,6 +276,18 @@ static ENDERMAN_TRAITS: Traits = Traits {
     ..MONSTER
 };
 
+static WITCH_TRAITS: Traits = Traits {
+    kind: ENTITY_WITCH,
+    health: 26.0,
+    size: size(0.6, 1.95),
+    eyes: 1.62,
+    pace: 0.25,
+    voice: SOUND_WITCH_AMBIENT,
+    harm: 2.0,
+    sight: 16.0,
+    ..MONSTER
+};
+
 static COD_TRAITS: Traits = Traits {
     kind: ENTITY_COD,
     health: 3.0,
@@ -326,6 +338,7 @@ impl Species {
             Self::Stray => &STRAY_TRAITS,
             Self::Parched => &PARCHED_TRAITS,
             Self::Enderman => &ENDERMAN_TRAITS,
+            Self::Witch => &WITCH_TRAITS,
             Self::Cod => &COD_TRAITS,
             Self::Salmon => &SALMON_TRAITS,
             Self::Squid => &SQUID_TRAITS,
@@ -349,6 +362,7 @@ impl Species {
             Self::Stray => "stray",
             Self::Parched => "parched",
             Self::Enderman => "enderman",
+            Self::Witch => "witch",
             Self::Cod => "cod",
             Self::Salmon => "salmon",
             Self::Squid => "squid",
@@ -372,6 +386,7 @@ impl Species {
             Self::Stray => STRAY_SPAWN_EGG,
             Self::Parched => PARCHED_SPAWN_EGG,
             Self::Enderman => ENDERMAN_SPAWN_EGG,
+            Self::Witch => WITCH_SPAWN_EGG,
             Self::Cod => COD_SPAWN_EGG,
             Self::Salmon => SALMON_SPAWN_EGG,
             Self::Squid => SQUID_SPAWN_EGG,
@@ -526,14 +541,15 @@ pub struct Mob {
     pub(crate) mood: u8,
     /// How close a creeper is to exploding, in ticks, and [`LIT`](crate::monsters::LIT) if a player
     /// lit it. For a zombie, for how many ticks it has hit a door. For an enderman, for how many
-    /// ticks someone has looked at it, or its prey has been far away.
+    /// ticks someone has looked at it, or its prey has been far away. For a witch, for how many
+    /// more ticks it drinks.
     pub(crate) swell: u8,
     /// Whether lightning has hit a creeper. It explodes twice as strongly then.
     pub is_charged: bool,
     pub effects: Effects<MOST_OF_MOB>,
     /// What a monster wears and holds.
     pub gear: Gear,
-    /// The block that an enderman carries.
+    /// The block that an enderman carries, or the number of the potion that a witch drinks.
     pub carries: u16,
     /// How likely it is that a zombie gets help when it is hurt, in half percents.
     pub friends: u8,
@@ -778,6 +794,7 @@ impl Mob {
             let is_slow = matches!(self.species, Species::Creeper | Species::Spider);
             return match self.is_young() {
                 true => 1.5,
+                false if self.drinks() => 0.0,
                 false if self.is_enderman() && matches!(self.task, Task::Hunt(_)) => 1.5,
                 false if is_slow && !matches!(self.task, Task::Hunt(_)) => 0.8,
                 false => 1.0,
@@ -1160,8 +1177,10 @@ impl<F: Flash> Game<'_, F> {
                 false => mob.idle.saturating_add(1),
             };
             self.age(mob)?;
-            if mob.is_enderman() {
-                self.haunt(mob, people)?;
+            match mob.species {
+                Species::Enderman => self.haunt(mob, people)?,
+                Species::Witch => self.sip(mob, people),
+                _ => {}
             }
             if is_monster || matches!(mob.task, Task::Hunt(_)) {
                 aside = self.hunt(mob, people)?;
@@ -1940,8 +1959,14 @@ impl<F: Flash> Game<'_, F> {
         }
         let amount = match kind {
             _ if armour.points == 0 => amount,
-            DAMAGE_DROWN | DAMAGE_FALL | DAMAGE_IN_WALL | DAMAGE_MAGIC | DAMAGE_ON_FIRE
-            | DAMAGE_OUT_OF_WORLD | DAMAGE_WITHER => amount,
+            DAMAGE_DROWN
+            | DAMAGE_FALL
+            | DAMAGE_INDIRECT_MAGIC
+            | DAMAGE_IN_WALL
+            | DAMAGE_MAGIC
+            | DAMAGE_ON_FIRE
+            | DAMAGE_OUT_OF_WORLD
+            | DAMAGE_WITHER => amount,
             _ => soften(amount, armour.points.into(), armour.toughness.into()),
         };
         let is_fire = matches!(
@@ -1955,7 +1980,12 @@ impl<F: Flash> Game<'_, F> {
             DAMAGE_OUT_OF_WORLD => 0,
             _ => mob.effects.level(RESISTANCE).min(5),
         };
-        let amount = amount * (1.0 - 0.2 * f32::from(held));
+        let mut amount = amount * (1.0 - 0.2 * f32::from(held));
+        if mob.species == Species::Witch && matches!(kind, DAMAGE_INDIRECT_MAGIC | DAMAGE_MAGIC) {
+            // Witches know potions, and their own ones best.
+            let is_own = by.is_some_and(|foe| foe.id == i32::from(mob.id));
+            amount *= if is_own { 0.0 } else { 0.15 };
+        }
         let is_guarded = mob.guard > GUARD / 2;
         let more = if is_guarded {
             amount - mob.last_harm
@@ -2094,6 +2124,10 @@ impl<F: Flash> Game<'_, F> {
             Species::Enderman => {
                 let carries = item_for(mob.carries).unwrap_or(0) as u16;
                 [(ENDER_PEARL, 0, 1), (carries, 1, i32::from(carries != 0))]
+            }
+            Species::Witch => {
+                self.empty_pockets(mob);
+                [(0, 0, 0); 2]
             }
             Species::Spider if mob.credit == 0 => [(STRING, 0, 2), (0, 0, 0)],
             Species::Spider => [(STRING, 0, 2), (SPIDER_EYE, -1, 1)],

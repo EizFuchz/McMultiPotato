@@ -1762,7 +1762,7 @@ impl<'a, F: Flash> Game<'a, F> {
             }
             self.feel_food(slot, food);
             if let Some(potion) = potion {
-                self.feel_potion(slot, potion, 1.0);
+                self.feel_potion(slot, potion, 1.0, None);
             }
         }
     }

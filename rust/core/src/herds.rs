@@ -55,6 +55,7 @@ pub enum Species {
     /// A skeleton of the desert.
     Parched,
     Enderman,
+    Witch,
     Cod,
     Salmon,
     Squid,
@@ -70,7 +71,7 @@ impl Species {
         Self::Wolf,
         Self::Cat,
     ];
-    pub const MONSTERS: [Self; 8] = [
+    pub const MONSTERS: [Self; 9] = [
         Self::Zombie,
         Self::Skeleton,
         Self::Creeper,
@@ -79,6 +80,7 @@ impl Species {
         Self::Stray,
         Self::Parched,
         Self::Enderman,
+        Self::Witch,
     ];
 
     /// Nothing about monsters is stored.

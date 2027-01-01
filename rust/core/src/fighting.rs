@@ -98,7 +98,7 @@ impl Death {
     pub fn tell(&self, name: &Name, p: &mut Writer) {
         let is_direct = matches!(
             self.cause,
-            Cause::Player | Cause::Monster | Cause::Arrow | Cause::Spear
+            Cause::Player | Cause::Monster | Cause::Arrow | Cause::Spear | Cause::Spell
         );
         let ending = match self.by {
             Some(who) if !is_direct && who != Who::Tnt => ".player",
@@ -284,7 +284,8 @@ impl<F: Flash> Game<'_, F> {
             sleep.is_disturbed = true;
         }
         let has_helmet = !player.inventory.get(HELMET).is_empty();
-        let is_blocked = by.is_some_and(|foe| self.block(slot, amount, foe));
+        let is_blocked =
+            !cause.ignores_armour() && by.is_some_and(|foe| self.block(slot, amount, foe));
         if is_blocked {
             amount = 0.0;
             if cause == Cause::Arrow {

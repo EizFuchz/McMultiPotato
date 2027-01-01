@@ -8,7 +8,7 @@ use crate::{
     blocks::{Block, Blocks, Pos, flags, is_wet},
     body::{Cause, MAX_HEALTH, pos},
     edits::{Failed, Flash},
-    fighting::PLAYERS,
+    fighting::{Foe, PLAYERS},
     game::{Game, Player},
     generated::{
         ids::{effect::*, registry::*},
@@ -206,7 +206,7 @@ impl<F: Flash> Game<'_, F> {
         }
         let body = &mut player.body;
         match kind {
-            INSTANT_HEALTH | INSTANT_DAMAGE => self.give_part(slot, kind, level, 1.0),
+            INSTANT_HEALTH | INSTANT_DAMAGE => self.give_part(slot, kind, level, 1.0, None),
             SATURATION => body.fill_up(level, 2.0 * f32::from(level)),
             _ => {
                 let effect = Effect {
@@ -222,12 +222,25 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// Heals or hurts a player at once, with a part of the strength that it has at most.
-    pub(crate) fn give_part(&mut self, slot: usize, kind: u8, level: u8, share: f32) {
+    /// Heals or hurts a player at once, with a part of the strength that it has at most. `by` is
+    /// whoever did it, if it was somebody else.
+    pub(crate) fn give_part(
+        &mut self,
+        slot: usize,
+        kind: u8,
+        level: u8,
+        share: f32,
+        by: Option<&Foe>,
+    ) {
         let heals = kind == INSTANT_HEALTH;
         let amount = at_once(heals, level, share);
         if !heals {
-            self.hurt(slot, Cause::Magic, amount, None);
+            let cause = if by.is_some() {
+                Cause::Spell
+            } else {
+                Cause::Magic
+            };
+            self.hurt(slot, cause, amount, by);
         } else if let Some(player) = &mut self.players[slot]
             && player.death.is_none()
         {

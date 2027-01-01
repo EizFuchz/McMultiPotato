@@ -9,7 +9,7 @@ use crate::{
     containers::{ADDED, BOTTLES, POWDER},
     edits::{Failed, Flash},
     effects::at_once,
-    fighting::Target,
+    fighting::{Foe, Target},
     fire::EXTINGUISHED,
     game::Game,
     generated::{
@@ -21,8 +21,8 @@ use crate::{
                 SPLASH_POTION, TIPPED_ARROW,
             },
             registry::{
-                COMPONENT_POTION_CONTENTS, DAMAGE_MAGIC, PARTICLE_SPLASH, SOUND_BOTTLE_EMPTY,
-                SOUND_BOTTLE_FILL,
+                COMPONENT_POTION_CONTENTS, DAMAGE_INDIRECT_MAGIC, PARTICLE_SPLASH,
+                SOUND_BOTTLE_EMPTY, SOUND_BOTTLE_FILL,
             },
         },
         potions::{BREWS, POTIONS},
@@ -42,7 +42,13 @@ pub struct Potion {
 
 /// The number of water.
 const PLAIN_WATER: u16 = 1;
+pub(crate) const FIRE_RESISTANCE: u16 = 12;
+pub(crate) const SWIFTNESS: u16 = 14;
 pub(crate) const SLOWNESS: u16 = 17;
+pub(crate) const WATER_BREATHING: u16 = 23;
+pub(crate) const HEALING: u16 = 25;
+pub(crate) const HARMING: u16 = 27;
+pub(crate) const POISON: u16 = 29;
 pub(crate) const WEAKNESS: u16 = 38;
 
 /// Whether an effect does everything at once.
@@ -154,19 +160,32 @@ pub fn fits_stand(slot: usize, item: u16) -> bool {
 }
 
 impl<F: Flash> Game<'_, F> {
-    /// Lets a player feel what was in a bottle.
-    pub(crate) fn feel_potion(&mut self, slot: usize, potion: &Potion, share: f32) {
+    /// Lets a player feel what was in a bottle, which someone else may have thrown.
+    pub(crate) fn feel_potion(
+        &mut self,
+        slot: usize,
+        potion: &Potion,
+        share: f32,
+        by: Option<&Foe>,
+    ) {
         for given in potion.effects {
-            self.feel_share(slot, given, share);
+            self.feel_share(slot, given, share, by);
         }
     }
 
     /// Lets a player feel a weaker form of a potion. What lasts for some time is as strong as
     /// ever, but only lasts for a part of it.
-    pub(crate) fn feel_part(&mut self, slot: usize, potion: &Potion, share: f32, part: u16) {
+    pub(crate) fn feel_part(
+        &mut self,
+        slot: usize,
+        potion: &Potion,
+        share: f32,
+        part: u16,
+        by: Option<&Foe>,
+    ) {
         for given in potion.effects {
             match is_quick(given) {
-                true => self.give_part(slot, given.kind, given.level, share),
+                true => self.give_part(slot, given.kind, given.level, share, by),
                 false => {
                     let ticks = (given.ticks / part).max(1);
                     self.give_effect(slot, given.kind, given.level, ticks);
@@ -177,11 +196,11 @@ impl<F: Flash> Game<'_, F> {
 
     /// Gives a player a part of an effect: a part of the time, or if it only does something at
     /// once, a part of that.
-    fn feel_share(&mut self, slot: usize, given: &Given, share: f32) {
+    fn feel_share(&mut self, slot: usize, given: &Given, share: f32, by: Option<&Foe>) {
         let ticks = ticks_of(given, share);
         match given.kind {
             INSTANT_HEALTH | INSTANT_DAMAGE => {
-                self.give_part(slot, given.kind, given.level, share);
+                self.give_part(slot, given.kind, given.level, share, by);
             }
             _ if ticks > 0 => self.give_effect(slot, given.kind, given.level, ticks),
             _ => {}
@@ -210,7 +229,7 @@ impl<F: Flash> Game<'_, F> {
         }
         let foe = self.foe_behind(shot);
         // If that can't be stored, the next change is.
-        let _ = self.wound(mob, amount, DAMAGE_MAGIC, Some(&foe));
+        let _ = self.wound(mob, amount, DAMAGE_INDIRECT_MAGIC, Some(&foe));
     }
 
     /// Lets a thrown potion burst at the end of its way. `beside` is the place where it is then, if
@@ -239,6 +258,7 @@ impl<F: Flash> Game<'_, F> {
             return Ok(());
         }
         let is_water = u16::from(number) == PLAIN_WATER;
+        let foe = self.foe_behind(shot);
         let margin = ((f32::from(shot.age) - 2.0) / 20.0).clamp(0.0, 0.3);
         for target in Target::all() {
             let Some((spot, size)) = self.place_of(target) else {
@@ -254,7 +274,7 @@ impl<F: Flash> Game<'_, F> {
                         player.body.fire = 0;
                     }
                 }
-                Target::Player(slot) => self.feel_potion(slot, potion, share),
+                Target::Player(slot) => self.feel_potion(slot, potion, share, Some(&foe)),
                 Target::Mob(i) => {
                     self.with_mob(i, |game, mob| {
                         if is_water {

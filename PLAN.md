@@ -18,7 +18,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, endermen, and advancements. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, endermen, witches, and advancements. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -183,6 +183,16 @@ The averages are the same. The rare long delays differ more from run to run than
 - **They carry blocks around** and put them down somewhere else, unless `/gamerule mob_griefing false` forbids it. Those that carry something don't vanish, and whoever kills one gets the block. They also drop ender pearls.
 
 On board 1, a simulated player was hit by one as soon as they looked away from it, and another one picked up sand, which both players saw. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 31 ms. Nobody has looked at it with a real client yet. It takes no memory and 3 KB of the firmware, which leaves 38 KB.
+
+**Witches come too** (`rust/core/src/witches.rs`), one for about 80 other monsters.
+
+- **They throw a potion every 3 seconds:** slowness from afar, then poison, then harming, and sometimes weakness from close by. Everyone in the chat reads who it was when a player dies of it. That now also works for potions that players throw, and like in the original, these throw others back and shields don't help.
+- **They drink** healing, fire resistance, water breathing or swiftness when that helps them, and stand still for 1.6 seconds meanwhile. Magic hurts them only 15% as much as others.
+- **They leave** redstone, and some of what potions are made of.
+
+On board 1, a witch threw 4 potions at a simulated player and drank in between. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 44 ms. Nobody has looked at it with a real client yet. It takes no memory and 3 KB of the firmware, which leaves 35 KB.
+
+**Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 81 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
 
 ### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more
 

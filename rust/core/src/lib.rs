@@ -79,6 +79,7 @@ mod view;
 pub mod walking;
 pub mod weather;
 pub mod whitelist;
+mod witches;
 pub mod world;
 
 /// Numbers from the official server's data reports. See the `codegen` crate.

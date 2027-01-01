@@ -933,6 +933,7 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
     const CARRIES: [u8; 2] = [16, 15];
     const ANGRY: [u8; 2] = [17, 8];
     const STARED: [u8; 2] = [18, 8];
+    const DRINKS: [u8; 2] = [17, 8];
     out.packet(true, |p| {
         p.varint(SET_ENTITY_DATA);
         p.varint(mob.id.into());
@@ -976,6 +977,10 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
                 p.bool(mob.is_in(mood::ATTACKS));
                 p.put(&STARED);
                 p.bool(mob.is_in(mood::STARED));
+            }
+            Species::Witch => {
+                p.put(&DRINKS);
+                p.bool(mob.drinks());
             }
             Species::Skeleton | Species::Stray | Species::Parched | Species::Spider => {}
             Species::Cod | Species::Salmon | Species::Squid => {}
