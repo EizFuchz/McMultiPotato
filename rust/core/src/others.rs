@@ -11,7 +11,7 @@ use crate::{
     game::{MAX_PLAYERS, Player, pack},
     generated::ids::{
         effect::{SLOWNESS, WEAKNESS},
-        item::{BLUE_EGG, BOW, BROWN_EGG, LINGERING_POTION, SPLASH_POTION},
+        item::{BLUE_EGG, BROWN_EGG, LINGERING_POTION, SPLASH_POTION},
         packet::play::clientbound::*,
         registry::{
             ENTITY_AREA_EFFECT_CLOUD, ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL,
@@ -255,23 +255,28 @@ impl Known {
             }
             _ => {}
         }
-        let old = old.map_or([0; 6], |old| old.gear);
-        let mut changed = (0..old.len()).filter(|&i| old[i] != now.gear[i]);
-        if let Some(mut place) = changed.next() {
-            const MORE: u8 = 0x80;
-            out.packet(true, |p| {
-                p.varint(SET_EQUIPMENT);
-                p.varint(id);
-                loop {
-                    let next = changed.next();
-                    p.u8(place as u8 | if next.is_some() { MORE } else { 0 });
-                    Stack::new(now.gear[place].into(), 1).write(p);
-                    let Some(next) = next else { break };
-                    place = next;
-                }
-            });
-        }
+        show_gear(id, old.map_or([0; 6], |old| old.gear), now.gear, out);
     }
+}
+
+/// Shows which items someone wears and holds now, as far as they are not the old ones.
+fn show_gear(id: i32, old: [u16; 6], now: [u16; 6], out: &mut Writer) {
+    const MORE: u8 = 0x80;
+    let mut changed = (0..old.len()).filter(|&i| old[i] != now[i]);
+    let Some(mut place) = changed.next() else {
+        return;
+    };
+    out.packet(true, |p| {
+        p.varint(SET_EQUIPMENT);
+        p.varint(id);
+        loop {
+            let next = changed.next();
+            p.u8(place as u8 | if next.is_some() { MORE } else { 0 });
+            Stack::new(now[place].into(), 1).write(p);
+            let Some(next) = next else { break };
+            place = next;
+        }
+    });
 }
 
 fn move_player(id: i32, player: &Player, old: &Seen, now: &Seen, out: &mut Writer) {
@@ -803,7 +808,7 @@ impl KnownMobs {
 
     /// Tells the client what changed since the last time, as far as there is space.
     pub fn send(&mut self, mobs: &Mobs, is_visible: impl Fn(Pos) -> bool, out: &mut Writer) {
-        const SPACE: usize = 160;
+        const SPACE: usize = 192;
         for (known, mob) in self.known.iter_mut().zip(mobs.list()) {
             if out.space() < SPACE {
                 return;
@@ -827,15 +832,7 @@ impl KnownMobs {
                 let kind = mob.species.traits().kind;
                 add_entity(mob.id.into(), kind, &at, [0.0; 3], directions, 0, out);
                 show_looks(mob, out);
-                if mob.species.is_archer() {
-                    out.packet(true, |p| {
-                        const MAIN_HAND: u8 = 0;
-                        p.varint(SET_EQUIPMENT);
-                        p.varint(mob.id.into());
-                        p.u8(MAIN_HAND);
-                        Stack::new(BOW.into(), 1).write(p);
-                    });
-                }
+                show_gear(mob.id.into(), [0; 6], mob.gear.items(), out);
             } else {
                 if known.1 != now.1 {
                     move_mob(mob, now.1.wrapping_sub(known.1) == 1, out);

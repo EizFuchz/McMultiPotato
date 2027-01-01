@@ -145,9 +145,13 @@ impl Clock {
 
     /// Moves on to the next time when it is this late in the day.
     pub fn set(&mut self, of_day: u32) {
-        let wait = (of_day % DAY + DAY - self.of_day()) % DAY;
-        self.time = self.time.wrapping_add(wait);
-        self.weather.postpone(wait);
+        self.skip((of_day % DAY + DAY - self.of_day()) % DAY);
+    }
+
+    /// Lets this many ticks pass at once. The weather stays.
+    pub fn skip(&mut self, ticks: u32) {
+        self.time = self.time.wrapping_add(ticks);
+        self.weather.postpone(ticks);
     }
 
     /// Lets the weather change. Returns whether there is more or less rain now, and the same for

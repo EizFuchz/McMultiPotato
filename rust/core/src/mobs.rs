@@ -12,6 +12,7 @@ use crate::{
     edits::{Failed, Flash},
     fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, Who, away_from, soften},
     game::{Game, MAX_PLAYERS, Mode, pack, write_sound},
+    gear::{self, Gear},
     generated::ids::{block, item::*, packet::play::clientbound, registry::*},
     herds::{
         self, Climate, HERD, Home, NEW_BORN, Near, Record, Region, Species, new_animal, region_of,
@@ -444,6 +445,8 @@ pub struct Mob {
     pub(crate) swell: u8,
     /// Whether lightning has hit a creeper. It explodes twice as strongly then.
     pub is_charged: bool,
+    /// What a monster wears and holds.
+    pub gear: Gear,
     /// How likely it is that a zombie gets help when it is hurt, in half percents.
     pub friends: u8,
     pub health: f32,
@@ -463,7 +466,8 @@ pub struct Mob {
     pub(crate) fire: u16,
     /// How long it still wants to have a young one, in ticks.
     love: u16,
-    /// Ticks until a chicken lays the next egg, or until a fish on land has no breath left.
+    /// Ticks until a chicken lays the next egg, or until a fish on land has no breath left. For a
+    /// monster, how much the sun has worn out its helmet.
     pub(crate) pause: u16,
     /// How long no player has been near, in ticks.
     pub(crate) idle: u16,
@@ -499,6 +503,7 @@ impl Mob {
             mood: 0,
             swell: 0,
             is_charged: false,
+            gear: Gear::default(),
             friends: 0,
             health: record.health,
             age: record.age,
@@ -1524,9 +1529,10 @@ impl<F: Flash> Game<'_, F> {
     pub(crate) fn add(&mut self, place: usize, record: &Record, home: Home) {
         let mut mob = Mob::new(self.new_id() as u16, record, home);
         mob.silence = -(self.random.below(120) as i16);
-        mob.pause = match mob.species.is_swimmer() {
-            true => BREATH,
-            false => self.next_egg(),
+        mob.pause = match mob.species {
+            species if species.is_swimmer() => BREATH,
+            species if species.is_monster() => 0,
+            _ => self.next_egg(),
         };
         self.mobs.list[place] = Some(mob);
     }
@@ -1689,13 +1695,15 @@ impl<F: Flash> Game<'_, F> {
         if mob.dying > 0 {
             return Ok(false);
         }
+        let mut armour = mob.gear.armour();
+        if mob.species.is_zombie() {
+            armour.points += 2;
+        }
         let amount = match kind {
-            DAMAGE_PLAYER_ATTACK | DAMAGE_ARROW | DAMAGE_PLAYER_EXPLOSION
-                if mob.species.is_zombie() =>
-            {
-                soften(amount, 2.0, 0.0)
-            }
-            _ => amount,
+            _ if armour.points == 0 => amount,
+            DAMAGE_DROWN | DAMAGE_FALL | DAMAGE_IN_WALL | DAMAGE_MAGIC | DAMAGE_ON_FIRE
+            | DAMAGE_OUT_OF_WORLD => amount,
+            _ => soften(amount, armour.points.into(), armour.toughness.into()),
         };
         let is_guarded = mob.guard > GUARD / 2;
         let more = if is_guarded {
@@ -1781,14 +1789,16 @@ impl<F: Flash> Game<'_, F> {
         const MONSTER: u32 = 5;
         /// 2.5 times as much, but rounded down.
         const YOUNG_ZOMBIE: u32 = 12;
-        match mob.species {
+        let mut points = match mob.species {
             species if species.is_zombie() && mob.is_young() => YOUNG_ZOMBIE,
-            // There is some more for the bow.
-            species if species.is_archer() => MONSTER + 1 + self.random.below(3),
             species if species.is_monster() => MONSTER,
             _ if mob.is_young() => 0,
             _ => 1 + self.random.below(3),
+        };
+        for _ in mob.gear.items().iter().filter(|&&item| item != 0) {
+            points += 1 + self.random.below(3);
         }
+        points
     }
 
     /// Lets everything drop that a dead animal leaves.
@@ -1831,11 +1841,12 @@ impl<F: Flash> Game<'_, F> {
                 [(fish, 1, 1), (BONE_MEAL, 1, i32::from(is_rare))]
             }
         };
-        const WORN_BOW: u32 = 85;
-        if mob.species.is_archer() && mob.credit > 0 && self.random.below(1000) < WORN_BOW {
-            let mut bow = Stack::new(BOW.into(), 1);
-            bow.damage = self.random.below(380) as u16;
-            self.toss(&mob.motion.spot, bow);
+        for item in mob.gear.items() {
+            const DROPS: u32 = 85;
+            if item != 0 && mob.credit > 0 && self.random.below(1000) < DROPS {
+                let used = gear::used(item, &mut self.random);
+                self.toss(&mob.motion.spot, used);
+            }
         }
         let tipped = match mob.species {
             Species::Stray => potions::SLOWNESS,

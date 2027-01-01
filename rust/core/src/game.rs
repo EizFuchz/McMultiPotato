@@ -781,6 +781,12 @@ impl<'a, F: Flash> Game<'a, F> {
     /// Moves on to a time of the day, in ticks since sunrise.
     pub fn set_time(&mut self, of_day: u32) -> Result<(), Failed> {
         self.clock.set(of_day);
+        self.skip_time(0)
+    }
+
+    /// Lets this many ticks of the day pass at once.
+    pub fn skip_time(&mut self, ticks: u32) -> Result<(), Failed> {
+        self.clock.skip(ticks);
         self.tell_time();
         self.clock.store(&mut self.world.edits)
     }

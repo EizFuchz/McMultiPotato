@@ -58,6 +58,7 @@ fn clients_can_complete_commands() {
         after(&["difficulty"]),
         ["peaceful", "easy", "normal", "hard"]
     );
+    assert!(after(&["time"]) == ["set", "add"] && after(&["time", "add"]) == ["time"]);
     assert_eq!(after(&["tp"]), ["destination", "location"]);
     assert!(after(&["effect", "give", "@s"]).contains(&"speed"));
 }

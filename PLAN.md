@@ -84,7 +84,16 @@ Not released.
 
 Fire also spreads more easily the harder it is. Hits of burning zombies and husks last longer on hard, and when the world is old, above all at full moon. The original also counts how long players have been in each place, which nobody remembers here.
 
-**Still missing from hard:** monsters with armour and better weapons, zombies that break doors, and spiders with effects. A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies, and the board still knew the difficulty after a restart. The rest is tested on the PC, and nobody has played it with a real client yet. All of this takes 240 bytes of memory and 2 KB of the firmware. Versions before this one take an easy or hard world for a peaceful one.
+**Still missing from hard:** zombies that break doors, and spiders with effects. A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies, and the board still knew the difficulty after a restart. The rest is tested on the PC, and nobody has played it with a real client yet. All of this takes 240 bytes of memory and 2 KB of the firmware. Versions before this one take an easy or hard world for a peaceful one.
+
+**Some monsters wear armour or carry a weapon**, by the original's rules:
+
+- **Zombies and husks** have an iron shovel, sword or spear in 1% of all cases, and in 5% on hard. They hit much harder with it: 6.5, 8 or 5 half hearts instead of 3 on normal. Zombies with a spear should charge at players, but spears still do nothing special here, not even for players.
+- **Armour** is for zombies, husks and all kinds of skeletons. It goes from leather over copper, gold, chainmail and iron to the very rare diamond. How many wear some depends on the age of the world: nobody in a new one, 2% on hard, and up to 13% on hard after 60 days. On normal, the first ones appear after 33 days, when the moon is bright. In the original, it also helps when players stay in one place for many hours.
+- **It protects them** like it protects players. A helmet also keeps the sun away until it is worn out.
+- **Players get more experience** for such a monster, and 8.5% of its things, which are used already. This also corrects how much the bows of skeletons are worn out.
+
+`/time add 64d` lets days pass at once, which is the quickest way to see them. On board 1, 50 of 557 zombies on hard wore armour after 72 days and 31 had a weapon. That takes no more memory and 2 KB of the firmware. Nobody has looked at it with a real client yet. What is missing: monsters that pick up things from the ground, and enchanted ones.
 
 **From the playtest:**
 
@@ -562,7 +571,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **`/difficulty peaceful`** removes all monsters, heals players and keeps them fed. `/difficulty normal` brings them back. Since v0.8.1, there are `easy` and `hard` too.
 - **Spawn eggs** work for all four, but not in a peaceful world.
 
-What is missing: most other monsters, weapons and armour for zombies, and fights among monsters. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit before v0.8.0.
+What is missing: most other monsters, weapons and armour for zombies (added in v0.8.1), and fights among monsters. Monsters are not stored, so they are gone after a restart. For where they appear, light goes through walls, because following it would take too long. Only one explosion goes on at a time, and it doesn't destroy items. Arrows of skeletons can't be picked up, and creepers can't be lit before v0.8.0.
 
 Two constants limit how many there are, and a bigger board can raise them: 16 monsters (`MAX_MONSTERS`, at most 12 for one player), and 32 animals (`MAX_ANIMALS`, 40 before). Where herds already fill all 32 places, spawn eggs for animals do nothing.
 

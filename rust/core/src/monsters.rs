@@ -7,16 +7,20 @@ use crate::{
     blasts::CREEPER,
     blocks::{Block, Blocks, Direction, Pos, flags},
     body::Cause,
+    bytes::Put,
     difficulty::Difficulty,
     edits::{Chunk, Failed, Flash},
     fighting::{Foe, Target, Who},
     game::{Game, MAX_PLAYERS},
+    gear::{Gear, Tool},
     generated::ids::{
         block::AIR,
         effect::{HUNGER, SLOWNESS, WEAKNESS},
+        packet::play::clientbound::SET_EQUIPMENT,
         registry::*,
     },
     herds::{Climate, Coat, NEW_BORN, Record, Species},
+    inventory::Stack,
     math::{Turn, root},
     mobs::{DEATH, EYES, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
     shots::{Kind, Shot, Tip},
@@ -177,7 +181,12 @@ impl<F: Flash> Game<'_, F> {
         }
         let is_hot = in_sun && mob.motion.depth <= 0.0 && self.random.below(3) == 0;
         if is_hot && !self.rains_on(eyes.cell)? {
-            mob.set_fire(160);
+            let before = mob.gear;
+            if !mob.gear.shades(&mut mob.pause, &mut self.random) {
+                mob.set_fire(160);
+            } else if mob.gear != before {
+                self.lose_helmet(mob.id);
+            }
         }
         if hunts {
             return Ok(true);
@@ -196,6 +205,19 @@ impl<F: Flash> Game<'_, F> {
             self.seek_shade(mob)?;
         }
         Ok(true)
+    }
+
+    /// Lets everyone know that the sun has worn out a monster's helmet.
+    fn lose_helmet(&mut self, id: u16) {
+        const HELMET_BREAKS: u8 = 49;
+        const HEAD: u8 = 5;
+        self.tell(id, HELMET_BREAKS);
+        self.news.publish(None, |p| {
+            p.varint(SET_EQUIPMENT);
+            p.varint(id.into());
+            p.u8(HEAD);
+            Stack::default().write(p);
+        });
     }
 
     /// Lets a monster go to some place nearby that the sun doesn't reach.
@@ -409,9 +431,11 @@ impl<F: Flash> Game<'_, F> {
         if touches && hunt.sees && hunt.pause == 0 {
             hunt.pause = PAUSE;
             self.swing(mob.id.into(), None);
-            let harm = mob.species.traits().harm;
+            let harm = mob.species.traits().harm + mob.gear.harm();
             let foe = Self::foe(mob);
             let felt = self.hurt(person.slot, Cause::Monster, harm, Some(&foe));
+            // The rest only comes from a bare hand.
+            let felt = felt && mob.gear.tool == Tool::Nothing;
             let threat = self.clock.threat();
             let whole = threat as u16;
             if felt
@@ -708,11 +732,14 @@ impl<F: Flash> Game<'_, F> {
             age: if is_young { NEW_BORN } else { 0 },
         };
         self.add(place, &record, crate::herds::Home::New);
-        if species.is_zombie() {
-            let friends = self.random.below(20) + more_friends;
-            if let Some(mob) = self.mobs.monster_mut(place) {
-                mob.friends = friends as u8;
-            }
+        let (difficulty, special) = (self.clock.difficulty, self.clock.special());
+        let gear = Gear::pick(species, difficulty, special, &mut self.random);
+        let friends = match species.is_zombie() {
+            true => self.random.below(20) + more_friends,
+            false => 0,
+        };
+        if let Some(mob) = self.mobs.monster_mut(place) {
+            (mob.gear, mob.friends) = (gear, friends as u8);
         }
     }
 

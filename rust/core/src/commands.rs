@@ -19,7 +19,7 @@ use crate::{
 };
 
 const HELP: &str = "There is only /gamemode survival or creative, /tp to a player or place, /kill, \
-                    /time set day, noon, night or midnight, /weather clear, rain or thunder, \
+                    /time set day, noon, night or midnight, /time add 1d, /weather clear, rain or thunder, \
                     /difficulty peaceful, easy, normal or hard, /effect give @s or clear, \
                     /xp add @s, and /gamerule keep_inventory or locator_bar true or false";
 
@@ -61,7 +61,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
     const REST: u8 = 2;
     const COMPLETE: u8 = 4;
     /// The place of the first name of an effect in the list.
-    const NAMES: usize = 37;
+    const NAMES: usize = 39;
     const PLAYER: &str = "destination";
     const PLACE: &str = "location";
     /// Each with the numbers of the words that can follow.
@@ -70,7 +70,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
         (WORD | COMPLETE, &[], "survival"),
         (WORD | COMPLETE, &[], "creative"),
         (WORD | COMPLETE, &[], "kill"),
-        (WORD, &[6], "time"),
+        (WORD, &[6, 37], "time"),
         (WORD, &[7, 8, 9, 10], "set"),
         (WORD | COMPLETE, &[], "day"),
         (WORD | COMPLETE, &[], "noon"),
@@ -102,6 +102,8 @@ pub(crate) fn write_commands(out: &mut Writer) {
         (WORD | COMPLETE, &[32, 33], "locator_bar"),
         (WORD | COMPLETE, &[], "easy"),
         (WORD | COMPLETE, &[], "hard"),
+        (WORD, &[38], "add"),
+        (REST | COMPLETE, &[], "time"),
     ];
     const BEFORE_NAMES: usize = 16;
     const LAST: u8 = (NAMES + EFFECTS.len()) as u8;
@@ -167,6 +169,13 @@ pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Resu
         ("time", "set") => match clock::time_of(next()) {
             Some(time) => {
                 game.set_time(time)?;
+                true
+            }
+            None => false,
+        },
+        ("time", "add") => match ticks_of(next()) {
+            Some(ticks) => {
+                game.skip_time(ticks)?;
                 true
             }
             None => false,

@@ -13,6 +13,7 @@ use mc_core::{
     bytes::{Put, Reader},
     effects::Effects,
     game::Player,
+    gear::{Gear, Tool},
     generated::ids::{
         block, effect,
         item::*,
@@ -53,13 +54,51 @@ fn summon(site: &mut Site, species: Species, at: At) -> Mob {
     let new: Vec<_> = now.iter().filter(|m| !before.contains(&m.id)).collect();
     assert_eq!(new.len(), 1, "{species:?}");
     assert_eq!(new[0].species, species);
-    let mut mob = *new[0];
+    // Some have armour or a weapon, which only disturbs here too.
+    let bare = Gear {
+        tool: if species.is_archer() {
+            Tool::Bow
+        } else {
+            Tool::Nothing
+        },
+        ..Gear::default()
+    };
+    let mut mob = dress(site, new[0], bare);
     if mob.is_young() {
         // They are faster, which only disturbs here.
         kill(site, &mob);
         mob = summon(site, species, at);
     }
     mob
+}
+
+/// Gives a monster other things.
+fn dress(site: &Site, mob: &Mob, gear: Gear) -> Mob {
+    let mut game = site.game.borrow_mut();
+    let mob = game.mobs.monsters_mut().find(|m| m.id == mob.id).unwrap();
+    mob.gear = gear;
+    *mob
+}
+
+/// The things that clients were told to show on someone, as places and items.
+fn shown(packets: &[Packet], id: u16) -> Vec<(u8, u16)> {
+    let mut all = Vec::new();
+    for (_, contents) in packets.iter().filter(|p| p.0 == clientbound::SET_EQUIPMENT) {
+        let mut p = Reader(contents);
+        if p.varint() != Some(id.into()) {
+            continue;
+        }
+        while let Some(place) = p.u8() {
+            let count = p.varint().unwrap();
+            let item = if count > 0 { p.varint().unwrap() } else { 0 };
+            if count > 0 {
+                assert_eq!((p.varint(), p.varint()), (Some(0), Some(0)));
+            }
+            all.push((place & 0x7F, item as u16));
+            assert_eq!(place & 0x80 == 0, p.0.is_empty());
+        }
+    }
+    all
 }
 
 fn kill(site: &mut Site, mob: &Mob) {
@@ -141,6 +180,11 @@ fn time_passes_and_is_remembered() {
         let told = time(&site.client.read());
         assert_eq!(told, Some(expected), "it never goes back");
     }
+    site.client.command("time add 2d");
+    assert_eq!(time(&site.client.read()), Some(73_000));
+    site.client.command("time add");
+    site.client.command("time add long");
+    assert!(time(&site.client.read()).is_none());
     site.client.command("time set never");
     let hint = site.client.read();
     assert!(time(&hint).is_none() && count(&hint, clientbound::SYSTEM_CHAT) == 1);
@@ -880,6 +924,155 @@ fn monsters_hurt_more_when_it_is_hard() {
 }
 
 #[test]
+fn weapons_hurt_more() {
+    let mut site = night();
+    site.client.command("difficulty hard");
+    for (tool, species, expected) in [
+        (Tool::Sword, Species::Husk, 12.0),
+        (Tool::Spear, Species::Zombie, 7.5),
+        (Tool::Shovel, Species::Zombie, 9.75),
+    ] {
+        let at = site.beside(2, 0, 0);
+        let mob = summon(&mut site, species, at);
+        let gear = Gear {
+            tool,
+            ..Gear::default()
+        };
+        dress(&site, &mob, gear);
+        let blows = wounds(&mut site, 60);
+        assert!(!blows.is_empty());
+        assert!(blows.iter().all(|blow| blow.1 == expected), "{blows:?}");
+        let is_hungry = with(&site, |p| p.effects.has(effect::HUNGER));
+        assert!(!is_hungry, "only bare hands do that");
+        kill(&mut site, &mob);
+    }
+}
+
+#[test]
+fn armour_protects_monsters() {
+    let mut site = night();
+    for (species, kind, worn, expected) in [
+        // An iron sword hurts by 6. Zombies always have 2 points of armour.
+        (Species::Zombie, 0, 0, 6.0 * (1.0 - 0.4 / 25.0)),
+        (Species::Zombie, 4, 15, 6.0 * (1.0 - 14.0 / 25.0)),
+        (Species::Skeleton, 0, 0, 6.0),
+        (Species::Skeleton, 0, 1, 6.0 * (1.0 - 0.2 / 25.0)),
+        (Species::Skeleton, 5, 15, 6.0 * (1.0 - 18.5 / 25.0)),
+    ] {
+        let at = site.beside(2, 0, 0);
+        let mob = summon(&mut site, species, at);
+        let gear = Gear {
+            tool: mob.gear.tool,
+            kind,
+            worn,
+        };
+        dress(&site, &mob, gear);
+        site.give(36, IRON_SWORD, 1);
+        site.client.wait(20);
+        site.client
+            .write(serverbound::ATTACK, |p| p.varint(mob.id.into()));
+        let lost = 20.0 - now(&site.game, &mob).unwrap().health;
+        assert!(
+            (lost - expected).abs() < 0.01,
+            "{species:?} {gear:?}: {lost}"
+        );
+        kill(&mut site, &mob);
+    }
+}
+
+#[test]
+fn monsters_drop_what_they_wear() {
+    let mut site = night();
+    let gear = Gear {
+        tool: Tool::Sword,
+        kind: 5,
+        worn: 15,
+    };
+    let mut dropped = Vec::new();
+    for _ in 0..40 {
+        let at = site.beside(2, 0, 0);
+        let mob = summon(&mut site, Species::Zombie, at);
+        dress(&site, &mob, gear);
+        for mob in site.game.borrow_mut().mobs.monsters_mut() {
+            mob.health = 0.1;
+        }
+        with(&site, |p| p.body.health = 20.0);
+        site.client.wait(12);
+        site.client
+            .write(serverbound::ATTACK, |p| p.varint(mob.id.into()));
+        assert!(now(&site.game, &mob).unwrap().dying > 0);
+        let mut game = site.game.borrow_mut();
+        let things = game.pile.items().iter().flatten().map(|i| i.stack);
+        dropped.extend(things.filter(|s| gear.items().contains(&s.item)));
+        *game.pile = Pile::default();
+        drop(game);
+        site.client.wait(40);
+    }
+    println!("{dropped:?}");
+    assert!(
+        (6..=30).contains(&dropped.len()),
+        "8.5% of 200 things: {}",
+        dropped.len()
+    );
+    assert!(
+        dropped
+            .iter()
+            .all(|stack| stack.count == 1 && stack.damage > 0)
+    );
+}
+
+#[test]
+fn helmets_keep_the_sun_away_for_a_while() {
+    let mut site = night();
+    let at = site.beside(3, 0, 0);
+    let zombie = summon(&mut site, Species::Zombie, at);
+    site.client.command("gamemode creative");
+    let gear = Gear {
+        tool: Tool::Shovel,
+        kind: 0,
+        worn: 3,
+    };
+    dress(&site, &zombie, gear);
+    let mut other = TestClient::on(&site.game, "Tester_2");
+    let mut packets = other.join().1;
+    packets.extend(other.wait(10));
+    let seen = shown(&packets, zombie.id);
+    let expected = [
+        (0, IRON_SHOVEL),
+        (4, LEATHER_CHESTPLATE),
+        (5, LEATHER_HELMET),
+    ];
+    assert_eq!(seen, expected);
+    drop(other);
+
+    site.client.command("time set day");
+    let mut ticks = 0;
+    let packets = loop {
+        let packets = site.client.wait(10);
+        ticks += 10;
+        let zombie = now(&site.game, &zombie).unwrap();
+        if zombie.gear.worn != gear.worn {
+            break packets;
+        }
+        assert!(!zombie.burns() && ticks < 8000);
+        if ticks % 6000 == 0 {
+            site.client.command("time set day");
+        }
+    };
+    // It loses 1 of 55 every 50 ticks or so.
+    println!("{ticks} ticks");
+    assert!((1000..6000).contains(&ticks), "{ticks}");
+    assert_eq!(shown(&packets, zombie.id), [(5, 0)]);
+    let breaks = packets.iter().filter(|(id, contents)| {
+        let mut p = Reader(contents);
+        *id == clientbound::ENTITY_EVENT && (p.i32(), p.u8()) == (Some(zombie.id.into()), Some(49))
+    });
+    assert_eq!(breaks.count(), 1);
+    site.client.wait(200);
+    assert!(now(&site.game, &zombie).is_none_or(|mob| mob.burns() || mob.dying > 0));
+}
+
+#[test]
 fn husks_are_more_dangerous_when_the_world_is_old() {
     // At first 0.75, 1.5 and 2.25, and after 64 days with a full moon 1.125, 2.5 and 3.75.
     for (difficulty, days, expected) in [
@@ -891,11 +1084,7 @@ fn husks_are_more_dangerous_when_the_world_is_old() {
         ("hard", 64, Some(420)),
     ] {
         let mut site = night();
-        for _ in 0..days {
-            let clock = &mut site.game.borrow_mut().clock;
-            clock.set(0);
-            clock.set(18_000);
-        }
+        site.client.command(&format!("time add {days}d"));
         site.client.command(&format!("difficulty {difficulty}"));
         let at = site.beside(2, 0, 0);
         summon(&mut site, Species::Husk, at);

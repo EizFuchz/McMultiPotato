@@ -327,6 +327,18 @@ pub struct Armour {
     pub steadiness: u8,
 }
 
+impl Armour {
+    pub(crate) fn of(items: impl IntoIterator<Item = u16>) -> Self {
+        let mut all = Self::default();
+        for item in items.into_iter().map(Item::of) {
+            all.points += item.armour;
+            all.toughness += item.toughness;
+            all.steadiness += item.steadiness;
+        }
+        all
+    }
+}
+
 impl Inventory {
     pub fn selected(&self) -> u8 {
         self.selected
@@ -347,14 +359,7 @@ impl Inventory {
     /// What is in the main hand.
     /// How well what the player wears protects them.
     pub fn armour(&self) -> Armour {
-        let mut all = Armour::default();
-        for place in ARMOUR {
-            let item = Item::of(self.stacks[place].item);
-            all.points += item.armour;
-            all.toughness += item.toughness;
-            all.steadiness += item.steadiness;
-        }
-        all
+        Armour::of(ARMOUR.map(|place| self.stacks[place].item))
     }
 
     pub fn held(&self) -> Stack {
