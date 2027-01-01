@@ -29,6 +29,8 @@ pub enum Cause {
     Burning,
     Cactus,
     Campfire,
+    /// Too many in one place.
+    Crowd,
     Drowning,
     Explosion,
     Fall,
@@ -57,6 +59,7 @@ impl Cause {
             Self::Burning => DAMAGE_ON_FIRE,
             Self::Cactus => DAMAGE_CACTUS,
             Self::Campfire => DAMAGE_CAMPFIRE,
+            Self::Crowd => DAMAGE_CRAMMING,
             Self::Drowning => DAMAGE_DROWN,
             Self::Explosion => DAMAGE_PLAYER_EXPLOSION,
             Self::Fall => DAMAGE_FALL,
@@ -96,6 +99,7 @@ impl Cause {
             Self::Burning => "onFire",
             Self::Cactus => "cactus",
             Self::Campfire | Self::Fire => "inFire",
+            Self::Crowd => "cramming",
             Self::Drowning => "drown",
             Self::Explosion => "explosion",
             Self::Fall => "fall",
@@ -118,6 +122,7 @@ impl Cause {
         matches!(
             self,
             Self::Burning
+                | Self::Crowd
                 | Self::Drowning
                 | Self::Fall
                 | Self::Hunger

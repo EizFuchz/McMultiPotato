@@ -42,7 +42,7 @@ fn built_in() -> String {
         }
         Err(_) => "None".to_owned(),
     };
-    format!("Some(Settings {{ ssid: {ssid:?}, password: {password:?}, key: {key} }})")
+    format!("Some(Settings {{ ssid: {ssid:?}, password: {password:?}, key: {key}, seed: mc_core::settings::FIRST_SEED }})")
 }
 
 /// Reads a quoted string from sdkconfig, undoing its `\"` and `\\` escapes.

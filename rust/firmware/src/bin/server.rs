@@ -31,8 +31,6 @@ use static_cell::{ConstStaticCell, StaticCell};
 esp_bootloader_esp_idf::esp_app_desc!();
 
 const PORT: u16 = 25565;
-/// Decides what the world looks like. Changing it also removes everything that was built.
-const SEED: u32 = 1;
 /// How often to look for news while a client sends nothing.
 const TICK: Duration = Duration::from_millis(50);
 
@@ -94,21 +92,22 @@ async fn main(spawner: Spawner) {
     let flash = WorldFlash::new(flash).expect("unknown flash chip");
     static CACHE: ConstStaticCell<Memory> = ConstStaticCell::new(Memory::new());
     let flash = Cached::new(flash, CACHE.take());
-    let edits = Edits::open(flash, storage::SECTORS, SEED, INDEX.take()).expect("broken storage");
+    let edits = Edits::open(flash, storage::SECTORS, settings.seed, INDEX.take()).expect("broken storage");
     let (used, size) = edits.usage();
     status::WORLD_PAGES.store(used, Relaxed);
     let time = begin.elapsed().as_millis();
-    info!("World opened in {time} ms, {used} of {size} pages used");
+    let seed = settings.seed;
+    info!("World {seed} opened in {time} ms, {used} of {size} pages used");
 
     // These are large, so they must not be on the stack even for a moment.
     static PARTS: ConstStaticCell<Parts> = ConstStaticCell::new(Parts::new());
     static BUFFER: ConstStaticCell<[u8; SEND_BUFFER]> = ConstStaticCell::new([0; _]);
     static SHARED: StaticCell<SharedMutex> = StaticCell::new();
     let shared = SHARED.init(Mutex::new(Shared {
-        game: Game::new(SEED, edits, PARTS.take()),
+        game: Game::new(settings.seed, edits, PARTS.take()),
         buffer: BUFFER.take(),
     }));
-    chunks::start(peripherals.CPU_CTRL, Terrain::new(SEED));
+    chunks::start(peripherals.CPU_CTRL, Terrain::new(settings.seed));
 
     static BUFFERS: ConstStaticCell<[Buffers; MAX_PLAYERS]> =
         ConstStaticCell::new([const { Buffers::new() }; MAX_PLAYERS]);

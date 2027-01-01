@@ -25,6 +25,7 @@ pub mod chunk;
 pub mod clock;
 pub mod clouds;
 pub mod commands;
+pub mod confetti;
 pub mod containers;
 pub mod crafting;
 pub mod deflate;
@@ -71,6 +72,7 @@ pub mod varint;
 mod view;
 pub mod walking;
 pub mod weather;
+pub mod whitelist;
 pub mod world;
 
 /// Numbers from the official server's data reports. See the `codegen` crate.

@@ -6,6 +6,7 @@
 use crate::{
     generated::ids::{biome, block},
     noise::{ONE, Octave},
+    settings::FIRST_SEED,
 };
 
 /// Y coordinate of the lowest block.
@@ -358,6 +359,13 @@ impl Kind {
                 Kind::Plains => FLOWERS[(patch >> 16) as usize % FLOWERS.len()],
                 _ => LILY_OF_THE_VALLEY,
             },
+            // The original has more of it. But in the worlds that exist, there must be nothing new
+            // where there was nothing before, or it would float where someone has dug.
+            _ if matches!(self, Kind::Forest) && patch >> 12 & 1 == 0 => {
+                // The same in each patch, because there is little space for different blocks.
+                let (facing, more) = (patch >> 16 & 3, 1 + (patch >> 18) % 3);
+                LEAF_LITTER + (4 * facing + more) as u16
+            }
             _ => SHORT_GRASS,
         }
     }
@@ -450,6 +458,7 @@ pub(crate) enum Salt {
     Ores,
     Herds,
     Patches,
+    Start,
 }
 
 /// Some plants only grow in certain squares with sides of 2^3 blocks.
@@ -501,6 +510,10 @@ impl Pillar {
 impl Terrain {
     pub const fn new(seed: u32) -> Self {
         Self { seed }
+    }
+
+    pub const fn seed(&self) -> u32 {
+        self.seed
     }
 
     /// A repeatable random number for a position.
@@ -724,8 +737,20 @@ impl Terrain {
         }
     }
 
+    /// The chunk around which players start.
+    fn middle(&self) -> (i32, i32) {
+        const AWAY: u32 = 64;
+        if self.seed == FIRST_SEED {
+            return (0, 0);
+        }
+        // The middle of every world looks much the same, because all noise begins with 0 there.
+        let random = |i| (self.random(Salt::Start, i, 0) % (2 * AWAY)) as i32 - AWAY as i32;
+        (random(0), random(1))
+    }
+
     /// A dry place in the open near the middle of the world, as the position of a player's feet.
     pub fn spawn(&self) -> (i32, i32, i32) {
+        let middle = self.middle();
         for ring in 0..64i32 {
             let steps = -ring..=ring;
             for (cx, cz) in steps
@@ -735,7 +760,7 @@ impl Terrain {
                 if cx.abs().max(cz.abs()) != ring {
                     continue; // checked in an earlier ring
                 }
-                let (x, z) = (cx * 16 + 8, cz * 16 + 8);
+                let (x, z) = ((middle.0 + cx) * 16 + 8, (middle.1 + cz) * 16 + 8);
                 let column = self.column(x, z);
                 let dry = i32::from(column.ground) > WATER_Y && column.plant != block::PUMPKIN;
                 if dry && self.trees(x, z, 1).next().is_none() {
@@ -743,7 +768,7 @@ impl Terrain {
                 }
             }
         }
-        (8, WATER_Y + 1, 8)
+        (middle.0 * 16 + 8, WATER_Y + 1, middle.1 * 16 + 8)
     }
 }
 

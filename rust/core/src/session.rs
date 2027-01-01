@@ -453,6 +453,13 @@ impl Client {
                     self.closing = true;
                 }
             }
+            Some(Reply::LoginSuccess) if !game.welcomes(&self.name) => {
+                out.packet(false, |p| {
+                    p.varint(packet::login::clientbound::LOGIN_DISCONNECT);
+                    p.string(r#"{"translate":"multiplayer.disconnect.not_whitelisted"}"#);
+                });
+                self.closing = true;
+            }
             Some(reply) => self.write_reply(reply, game.online(), out),
             None => {
                 if let State::Play(play) = &mut self.state {

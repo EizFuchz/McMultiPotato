@@ -387,6 +387,7 @@ fn ids(
         ("DAMAGE_ARROW", "damage_type", "arrow"),
         ("DAMAGE_CACTUS", "damage_type", "cactus"),
         ("DAMAGE_CAMPFIRE", "damage_type", "campfire"),
+        ("DAMAGE_CRAMMING", "damage_type", "cramming"),
         ("DAMAGE_DROWN", "damage_type", "drown"),
         ("DAMAGE_FALL", "damage_type", "fall"),
         ("DAMAGE_FALLING_ANVIL", "damage_type", "falling_anvil"),
@@ -421,6 +422,7 @@ fn ids(
         ("ATTRIBUTE_ATTACK_SPEED", "attribute", "attack_speed"),
         ("ATTRIBUTE_MOVEMENT_SPEED", "attribute", "movement_speed"),
         ("COMPONENT_DAMAGE", "data_component_type", "damage"),
+        ("COMPONENT_FIREWORKS", "data_component_type", "fireworks"),
         (
             "COMPONENT_POTION_CONTENTS",
             "data_component_type",
@@ -454,6 +456,7 @@ fn ids(
         ),
         ("ENTITY_EXPERIENCE_ORB", "entity_type", "experience_orb"),
         ("ENTITY_FALLING_BLOCK", "entity_type", "falling_block"),
+        ("ENTITY_FIREWORK_ROCKET", "entity_type", "firework_rocket"),
         ("ENTITY_FISHING_BOBBER", "entity_type", "fishing_bobber"),
         ("ENTITY_HUSK", "entity_type", "husk"),
         ("ENTITY_ITEM", "entity_type", "item"),

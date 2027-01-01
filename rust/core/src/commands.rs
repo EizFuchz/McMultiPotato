@@ -21,7 +21,9 @@ use crate::{
 const HELP: &str = "There is only /gamemode survival or creative, /tp to a player or place, /kill, \
                     /time set day, noon, night or midnight, /time add 1d, /weather clear, rain or thunder, \
                     /difficulty peaceful, easy, normal or hard, /effect give @s or clear, \
-                    /xp add @s, and /gamerule keep_inventory or locator_bar true or false";
+                    /xp add @s, /seed, /whitelist on, off, list, add or \
+                    remove, and /gamerule keep_inventory, locator_bar, mob_griefing or creeper_confetti \
+                    true or false";
 
 /// The effects that make a difference here.
 const EFFECTS: [u8; 27] = [
@@ -61,7 +63,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
     const REST: u8 = 2;
     const COMPLETE: u8 = 4;
     /// The place of the first name of an effect in the list.
-    const NAMES: usize = 39;
+    const NAMES: usize = 49;
     const PLAYER: &str = "destination";
     const PLACE: &str = "location";
     /// Each with the numbers of the words that can follow.
@@ -95,7 +97,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
         (WORD, &[28, 29], "tp"),
         (REST | COMPLETE, &[], PLAYER),
         (REST | COMPLETE, &[], PLACE),
-        (WORD, &[31, 34], "gamerule"),
+        (WORD, &[31, 34, 39, 40], "gamerule"),
         (WORD | COMPLETE, &[32, 33], "keep_inventory"),
         (WORD | COMPLETE, &[], "true"),
         (WORD | COMPLETE, &[], "false"),
@@ -104,6 +106,16 @@ pub(crate) fn write_commands(out: &mut Writer) {
         (WORD | COMPLETE, &[], "hard"),
         (WORD, &[38], "add"),
         (REST | COMPLETE, &[], "time"),
+        (WORD | COMPLETE, &[32, 33], "mob_griefing"),
+        (WORD | COMPLETE, &[32, 33], "creeper_confetti"),
+        (WORD | COMPLETE, &[], "seed"),
+        (WORD, &[43, 44, 45, 46, 47], "whitelist"),
+        (WORD | COMPLETE, &[], "on"),
+        (WORD | COMPLETE, &[], "off"),
+        (WORD | COMPLETE, &[], "list"),
+        (WORD, &[48], "add"),
+        (WORD, &[48], "remove"),
+        (REST | COMPLETE, &[], "name"),
     ];
     const BEFORE_NAMES: usize = 16;
     const LAST: u8 = (NAMES + EFFECTS.len()) as u8;
@@ -130,7 +142,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
     out.packet(true, |p| {
         p.varint(packet::play::clientbound::COMMANDS);
         p.varint(i32::from(LAST) + 1);
-        p.put(&[0, 9, 1, 4, 5, 11, 14, 18, 22, 27, 30]); // the start, and what can follow
+        p.put(&[0, 11, 1, 4, 5, 11, 14, 18, 22, 27, 30, 41, 42]); // the start, and what can follow
         for (i, (kind, next, word)) in WORDS.into_iter().enumerate() {
             let names = core::array::from_fn::<u8, { EFFECTS.len() }, _>(|i| (NAMES + i) as u8);
             write(p, kind, if i == BEFORE_NAMES { &names } else { next }, word);
@@ -201,6 +213,13 @@ pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Resu
             };
             travel(game, slot, words)?
         }
+        ("seed", "") => {
+            let mut digits = [0; 10];
+            let seed = decimal(game.world.terrain.seed(), &mut digits);
+            game.say(&["The seed of this world is ", seed]);
+            true
+        }
+        ("whitelist", action) => game.change_whitelist(action, next())?,
         ("difficulty", "") => {
             let difficulty = game.clock.difficulty;
             if let Some(player) = &mut game.players[slot] {
@@ -250,6 +269,19 @@ pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Resu
         player.hint = Some(HELP);
     }
     Ok(())
+}
+
+/// Writes a number as text.
+fn decimal(mut number: u32, digits: &mut [u8; 10]) -> &str {
+    let mut start = digits.len();
+    loop {
+        start -= 1;
+        digits[start] = b'0' + (number % 10) as u8;
+        number /= 10;
+        if number == 0 {
+            return str::from_utf8(&digits[start..]).unwrap_or_default();
+        }
+    }
 }
 
 /// The number of ticks that something like `90s` stands for.

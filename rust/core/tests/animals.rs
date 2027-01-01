@@ -791,3 +791,52 @@ fn colours_are_like_those_of_dyes() {
     assert_eq!(u16::from(colour::BLACK), BLACK_DYE - WHITE_DYE);
     assert_eq!(u16::from(colour::BROWN), BROWN_WOOL - WHITE_WOOL);
 }
+
+#[test]
+fn too_many_in_one_place_hurt_each_other() {
+    for creepers in [4, 10] {
+        let mut site = meadow();
+        site.client.command("gamemode creative");
+        // A pit of one block between higher walls.
+        for (dx, dz) in (1..=3).flat_map(|dx| (-1..=1).map(move |dz| (dx, dz))) {
+            for dy in 1..=3 {
+                if (dx, dz) != (2, 0) {
+                    put(&site.game, site.beside(dx, dy, dz), block::GLASS);
+                }
+            }
+        }
+        let pit = site.beside(2, 0, 0);
+        site.game.borrow_mut().mobs.monster_limit = creepers;
+        let mut packets = Vec::new();
+        for (egg, count) in [(COW_SPAWN_EGG, 20), (CREEPER_SPAWN_EGG, creepers)] {
+            site.give(36, egg, 64);
+            for _ in 0..count {
+                site.client.click(pit, UP, [0.5, 1.0, 0.5]);
+                packets.extend(site.client.wait(1));
+            }
+        }
+        packets.extend(site.client.wait(400));
+        assert_eq!(animals(&site.game).len(), 24, "{creepers}");
+        let squeezed = |packets: &[Packet], is_it: &dyn Fn(i32) -> bool| {
+            let all = packets.iter().filter(|p| p.0 == clientbound::DAMAGE_EVENT);
+            let all = all.filter(|(_, contents)| {
+                let mut p = Reader(contents);
+                let (who, kind) = (p.varint().unwrap(), p.varint().unwrap());
+                is_it(who) && kind == DAMAGE_CRAMMING
+            });
+            all.count()
+        };
+        assert_eq!(squeezed(&packets, &|_| true) > 0, creepers > 4);
+
+        if creepers > 4 {
+            continue; // the others are too weak to stay for long
+        }
+        // Whoever joins them is hurt too.
+        let own = site.game.borrow().players[0].as_ref().unwrap().id;
+        site.client.command("gamemode survival");
+        site.client.stand(above(pit), 0.0, 0.0);
+        let packets = site.client.wait(30);
+        assert!(squeezed(&packets, &|id| id == own) > 0);
+        assert!(site.health().0 < 20.0);
+    }
+}

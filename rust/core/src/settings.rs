@@ -1,4 +1,4 @@
-//! The board's own settings: the Wi-Fi details and the key for updates over Wi-Fi.
+//! The board's own settings: the Wi-Fi details, the key for updates over Wi-Fi, and the world's seed.
 //!
 //! They have their own place in the flash chip, so that the firmware contains no secrets and
 //! updates don't change them. The installer writes them as a short text, the firmware reads it.
@@ -10,6 +10,9 @@ pub const OFFSET: u32 = 0x9000;
 /// Longer settings are not read.
 pub const MAX_BYTES: usize = 512;
 pub const KEY_BYTES: usize = 32;
+
+/// The seed of worlds from before there was a choice.
+pub const FIRST_SEED: u32 = 1;
 
 const FIRST_LINE: &str = "multipotato-settings 1";
 /// Without this line, the text is not complete.
@@ -23,6 +26,8 @@ pub struct Settings<'a> {
     pub password: &'a str,
     /// Without a key, the board takes no updates over Wi-Fi.
     pub key: Option<&'a [u8; KEY_BYTES]>,
+    /// Decides what the world looks like. With another one, everything that was built is lost.
+    pub seed: u32,
 }
 
 impl<'a> Settings<'a> {
@@ -33,7 +38,7 @@ impl<'a> Settings<'a> {
         if lines.next()? != FIRST_LINE.as_bytes() {
             return None;
         }
-        let (mut ssid, mut password, mut key) = (None, "", None);
+        let (mut ssid, mut password, mut key, mut seed) = (None, "", None, FIRST_SEED);
         loop {
             let line = str::from_utf8(lines.next()?).ok()?;
             if line == LAST_LINE {
@@ -43,6 +48,7 @@ impl<'a> Settings<'a> {
                 ("ssid", value) => ssid = Some(value),
                 ("password", value) => password = value,
                 ("key", value) => key = Some(value.as_bytes().try_into().ok()?),
+                ("seed", value) => seed = value.parse().ok()?,
                 _ => {}
             }
         }
@@ -50,6 +56,7 @@ impl<'a> Settings<'a> {
             ssid: ssid?,
             password,
             key,
+            seed,
         };
         settings.problem().is_none().then_some(settings)
     }
@@ -62,6 +69,7 @@ impl<'a> Settings<'a> {
         if let Some(key) = self.key {
             writeln!(out, "key={}", str::from_utf8(key).map_err(|_| fmt::Error)?)?;
         }
+        writeln!(out, "seed={}", self.seed)?;
         writeln!(out, "{LAST_LINE}")
     }
 
@@ -71,6 +79,16 @@ impl<'a> Settings<'a> {
             .or_else(|| password_problem(self.password))
             .or_else(|| self.key.and_then(|key| key_problem(key)))
     }
+}
+
+/// Turns what someone enters as a seed into a number. Like in the original, it can be any text.
+pub fn seed_of(text: &str) -> u32 {
+    let text = text.trim();
+    if let Ok(number) = text.parse() {
+        return number;
+    }
+    let add = |sum: u32, unit| sum.wrapping_mul(31).wrapping_add(u32::from(unit));
+    text.encode_utf16().fold(0, add)
 }
 
 pub fn ssid_problem(ssid: &str) -> Option<&'static str> {
@@ -116,15 +134,21 @@ mod tests {
 
     #[test]
     fn settings_come_back_as_written() {
-        for (ssid, password, key) in [
-            ("Potato", "correct horse=battery \\\"", Some(KEY)),
-            ("Käse = Wi-Fi 🥔", "", None),
-            (&"n".repeat(32), &"p".repeat(63), Some(KEY)),
+        for (ssid, password, key, seed) in [
+            (
+                "Potato",
+                "correct horse=battery \\\"",
+                Some(KEY),
+                FIRST_SEED,
+            ),
+            ("Käse = Wi-Fi 🥔", "", None, 0),
+            (&"n".repeat(32), &"p".repeat(63), Some(KEY), u32::MAX),
         ] {
             let settings = Settings {
                 ssid,
                 password,
                 key,
+                seed,
             };
             assert!(Settings::parse(&stored(&settings)) == Some(settings));
         }
@@ -139,6 +163,7 @@ mod tests {
             ssid: "Potato",
             password: "12345678",
             key: Some(KEY),
+            seed: 5,
         };
         let bytes = stored(&settings);
         let end = bytes.iter().position(|&byte| byte == 0xFF).unwrap();
@@ -149,8 +174,23 @@ mod tests {
 
     #[test]
     fn unknown_lines_are_for_later_versions() {
-        let text = b"multipotato-settings 1\nssid=a\nseed=5\nend\n";
-        assert!(Settings::parse(text).is_some_and(|settings| settings.ssid == "a"));
+        let text = b"multipotato-settings 1\nssid=a\ncolour=5\nend\n";
+        let settings = Settings::parse(text).unwrap();
+        assert_eq!((settings.ssid, settings.seed), ("a", FIRST_SEED));
+    }
+
+    #[test]
+    fn seeds_can_be_any_text() {
+        for (text, seed) in [
+            ("5", 5),
+            (" 4294967295 ", u32::MAX),
+            ("", 0),
+            ("a", 97),
+            ("Potato", 0x8ED6_1847),
+        ] {
+            assert_eq!(seed_of(text), seed, "{text}");
+        }
+        assert_ne!(seed_of("-5"), seed_of("5"));
     }
 
     #[test]

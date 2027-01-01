@@ -354,7 +354,8 @@ impl<F: Flash> Game<'_, F> {
         let door = self.door_before(mob).filter(|at| {
             let [x, _, z] = mob.motion.spot.to(&Spot::on(*at));
             let near = if mob.swell > 0 { BESIDE } else { NEAR };
-            self.clock.difficulty == Difficulty::Hard && x * x + z * z < near * near
+            let can = self.clock.difficulty == Difficulty::Hard && self.clock.mob_griefing;
+            can && x * x + z * z < near * near
         });
         let Some(at) = door else {
             if mob.swell > 0 {
@@ -574,6 +575,11 @@ impl<F: Flash> Game<'_, F> {
         mob.swell = lit | burnt;
         if burnt == FUSE && self.blast.is_over() {
             mob.dying = DEATH + 1; // nothing is left of it
+            if self.clock.creeper_confetti {
+                let [x, y, z] = mob.motion.spot.exact();
+                self.throw_confetti([x, y + 1.0, z], mob.is_charged);
+                return Ok(());
+            }
             let strength = if mob.is_charged { 2.0 } else { 1.0 } * CREEPER;
             return self.explode(strength, &Self::foe(mob));
         }

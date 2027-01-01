@@ -26,12 +26,16 @@ const RULE_KEEP_INVENTORY: u16 = 2;
 const RULE_NO_LOCATOR_BAR: u16 = 4;
 const RULE_EASY: u16 = 8;
 const RULE_HARD: u16 = 16;
+const RULE_NO_GRIEFING: u16 = 32;
+const RULE_CONFETTI: u16 = 64;
 
-/// Something that the original lets players decide with `/gamerule`.
+/// Something that players decide with `/gamerule`. All but the confetti is from the original.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
     KeepInventory,
     LocatorBar,
+    MobGriefing,
+    CreeperConfetti,
 }
 
 impl Rule {
@@ -40,6 +44,8 @@ impl Rule {
         Some(match name {
             "keep_inventory" | "keepInventory" => Self::KeepInventory,
             "locator_bar" | "locatorBar" => Self::LocatorBar,
+            "mob_griefing" | "mobGriefing" => Self::MobGriefing,
+            "creeper_confetti" => Self::CreeperConfetti,
             _ => return None,
         })
     }
@@ -51,6 +57,10 @@ impl Rule {
             (Self::KeepInventory, false) => "Players lose their items when they die",
             (Self::LocatorBar, true) => "Players see on a bar where the others are",
             (Self::LocatorBar, false) => "Players don't see on a bar where the others are",
+            (Self::MobGriefing, true) => "Animals and monsters can change blocks",
+            (Self::MobGriefing, false) => "Animals and monsters leave all blocks alone",
+            (Self::CreeperConfetti, true) => "Creepers burst into confetti, which hurts nobody",
+            (Self::CreeperConfetti, false) => "Creepers explode",
         }
     }
 }
@@ -64,6 +74,10 @@ pub struct Clock {
     pub keep_inventory: bool,
     /// Whether clients show in which directions the other players are.
     pub locator_bar: bool,
+    /// Whether animals and monsters can change blocks.
+    pub mob_griefing: bool,
+    /// Whether creepers burst into confetti instead of exploding.
+    pub creeper_confetti: bool,
     pub weather: Weather,
 }
 
@@ -75,6 +89,8 @@ impl Clock {
             difficulty: Difficulty::Normal,
             keep_inventory: false,
             locator_bar: true,
+            mob_griefing: true,
+            creeper_confetti: false,
             weather: Weather::new(),
         }
     }
@@ -105,6 +121,8 @@ impl Clock {
             },
             keep_inventory: rules & RULE_KEEP_INVENTORY != 0,
             locator_bar: rules & RULE_NO_LOCATOR_BAR == 0,
+            mob_griefing: rules & RULE_NO_GRIEFING == 0,
+            creeper_confetti: rules & RULE_CONFETTI != 0,
             weather: Weather::from_numbers(weather, time),
         }
     }
@@ -121,7 +139,9 @@ impl Clock {
         };
         let rules = difficulty
             | rule(self.keep_inventory, RULE_KEEP_INVENTORY)
-            | rule(!self.locator_bar, RULE_NO_LOCATOR_BAR);
+            | rule(!self.locator_bar, RULE_NO_LOCATOR_BAR)
+            | rule(!self.mob_griefing, RULE_NO_GRIEFING)
+            | rule(self.creeper_confetti, RULE_CONFETTI);
         let numbers = [part(0), part(1), rules, part(2)];
         edits.store_numbers(kept::CLOCK, 0, &numbers)?;
         edits.store_numbers(kept::WEATHER, 0, &self.weather.numbers())
@@ -131,6 +151,8 @@ impl Clock {
         match rule {
             Rule::KeepInventory => &mut self.keep_inventory,
             Rule::LocatorBar => &mut self.locator_bar,
+            Rule::MobGriefing => &mut self.mob_griefing,
+            Rule::CreeperConfetti => &mut self.creeper_confetti,
         }
     }
 

@@ -20,6 +20,7 @@ use mc_core::{
     edits::{Edits, Index},
     game::{Game, Parts},
     session::{Host, Output, SEND_BUFFER, Session},
+    settings::{FIRST_SEED, seed_of},
 };
 use storage::FileFlash;
 
@@ -37,9 +38,7 @@ impl Server {
 
 fn main() -> io::Result<()> {
     let address = env::args().nth(1).unwrap_or("127.0.0.1:25565".into());
-    let seed = env::args()
-        .nth(2)
-        .map_or(1, |s| s.parse().expect("the seed must be a number"));
+    let seed = env::args().nth(2).map_or(FIRST_SEED, |text| seed_of(&text));
     let file = format!("world-{seed}.dat");
     let flash = FileFlash::open(&file)?;
     let index = Box::leak(Box::new(Index::new()));

@@ -566,6 +566,81 @@ fn creepers_explode() {
 }
 
 #[test]
+fn creepers_can_burst_into_confetti() {
+    for (rule, explodes) in [("creeper_confetti true", 0), ("mob_griefing false", 1)] {
+        let mut site = night();
+        site.client.command(&format!("gamerule {rule}"));
+        let at = site.beside(1, 0, 0);
+        let creeper = summon(&mut site, Species::Creeper, at);
+        let own = with(&site, |p| p.id);
+        let blocks = |site: &Site| {
+            let all = (-4..=4).flat_map(|dx| (-4..=4).map(move |dz| (dx, dz)));
+            let all = all.map(|(dx, dz)| look(&site.game, site.beside(dx, 0, dz)));
+            all.collect::<Vec<_>>()
+        };
+        let before = blocks(&site);
+        let mut packets = Vec::new();
+        for _ in 0..300 {
+            packets.extend(site.client.wait(1));
+            if now(&site.game, &creeper).is_none() {
+                break;
+            }
+        }
+        packets.extend(site.client.wait(20));
+        assert!(now(&site.game, &creeper).is_none());
+        assert!(sounds(&packets).contains(&SOUND_CREEPER_PRIMED));
+        let count = |packet| packets.iter().filter(|p| p.0 == packet).count();
+        assert_eq!(count(clientbound::EXPLODE), explodes, "{rule}");
+        assert_eq!(harm(&packets, own).len(), explodes, "{rule}");
+        assert_eq!(blocks(&site), before, "{rule}");
+        assert_eq!(count(clientbound::BLOCK_UPDATE), 0, "{rule}");
+
+        // A firework rocket appears, goes off, and is gone.
+        let place = |packet, entity: &dyn Fn(&mut Reader) -> bool| {
+            let is_it = |p: &(i32, Vec<u8>)| p.0 == packet && entity(&mut Reader(&p.1));
+            packets.iter().position(is_it)
+        };
+        let id = packets.iter().find_map(|(packet, contents)| {
+            let mut p = Reader(contents);
+            let id = (*packet == clientbound::ADD_ENTITY).then(|| p.varint())??;
+            p.take(16)?;
+            (p.varint()? == ENTITY_FIREWORK_ROCKET).then_some(id)
+        });
+        assert_eq!(id.is_some(), explodes == 0);
+        let Some(id) = id else {
+            continue;
+        };
+        let order = [
+            place(clientbound::ADD_ENTITY, &|p| p.varint() == Some(id)),
+            place(clientbound::SET_ENTITY_DATA, &|p| {
+                let is_it = p.varint() == Some(id) && p.take(2) == Some(&[8, 7]);
+                let is_rocket = (p.varint(), p.varint()) == (Some(1), Some(FIREWORK_ROCKET.into()));
+                is_it && is_rocket && p.take(2) == Some(&[1, 0]) && {
+                    assert_eq!(p.varint(), Some(COMPONENT_FIREWORKS));
+                    assert_eq!((p.varint(), p.varint()), (Some(1), Some(2)));
+                    for shape in [1, 4] {
+                        assert_eq!(p.varint(), Some(shape));
+                        for _ in 0..2 {
+                            assert_eq!(p.varint(), Some(4));
+                            p.take(4 * 4).unwrap();
+                        }
+                        assert_eq!(p.take(2), Some(&[0, 1][..]));
+                    }
+                    p.0 == [0xFF]
+                }
+            }),
+            place(clientbound::ENTITY_EVENT, &|p| {
+                (p.i32(), p.u8()) == (Some(id), Some(17))
+            }),
+            place(clientbound::REMOVE_ENTITIES, &|p| {
+                (p.varint(), p.varint()) == (Some(1), Some(id))
+            }),
+        ];
+        assert!(order.is_sorted() && order[0].is_some(), "{order:?}");
+    }
+}
+
+#[test]
 fn creepers_calm_down_when_the_player_leaves() {
     let mut site = night();
     runway(&site, 12);

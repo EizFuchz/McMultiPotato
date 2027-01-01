@@ -922,6 +922,14 @@ pub(crate) struct Person {
 pub(crate) type People = [Option<Person>; MAX_PLAYERS];
 
 pub(crate) const EYES: f32 = 1.62;
+/// The space that a player takes.
+const PLAYER: Size = size(0.6, 1.8);
+/// This many others in the same place hurt everyone who is there, ...
+const MOST_TOGETHER: usize = 24;
+/// ... by this much, ...
+const CROWD_HARM: f32 = 6.0;
+/// ... in one of so many ticks.
+const CROWDED: u32 = 4;
 /// Animals notice players up to this far away.
 const SIGHT: f32 = 6.0;
 /// Ticks from the death of an animal until it is gone.
@@ -977,6 +985,9 @@ impl<F: Flash> Game<'_, F> {
                 self.mobs.list[i] = Some(mob);
             }
             result = result.and(lives);
+        }
+        if self.ticks.is_multiple_of(CROWDED) {
+            self.squeeze(&people);
         }
         result
     }
@@ -1056,8 +1067,12 @@ impl<F: Flash> Game<'_, F> {
                 return Ok(());
             }
         }
-        if !mob.motion.rests() || ticks.is_multiple_of(4) {
-            self.keep_apart(mob, people);
+        let rests = mob.motion.rests();
+        if !rests || ticks.is_multiple_of(CROWDED) {
+            let others = self.keep_apart(mob, people);
+            if others >= MOST_TOGETHER && (rests || self.random.below(CROWDED) == 0) {
+                self.harm(mob, CROWD_HARM, DAMAGE_CRAMMING)?;
+            }
         }
         if ticks.is_multiple_of(SHOWN) {
             mob.show();
@@ -1588,16 +1603,18 @@ impl<F: Flash> Game<'_, F> {
         let Some((at, is_ground)) = self.meal_of(mob) else {
             return Ok(());
         };
-        let old = self.world.block(at);
-        self.news.publish(None, |p| {
-            const BLOCK_BREAKS: i32 = 2001;
-            p.varint(clientbound::LEVEL_EVENT);
-            p.i32(BLOCK_BREAKS);
-            p.i64(pack(at));
-            p.i32(old.into());
-            p.bool(false); // only for those who are near
-        });
-        self.change(at, if is_ground { block::DIRT } else { block::AIR })?;
+        if self.clock.mob_griefing {
+            let old = self.world.block(at);
+            self.news.publish(None, |p| {
+                const BLOCK_BREAKS: i32 = 2001;
+                p.varint(clientbound::LEVEL_EVENT);
+                p.i32(BLOCK_BREAKS);
+                p.i64(pack(at));
+                p.i32(old.into());
+                p.bool(false); // only for those who are near
+            });
+            self.change(at, if is_ground { block::DIRT } else { block::AIR })?;
+        }
         mob.grow(60);
         if mob.coat.sheared {
             mob.coat.sheared = false;
@@ -1606,12 +1623,13 @@ impl<F: Flash> Game<'_, F> {
         Ok(())
     }
 
-    /// Keeps animals and players from standing in the same place.
-    fn keep_apart(&mut self, mob: &mut Mob, people: &People) {
+    /// Keeps animals and players from standing in the same place. Returns how many others are where
+    /// this one is.
+    fn keep_apart(&mut self, mob: &mut Mob, people: &People) -> usize {
         const PUSH: f32 = 0.05;
-        const PLAYER: Size = size(0.6, 1.8);
         let (spot, own) = (mob.motion.spot, mob.size());
-        let push = |to: &Spot, other: Size| {
+        let mut others = 0;
+        let mut push = |to: &Spot, other: Size| {
             // Most are far away, and whole numbers are faster.
             if spot.cell.x.abs_diff(to.cell.x) > 2 || spot.cell.z.abs_diff(to.cell.z) > 2 {
                 return None;
@@ -1619,6 +1637,7 @@ impl<F: Flash> Game<'_, F> {
             let [x, y, z] = spot.to(to);
             let reach = own.half + other.half;
             let touches = x.abs() < reach && z.abs() < reach && y < own.height && -y < other.height;
+            others += usize::from(touches);
             let away = x.abs().max(z.abs());
             if !touches || away < 0.01 {
                 return None;
@@ -1633,7 +1652,8 @@ impl<F: Flash> Game<'_, F> {
                 sum = [sum[0] - x, sum[1] - z];
             }
         }
-        for other in self.mobs.list.iter_mut().flatten() {
+        let living = self.mobs.list.iter_mut().flatten();
+        for other in living.filter(|mob| mob.dying == 0) {
             if let Some([x, z]) = push(&other.motion.spot, other.size()) {
                 sum = [sum[0] - x, sum[1] - z];
                 other.motion.speed[0] += x;
@@ -1642,6 +1662,23 @@ impl<F: Flash> Game<'_, F> {
         }
         mob.motion.speed[0] += sum[0];
         mob.motion.speed[2] += sum[1];
+        others
+    }
+
+    /// Hurts players who stand among too many animals or monsters.
+    #[inline(never)]
+    fn squeeze(&mut self, people: &People) {
+        for person in people.iter().flatten() {
+            let touches = |mob: &&Mob| {
+                let [x, y, z] = person.spot.to(&mob.motion.spot);
+                let (size, reach) = (mob.size(), mob.size().half + PLAYER.half);
+                let is_beside = x.abs() < reach && z.abs() < reach;
+                mob.dying == 0 && is_beside && y < PLAYER.height && -y < size.height
+            };
+            if self.mobs.list.iter().flatten().filter(touches).count() >= MOST_TOGETHER {
+                self.hurt(person.slot, Cause::Crowd, CROWD_HARM, None);
+            }
+        }
     }
 
     /// Checks whether something around an animal hurts it.

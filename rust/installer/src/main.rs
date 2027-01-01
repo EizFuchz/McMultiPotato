@@ -108,6 +108,11 @@ fn set_up(options: &Options) -> Result<()> {
         }
         true
     };
+    let seed = match &old {
+        Some(old) if !erase => old.seed,
+        None if !erase => settings::FIRST_SEED,
+        _ => ask_seed(None)?,
+    };
     let wifi = match &old {
         Some(old) if confirm(&format!("Keep the Wi-Fi network \"{}\"?", old.ssid), true)? => {
             (old.ssid.to_owned(), old.password.to_owned())
@@ -119,6 +124,7 @@ fn set_up(options: &Options) -> Result<()> {
         ssid: &wifi.0,
         password: &wifi.1,
         key: Some(&key),
+        seed,
     };
     report(board.install(&image, &settings, erase)?)
 }
@@ -134,6 +140,7 @@ fn change_wifi(options: &Options) -> Result<()> {
         ssid: &wifi.0,
         password: &wifi.1,
         key: Some(&key),
+        seed: old.seed,
     };
     report(board.change_settings(&settings)?)
 }
@@ -145,8 +152,15 @@ fn erase_world(options: &Options) -> Result<()> {
         println!("Nothing was erased.");
         return Ok(());
     }
+    let seed = match board.settings() {
+        Some(old) => Some(ask_seed(Some(old.seed))?),
+        None => None,
+    };
     board.erase_world()?;
-    report(board.start()?)
+    report(match seed {
+        Some(seed) => board.change_seed(seed)?,
+        None => board.start()?,
+    })
 }
 
 fn update(options: &Options) -> Result<()> {
@@ -238,6 +252,31 @@ fn ask_wifi() -> Result<(String, String)> {
         ask_hidden("Password (stays invisible, Enter = none):")
     })?;
     Ok((ssid, password))
+}
+
+/// Asks for the number that decides what a new world looks like. `old` is that of the world before.
+fn ask_seed(old: Option<u32>) -> Result<u32> {
+    let otherwise = match old {
+        Some(old) => format!("{old} as before"),
+        None => "a random one".into(),
+    };
+    println!(
+        "The same seed always makes the same landscape, but not the one of the original game."
+    );
+    let text = ask(&format!(
+        "Seed of the new world, a number or any words (Enter = {otherwise}):"
+    ))?;
+    let seed = match (text.trim(), old) {
+        ("", Some(old)) => old,
+        ("", None) => {
+            let mut random = [0; 4];
+            getrandom::fill(&mut random).map_err(|e| format!("no random numbers: {e}"))?;
+            u32::from_le_bytes(random)
+        }
+        (text, _) => settings::seed_of(text),
+    };
+    println!("The seed is {seed}.");
+    Ok(seed)
 }
 
 /// Asks until there is no problem with the answer.

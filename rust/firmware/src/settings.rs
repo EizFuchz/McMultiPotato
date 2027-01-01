@@ -26,9 +26,11 @@ pub fn load(flash: FLASH<'static>) -> Settings<'static> {
     let stored = read(flash);
     // The installer looks for these lines.
     let settings = match (BUILT_IN, stored) {
-        (Some(settings), _) => {
+        (Some(settings), stored) => {
             info!("Settings: built in");
-            settings
+            // The world belongs to the board.
+            let seed = stored.map_or(settings.seed, |stored| stored.seed);
+            Settings { seed, ..settings }
         }
         (None, Some(settings)) => {
             info!("Settings: stored");

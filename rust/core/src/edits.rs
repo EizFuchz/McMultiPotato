@@ -74,6 +74,8 @@ pub mod kept {
     pub const BOATS: Chunk = (i32::MAX - 6, 0);
     /// Items on the ground, some at each number.
     pub const PILE_X: i32 = i32::MAX - 7;
+    /// Who can join.
+    pub const WHITELIST: Chunk = (i32::MAX - 8, 0);
 }
 type Page = [u32; PAGE_WORDS];
 

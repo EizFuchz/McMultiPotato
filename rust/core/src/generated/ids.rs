@@ -3349,6 +3349,7 @@ pub mod registry {
     pub const DAMAGE_ARROW: i32 = 0;
     pub const DAMAGE_CACTUS: i32 = 2;
     pub const DAMAGE_CAMPFIRE: i32 = 3;
+    pub const DAMAGE_CRAMMING: i32 = 4;
     pub const DAMAGE_DROWN: i32 = 6;
     pub const DAMAGE_FALL: i32 = 10;
     pub const DAMAGE_FALLING_ANVIL: i32 = 11;
@@ -3373,6 +3374,7 @@ pub mod registry {
     pub const ATTRIBUTE_ATTACK_SPEED: i32 = 5;
     pub const ATTRIBUTE_MOVEMENT_SPEED: i32 = 26;
     pub const COMPONENT_DAMAGE: i32 = 3;
+    pub const COMPONENT_FIREWORKS: i32 = 71;
     pub const COMPONENT_POTION_CONTENTS: i32 = 53;
     pub const DATA_CAMPFIRE: i32 = 32;
     pub const DATA_HANGING_SIGN: i32 = 8;
@@ -3398,6 +3400,7 @@ pub mod registry {
     pub const ENTITY_EXPERIENCE_BOTTLE: i32 = 49;
     pub const ENTITY_EXPERIENCE_ORB: i32 = 50;
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
+    pub const ENTITY_FIREWORK_ROCKET: i32 = 54;
     pub const ENTITY_FISHING_BOBBER: i32 = 160;
     pub const ENTITY_HUSK: i32 = 68;
     pub const ENTITY_ITEM: i32 = 72;

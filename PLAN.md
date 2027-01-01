@@ -42,9 +42,9 @@ Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly al
 | What | Where it stands |
 |---|---|
 | Keep the inventory after death, sugar cane that is always one block high, kelp farms, players who float above their beds, a bar that shows where the other players are, protection right after joining, easy and hard | **done in v0.8.1**, see below |
+| Creepers with confetti instead of damage, leaf litter, too many animals in one place hurt each other, a whitelist, a choice of world seeds | **done in v0.8.1**, see below |
 | All ores, as in the original | The eight ores of the Overworld are there, but each only appears once a block next to it is removed. Ores that are visible in caves are for the ESP32-S31 |
 | Far terrain with Distant Horizons | Works with the mod in the client, as far as players have explored |
-| Creepers with confetti instead of damage, leaf litter, too many animals in one place hurt each other, a whitelist, a choice of world seeds | **small steps for the current board** |
 | Granite, diorite, andesite and tuff | Possible in the same way as ores. But everything that appears takes space in the storage |
 | Recipe book, advancements, cats and wolves, hoppers, copper golems and copper that weathers | larger steps, which may still fit |
 | Landscape as in newer versions: higher mountains, fewer small lakes, ravines, large ore veins, amethyst | for the ESP32-S31. Other heights don't match what was built in existing worlds, so this needs a new world |
@@ -98,6 +98,16 @@ A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies
 - **Players get more experience** for such a monster, and 8.5% of its things, which are used already. This also corrects how much the bows of skeletons are worn out.
 
 `/time add 64d` lets days pass at once, which is the quickest way to see them. On board 1, 50 of 557 zombies on hard wore armour after 72 days and 31 had a weapon. That takes no more memory and 2 KB of the firmware. Nobody has looked at it with a real client yet. What is missing: monsters that pick up things from the ground, and enchanted ones.
+
+**Small wishes from the playtest:**
+
+- **`/gamerule creeper_confetti true`** lets creepers burst into a small firework that hurts nobody and breaks nothing (`rust/core/src/confetti.rs`). The original doesn't have this rule. **`/gamerule mob_griefing false`** is from the original: explosions of creepers still hurt, but all blocks stay. Zombies leave doors alone then, and sheep the grass.
+- **Too many in one place hurt each other**, as in the original: whoever has 24 others around them in the same spot loses 3 hearts again and again, until there are fewer. That goes for animals, monsters and players.
+- **`/whitelist on`** lets only players in whose names are on a list, which has space for 16. `off`, `list`, `add <name>` and `remove <name>` work as well (`rust/core/src/whitelist.rs`). Everyone who is online is added when it starts, so that nobody locks themselves out, and an empty list doesn't count. **It is no real protection:** the server can't check names, so whoever knows a name from the list gets in. It keeps out strangers who come across the server.
+- **Each world can have a seed of its own.** The installer asks for it when it makes a new world, as a number or any words, and otherwise takes a random one. It is stored with the Wi-Fi details, and `/seed` shows it. The worlds that exist have seed 1 and stay as they are. The same seeds make other landscapes in the original. Worlds with new seeds don't start at the coordinates 0, 0, but up to 1 km away, because all of them look nearly the same there.
+- **Leaf litter** lies in forests. It only grows in place of some of the short grass, because anything new would float above holes that players have dug in the worlds that exist. So there is less of it than in the original.
+
+On board 1, a simulated player saw a creeper burst into confetti and another one explode without breaking anything, and a stranger was turned away by the whitelist. The original client's own code can read the packets of the firework. Seeds are only tested on the PC so far, because changing one needs USB. Nobody has looked at any of this with a real client yet. All of it together takes about 100 bytes of memory and 9 KB of the firmware.
 
 **From the playtest:**
 

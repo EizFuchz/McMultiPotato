@@ -126,3 +126,21 @@ fn the_same_seed_always_gives_the_same_world() {
     }
     assert_eq!((sum, terrain.spawn()), (229152319, (8, 67, 8)));
 }
+
+#[test]
+fn every_seed_has_a_dry_start() {
+    let mut kinds = [0; 32];
+    for seed in (0..400).chain((1..100).map(|i| u32::MAX / i)) {
+        let terrain = Terrain::new(seed);
+        let (x, y, z) = terrain.spawn();
+        let column = terrain.column(x, z);
+        let ground = i32::from(column.ground);
+        assert!(ground > WATER_Y && y == ground + 1, "seed {seed}");
+        assert!(x.abs() < 2000 && z.abs() < 2000, "seed {seed}: {x} {z}");
+        assert_eq!(terrain.block(x, y + 1, z), block::AIR, "seed {seed}");
+        kinds[column.kind as usize] += 1;
+    }
+    let several = kinds.iter().filter(|&&count| count > 0).count();
+    println!("{kinds:?}");
+    assert!(several > 7, "{kinds:?}");
+}

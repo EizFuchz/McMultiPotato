@@ -106,6 +106,13 @@ impl Board {
         self.start()
     }
 
+    /// Starts the board with another world.
+    pub fn change_seed(self, seed: u32) -> Result<Start> {
+        let old = self.settings.clone();
+        let old = Settings::parse(&old).ok_or("this board has no settings yet")?;
+        self.change_settings(&Settings { seed, ..old })
+    }
+
     pub fn erase_world(&mut self) -> Result<()> {
         println!("Erasing the world ...");
         let len = image::FLASH_BYTES - image::WORLD;
@@ -377,6 +384,7 @@ mod tests {
             ssid: "Potato",
             password: "12345678",
             key: None,
+            seed: 5,
         };
         let sector = sector(&settings).unwrap();
         assert_eq!(sector.len(), SECTOR);

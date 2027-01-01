@@ -51,16 +51,42 @@ fn clients_can_complete_commands() {
         }
         nodes[at].0.iter().map(|&n| nodes[n].1.as_str()).collect()
     };
-    assert_eq!(after(&["gamerule"]), ["keep_inventory", "locator_bar"]);
-    assert_eq!(after(&["gamerule", "locator_bar"]), ["true", "false"]);
-    assert_eq!(after(&["gamerule", "keep_inventory"]), ["true", "false"]);
+    let rules = [
+        "keep_inventory",
+        "locator_bar",
+        "mob_griefing",
+        "creeper_confetti",
+    ];
+    assert_eq!(after(&["gamerule"]), rules);
+    for rule in rules {
+        assert_eq!(after(&["gamerule", rule]), ["true", "false"]);
+    }
     assert_eq!(
         after(&["difficulty"]),
         ["peaceful", "easy", "normal", "hard"]
     );
+    assert!(after(&[]).contains(&"seed"));
+    assert_eq!(
+        after(&["whitelist"]),
+        ["on", "off", "list", "add", "remove"]
+    );
+    assert_eq!(after(&["whitelist", "add"]), ["name"]);
     assert!(after(&["time"]) == ["set", "add"] && after(&["time", "add"]) == ["time"]);
     assert_eq!(after(&["tp"]), ["destination", "location"]);
     assert!(after(&["effect", "give", "@s"]).contains(&"speed"));
+}
+
+#[test]
+fn players_can_ask_for_the_seed() {
+    let mut site = Site::new();
+    site.client.read();
+    site.client.command("seed");
+    let told = site.client.read();
+    let chat = find(&told, clientbound::SYSTEM_CHAT).unwrap().0;
+    let seed = site.game.borrow().world.terrain.seed();
+    let text = format!("The seed of this world is {seed}");
+    let has = |part: &[u8]| chat.windows(part.len()).any(|bytes| bytes == part);
+    assert!(has(text.as_bytes()));
 }
 
 #[test]
