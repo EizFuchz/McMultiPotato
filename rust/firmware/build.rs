@@ -9,6 +9,7 @@ const PUBLIC: &str = "MULTIPOTATO_PUBLIC";
 fn main() {
     println!("cargo:rustc-link-arg=-Tlinkall.x");
     println!("cargo:rustc-link-search={}/ld", env!("CARGO_MANIFEST_DIR"));
+    println!("cargo:rerun-if-changed=ld/rwdata_hook.x");
     println!("cargo:rerun-if-changed=ld/rwtext_hook.x");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={SDKCONFIG}");

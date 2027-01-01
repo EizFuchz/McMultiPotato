@@ -32,6 +32,23 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Better on the ESP32-S31:** redstone, hoppers, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
+**Optional, and not part of the releases:** the branch `morse-led` uses the blue LED that many boards have. It shows how the server is doing, and what players write in the chat as Morse code. It takes 0.6 KB of memory and 9 KB of the firmware.
+
+### Not released yet: more free memory
+
+**The stack has 5 KB more.** The compiler turns many decisions into lookup tables, and `esp-hal` puts all of them into RAM. Now only those that are needed all the time stay there (`rust/firmware/ld/rwdata_hook.x`): the ones of interrupts, of the network and of the inner loops for making chunks. The others are read from flash.
+
+| Four simulated players on board 1 fly, build and fight for a minute, in alternating runs | v0.8.0 | now |
+|---|---|---|
+| Free on the stack at the deepest calls | 1.6 KB | 6.6 KB |
+| Making a chunk | 4.2 ms | 4.2 ms |
+| Average delay of a tick, three runs each | 2.1 ms | 2.0 ms |
+| 99% of ticks are late by at most, seven and eight runs | 28 to 39 ms | 32 to 46 ms |
+| The latest tick, seven and eight runs | 81 to 155 ms | 76 to 204 ms |
+| Size of the firmware | 1,201 KB | 1,201 KB |
+
+The averages are the same. The rare long delays differ more from run to run than between the versions.
+
 ### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more
 
 Released on 2026-12-31.
