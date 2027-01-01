@@ -173,6 +173,8 @@ Because of the taller plants, making a chunk takes 4.30 instead of 4.23 ms (thre
 
 The averages are the same. The rare long delays differ more from run to run than between the versions.
 
+**The firmware is 29 KB smaller, because it no longer contains empty memory.** Large areas of memory have starting values, and the firmware has to contain them unless they are all zeros. In the index of the world and in the cache for its pages, only a few weren't, and the server now writes these when it opens the world. The area for players, animals and everything else is still in there with 44 KB. Setting it up with code while the server starts looked like the way to save that too, but the compiler built it on the stack first, which is far too small. That doesn't show in tests: the board ran, and overwrote other memory while starting. So whoever tries it again has to look at the stack frame of the start routine.
+
 ### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more
 
 Released on 2026-12-31.

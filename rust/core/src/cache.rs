@@ -21,10 +21,11 @@ pub struct Memory {
 }
 
 impl Memory {
+    /// Only zeros, so that firmware doesn't have to contain it. [`Cached::new`] does the rest.
     pub const fn new() -> Self {
         Self {
             pages: [[0; _]; _],
-            offsets: [NONE; _],
+            offsets: [0; _],
             used: [0; _],
             now: 0,
         }

@@ -117,9 +117,10 @@ const END: u16 = u16::MAX;
 const _: () = assert!(MAX_PAGES < (1 << PAGE_BITS) - 1);
 
 impl Index {
+    /// Only zeros, so that firmware doesn't have to contain it. [`Edits::open`] does the rest.
     pub const fn new() -> Self {
         Self {
-            links: [END; _],
+            links: [0; _],
             free: Pages::new(),
             live: Pages::new(),
             bands: [Bands(0); _],
@@ -441,6 +442,7 @@ pub struct Edits<'a, F> {
 impl<'a, F: Flash> Edits<'a, F> {
     /// Finds everything that is stored. `index` must be new, and `sectors` at least 4.
     pub fn open(flash: F, sectors: u16, seed: u32, index: &'a mut Index) -> Result<Self, Failed> {
+        index.links.fill(END);
         let mut edits = Self {
             flash,
             index,
