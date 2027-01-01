@@ -252,6 +252,14 @@ fn everyone_has_to_sleep() {
     let packets = other.read();
     assert!(is_told(&packets, "sleep.players_sleeping", true));
     assert_eq!(pose(&packets, id), Some((2, true)));
+    // The client puts the player into bed when it hears of it. If the movement came first, it would
+    // add both, and the player would float above the bed.
+    let number = |kind: i32| {
+        let is_about =
+            |(packet, contents): &Packet| *packet == kind && Reader(contents).varint() == Some(id);
+        packets.iter().position(is_about).unwrap()
+    };
+    assert!(number(clientbound::SET_ENTITY_DATA) < number(clientbound::MOVE_ENTITY_POS_ROT));
 
     // There is only space for one.
     other.click(bed, UP, MIDDLE);

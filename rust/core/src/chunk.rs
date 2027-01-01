@@ -8,7 +8,7 @@ use crate::{
     bytes::{Put, Writer},
     deflate::Deflate,
     generated::ids::{block, packet::play::clientbound},
-    terrain::{Column, DEEPSLATE_Y, FILLER, Kind, MIN_Y, Terrain, Tree, WATER_Y},
+    terrain::{Column, DEEPSLATE_Y, FILLER, HIGHEST_CANE, Kind, MIN_Y, Terrain, Tree, WATER_Y},
 };
 
 /// Height of the world in sections of 16 blocks, as the overworld dimension type defines it.
@@ -228,13 +228,17 @@ impl Extent {
     fn load(scratch: &mut Scratch, terrain: &Terrain, chunk_x: i32, chunk_z: i32) -> Self {
         let (x, z) = (chunk_x.wrapping_mul(16), chunk_z.wrapping_mul(16));
         terrain.chunk(x, z, &mut scratch.columns);
-        let (mut lowest, mut highest) = (i32::MAX, i32::MIN);
+        let (mut lowest, mut highest, mut cane) = (i32::MAX, i32::MIN, 0);
         for column in &scratch.columns {
-            lowest = lowest.min(column.ground.into());
-            highest = highest.max(column.ground.into());
+            let ground = column.ground.into();
+            lowest = lowest.min(ground);
+            highest = highest.max(ground);
+            if ground == WATER_Y {
+                cane = cane.max(column.plant_height());
+            }
         }
         let surface = highest.max(WATER_Y);
-        let mut top = surface + 1; // plants
+        let mut top = (surface + 1).max(WATER_Y + cane); // plants
         scratch.trees = [None; MAX_TREES];
         let trees = terrain.chunk_trees(x, z, &scratch.columns);
         for (slot, tree) in scratch.trees.iter_mut().zip(trees) {
@@ -408,7 +412,7 @@ fn fill_section(
             fluids += count;
             // What grows there is full of water.
             let (stalk, end) = column.stalk();
-            let high = ground + column.kelp().unwrap_or(1);
+            let high = ground + column.plant_height();
             for (state, from, to) in [(stalk, ground + 1, high), (end, high, high + 1)] {
                 if state != block::AIR && from < to && from < 16 && to > 0 {
                     let plant = palette.index(state);
@@ -416,11 +420,14 @@ fn fill_section(
                     change(to, plant, water);
                 }
             }
-        } else if column.plant != block::AIR && (-1..15).contains(&ground) {
-            let plant = palette.index(column.plant);
-            change(ground + 1, 0, plant);
-            change(ground + 2, plant, 0);
-            blocks += 1;
+        } else if column.plant != block::AIR && (-HIGHEST_CANE..15).contains(&ground) {
+            let (from, to) = (ground + 1, ground + 1 + column.plant_height());
+            if to > 0 {
+                let plant = palette.index(column.stalk().1);
+                change(from, 0, plant);
+                change(to, plant, 0);
+                blocks += to.min(16) - from.max(0);
+            }
         }
     }
     add_up(layers);
@@ -464,8 +471,10 @@ fn put_tree(
                     blocks += 1;
                 } else {
                     let column = scratch.columns[(z * 16 + x) as usize];
-                    let is_plant = y == i32::from(column.ground) + 1 && column.plant != block::AIR;
-                    if !is_plant || palette.states[old as usize] != column.plant {
+                    let above = y - i32::from(column.ground);
+                    let is_plant = (1..=column.plant_height()).contains(&above);
+                    let (_, plant) = column.stalk();
+                    if !is_plant || plant == block::AIR || palette.states[old as usize] != plant {
                         continue;
                     }
                 }

@@ -327,6 +327,74 @@ fn saplings_become_trees() {
     }
 }
 
+/// Only what is stored can grow, and wild plants are not.
+#[test]
+fn harvested_wild_cane_grows_back() {
+    let mut site = Site::new();
+    let (x, y, z) = {
+        let terrain = site.game.borrow().world.terrain;
+        let mut places = (0..4000).flat_map(|x| (0..40).map(move |z| (x, z)));
+        let is_cane = |&(x, z): &(i32, i32)| {
+            (SUGAR_CANE + 2..SUGAR_CANE + 5).contains(&terrain.column(x, z).plant)
+        };
+        let (x, z) = places.find(is_cane).unwrap();
+        (x, i32::from(terrain.column(x, z).ground) + 1, z)
+    };
+    site.client.command("gamemode creative");
+    site.client.stand(
+        [f64::from(x) + 0.5, f64::from(y) + 5.0, f64::from(z) + 0.5],
+        0.0,
+        0.0,
+    );
+    site.client.read();
+    let height = |site: &Site| {
+        let is_cane = |y: &i32| Block::of(look(&site.game, (x, *y, z))).is(Block::of(SUGAR_CANE));
+        (y..y + 9).take_while(is_cane).count()
+    };
+    assert!(height(&site) >= 2);
+    site.client.dig((x, y + 1, z));
+    site.client.read();
+    assert_eq!(height(&site), 1);
+    site.turns(150);
+    assert_eq!(height(&site), 3);
+}
+
+#[test]
+fn kelp_and_vines_grow() {
+    let mut site = Site::new();
+    site.client.command("gamemode creative");
+    site.client.stand(above(site.beside(2, 0, 0)), 0.0, 0.0);
+    const DEEP: i32 = 12;
+    for y in 1..=DEEP {
+        site.put(0, y, 0, WATER);
+    }
+    let kelp = site.put(0, 1, 0, KELP);
+    site.put(4, 20, 0, STONE);
+    let vine = site.put(4, 19, 0, WEEPING_VINES);
+    let count = |site: &Site, (x, y, z): At, way: i32, body: u16| {
+        let is_body = |i: &i32| look(&site.game, (x, y + way * i, z)) == body;
+        (0..30).take_while(is_body).count() as i32
+    };
+    site.turns(20);
+    let young = count(&site, kelp, 1, KELP_PLANT);
+    assert!((1..8).contains(&young), "{young}");
+    site.turns(400);
+    let (long, top) = (count(&site, kelp, 1, KELP_PLANT), kelp.1 + DEEP - 1);
+    assert_eq!(long, DEEP - 1, "up to the surface");
+    assert!((KELP + 1..=KELP + 25).contains(&look(&site.game, (kelp.0, top, kelp.2))));
+    assert_eq!(look(&site.game, (kelp.0, top + 1, kelp.2)), AIR);
+    assert!(count(&site, vine, -1, WEEPING_VINES_PLANT) > 10);
+
+    // What is cut off grows again, and faster with bone meal.
+    site.client.dig((kelp.0, kelp.1 + 2, kelp.2));
+    site.client.read();
+    assert_eq!(count(&site, kelp, 1, KELP_PLANT), 1);
+    site.give(HAND, item::BONE_MEAL, 5);
+    site.client.click(kelp, UP, TOP);
+    site.client.read();
+    assert_eq!(count(&site, kelp, 1, KELP_PLANT), 2);
+}
+
 #[test]
 fn sugar_cane_and_cactuses_grow_up() {
     let mut site = Site::new();
@@ -575,6 +643,7 @@ fn wild_plants_can_stay() {
     let mut counts = std::collections::BTreeMap::new();
     let mut columns = [Column::EMPTY; 256];
     let mut kelp = [0; 26];
+    let mut cane = [0; 16];
     const CHUNKS: i32 = 60;
     for chunk_x in -CHUNKS / 2..CHUNKS / 2 {
         for chunk_z in -CHUNKS / 2..CHUNKS / 2 {
@@ -594,6 +663,15 @@ fn wild_plants_can_stay() {
                     assert_eq!(world.block(Pos { x, y: top + 1, z }), WATER);
                     continue;
                 }
+                if (SUGAR_CANE..=SUGAR_CANE + 15).contains(&column.plant) {
+                    let height = i32::from(column.plant - SUGAR_CANE);
+                    cane[height as usize] += 1;
+                    let at = |up: i32| Pos { x, y: y + up, z };
+                    assert!((0..height).all(|up| world.block(at(up)) == SUGAR_CANE));
+                    assert_eq!(world.block(at(height)), AIR);
+                    assert!(Draft::new(world).can_grow(at(0), SUGAR_CANE));
+                    continue;
+                }
                 if column.plant == AIR || world.block(Pos { x, y, z }) != column.plant {
                     continue; // nothing, or below a tree
                 }
@@ -607,14 +685,17 @@ fn wild_plants_can_stay() {
         }
     }
     let count = |plant: u16| counts.get(&plant).copied().unwrap_or(0);
-    println!("{counts:?} {kelp:?}");
+    println!("{counts:?} {kelp:?} {cane:?}");
     assert!(kelp[0] == 0 && kelp[1..=10].iter().all(|&count| count > 100));
     assert_eq!(kelp[11..].iter().sum::<i32>(), 0);
     assert!(count(SEAGRASS) > 1000);
     let chunks = CHUNKS * CHUNKS;
     assert!((chunks / 100..chunks / 10).contains(&count(PUMPKIN)));
     assert!(count(SWEET_BERRY_BUSH + 3) > 0);
-    assert!((chunks / 20..chunks).contains(&count(SUGAR_CANE)));
+    let all: i32 = cane.iter().sum();
+    assert!((chunks / 20..chunks).contains(&all));
+    assert!(all == cane[2] + cane[3] + cane[4]);
+    assert!(cane[2] > cane[3] && cane[3] > cane[4] && cane[4] > 0);
     let flowers = [AZURE_BLUET, CORNFLOWER, RED_TULIP, LILY_OF_THE_VALLEY];
     assert!(flowers.iter().all(|&flower| count(flower) > 0));
 }

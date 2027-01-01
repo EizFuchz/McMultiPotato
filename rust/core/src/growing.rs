@@ -30,6 +30,8 @@ const EFFORT: u32 = 256;
 const CHANGE: u32 = 1;
 /// Plants need this much light to grow.
 const LIGHT: u8 = 9;
+/// At this age, kelp and vines only get longer with bone meal.
+const OLDEST: u8 = 25;
 
 /// How far the way through the storage has come.
 pub struct Growth {
@@ -99,6 +101,10 @@ fn has_turns(state: u16) -> bool {
         DIRT,
         FIRE,
         LAVA,
+        KELP,
+        TWISTING_VINES,
+        WEEPING_VINES,
+        CAVE_VINES,
     ];
     ripe_age(block).is_some()
         || is_loose_leaf(state)
@@ -431,6 +437,14 @@ impl<F: Flash> Game<'_, F> {
                 Ok(())
             }
             SUGAR_CANE | CACTUS if self.random.below(8) == 0 => self.grow_up(at, state),
+            KELP if age < OLDEST && self.random.below(100) < 14 => {
+                self.lengthen(at, state).map(|_| ())
+            }
+            TWISTING_VINES | WEEPING_VINES | CAVE_VINES
+                if age < OLDEST && self.random.below(10) == 0 =>
+            {
+                self.lengthen(at, state).map(|_| ())
+            }
             FARMLAND => self.water_or_dry(at, state),
             FIRE => {
                 self.fires.find(at, &mut self.random);
@@ -508,6 +522,27 @@ impl<F: Flash> Game<'_, F> {
         self.change(beside, fruit)?;
         let stem = Block::of(attached).with_facing(attached, side);
         self.change(at, stem)
+    }
+
+    /// Lets the end of kelp or vines grow by one block. Returns whether there was space for that.
+    #[inline(never)]
+    fn lengthen(&mut self, at: Pos, state: u16) -> Result<bool, Failed> {
+        let block = Block::of(state);
+        let (way, space) = match block.default {
+            KELP => (Direction::Up, WATER),
+            TWISTING_VINES => (Direction::Up, AIR),
+            _ => (Direction::Down, AIR),
+        };
+        let next = at.next(way);
+        let age = block.get(state, Property::Age).unwrap_or(0);
+        if !next.is_in_world() || Block::of(self.world.block(next)).default != space {
+            return Ok(false);
+        }
+        let berries = self.random.below(100) < 11;
+        let new = block.with(state, Property::Age, (age + 1).min(OLDEST));
+        let new = block.with(new, Property::Berries, if berries { TRUE } else { FALSE });
+        self.change(next, new)?;
+        Ok(true)
     }
 
     /// Lets sugar cane and cactuses grow, up to three blocks high.
@@ -737,6 +772,15 @@ impl<F: Flash> Game<'_, F> {
             }
         } else if block.get(state, Property::Berries) == Some(FALSE) {
             self.change(at, block.with(state, Property::Berries, TRUE))?;
+        } else if matches!(block.default, KELP | KELP_PLANT) {
+            let mut end = at;
+            while self.world.block(end) == KELP_PLANT {
+                end = end.next(Direction::Up);
+            }
+            let state = self.world.block(end);
+            if Block::of(state).default != KELP || !self.lengthen(end, state)? {
+                return Ok(false);
+            }
         } else if block.default == GRASS_BLOCK && is_free {
             self.spread_plants(above)?;
         } else if let (SHORT_GRASS | FERN, true) = (block.default, is_free) {

@@ -1140,7 +1140,9 @@ impl<'a, F: Flash> Game<'a, F> {
     pub(crate) fn plan(&mut self, act: impl FnOnce(&mut Draft<World<F>>)) -> Changes {
         let mut draft = Draft::new(&mut self.world);
         act(&mut draft);
-        draft.finish()
+        let mut changes = draft.finish();
+        changes.vary_ages(&mut self.random);
+        changes
     }
 
     /// Turns a block into an entity, if there is still nothing below it.

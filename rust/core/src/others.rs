@@ -191,8 +191,8 @@ impl Known {
     fn show(&mut self, player: &Player, now: Seen, out: &mut Writer) {
         let id = self.id;
         let old = self.seen.replace(now);
-        match old {
-            None => out.packet(true, |p| {
+        if old.is_none() {
+            out.packet(true, |p| {
                 p.varint(ADD_ENTITY);
                 p.varint(id);
                 p.put(&self.uuid);
@@ -201,23 +201,10 @@ impl Known {
                 p.u8(0); // stands still
                 p.put(&[now.pitch, now.yaw, now.yaw]);
                 p.varint(0); // only used by other entities
-            }),
-            Some(old) if old.at != now.at => move_player(id, player, &old, &now, out),
-            Some(old) if (old.yaw, old.pitch) != (now.yaw, now.pitch) => {
-                if player.seat.is_some() {
-                    out.packet(true, |p| {
-                        p.varint(MOVE_ENTITY_ROT);
-                        p.varint(id);
-                        p.bool(false); // not on the ground
-                        p.put(&[now.yaw, now.pitch]);
-                    });
-                    turn_head(id, now.yaw, out);
-                } else {
-                    move_player(id, player, &old, &now, out);
-                }
-            }
-            _ => {}
+            });
         }
+        // This has to come before the movement. Clients put someone into bed as soon as they hear
+        // of it, and if a movement has begun already, they add both: the player floats.
         let looks = |seen: &Seen| (seen.flags, seen.sneaking, seen.asleep, seen.dead, seen.uses);
         if old.is_none_or(|old| looks(&old) != looks(&now)) {
             const HEALTH: u8 = 9;
@@ -233,6 +220,23 @@ impl Known {
                 p.put(&[16, 0, ALL_SKIN_LAYERS]);
                 p.u8(0xFF); // the end
             });
+        }
+        match old {
+            Some(old) if old.at != now.at => move_player(id, player, &old, &now, out),
+            Some(old) if (old.yaw, old.pitch) != (now.yaw, now.pitch) => {
+                if player.seat.is_some() {
+                    out.packet(true, |p| {
+                        p.varint(MOVE_ENTITY_ROT);
+                        p.varint(id);
+                        p.bool(false); // not on the ground
+                        p.put(&[now.yaw, now.pitch]);
+                    });
+                    turn_head(id, now.yaw, out);
+                } else {
+                    move_player(id, player, &old, &now, out);
+                }
+            }
+            _ => {}
         }
         let old = old.map_or([0; 6], |old| old.gear);
         let mut changed = (0..old.len()).filter(|&i| old[i] != now.gear[i]);

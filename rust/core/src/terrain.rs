@@ -26,6 +26,8 @@ const TREE_RADIUS: i32 = 2;
 const KELP_TOP: u16 = block::KELP + 22;
 /// The most blocks of wild kelp on top of each other.
 const HIGHEST_KELP: u16 = 10;
+/// The most blocks of wild sugar cane on top of each other.
+pub(crate) const HIGHEST_CANE: i32 = 4;
 
 /// A bush full of berries.
 const RIPE_BERRIES: u16 = block::SWEET_BERRY_BUSH + 3;
@@ -101,7 +103,8 @@ pub struct Column {
     /// Y coordinate of the surface block. Under water, that is the sea floor.
     pub ground: i16,
     pub kind: Kind,
-    /// What grows on the surface block, or air. Kelp is told as [`block::KELP`] and how high it is.
+    /// What grows on the surface block, or air. Kelp and sugar cane are told as [`block::KELP`] or
+    /// [`block::SUGAR_CANE`] and how high they are.
     pub plant: u16,
 }
 
@@ -132,26 +135,31 @@ impl Column {
         }
     }
 
-    /// How many blocks of kelp stand on the sea floor, if there are any.
-    pub(crate) fn kelp(&self) -> Option<i32> {
-        const HIGHEST: u16 = block::KELP + HIGHEST_KELP;
-        match self.plant {
-            block::KELP..=HIGHEST => Some((self.plant - block::KELP).into()),
-            _ => None,
-        }
+    /// How many blocks high the plant is, if there is one.
+    pub(crate) fn plant_height(&self) -> i32 {
+        const KELP: u16 = block::KELP + HIGHEST_KELP;
+        const CANE: u16 = block::SUGAR_CANE + HIGHEST_CANE as u16;
+        i32::from(match self.plant {
+            block::KELP..=KELP => self.plant - block::KELP,
+            block::SUGAR_CANE..=CANE => self.plant - block::SUGAR_CANE,
+            _ => 1,
+        })
     }
 
     /// The blocks that grow on the ground, except for the highest one, and that one.
     pub(crate) fn stalk(&self) -> (u16, u16) {
-        match self.kelp() {
-            Some(_) => (block::KELP_PLANT, KELP_TOP),
-            None => (self.plant, self.plant),
+        const KELP: u16 = block::KELP + HIGHEST_KELP;
+        const CANE: u16 = block::SUGAR_CANE + HIGHEST_CANE as u16;
+        match self.plant {
+            block::KELP..=KELP => (block::KELP_PLANT, KELP_TOP),
+            block::SUGAR_CANE..=CANE => (block::SUGAR_CANE, block::SUGAR_CANE),
+            plant => (plant, plant),
         }
     }
 
     /// The block at a Y coordinate above the ground, without trees.
     fn above_ground(&self, y: i32) -> u16 {
-        let top = i32::from(self.ground) + self.kelp().unwrap_or(1);
+        let top = i32::from(self.ground) + self.plant_height();
         if y <= top && self.plant != block::AIR {
             let (stalk, end) = self.stalk();
             return if y < top { stalk } else { end };
@@ -484,7 +492,7 @@ impl Pillar {
 
     /// Y coordinate above which there is only air.
     pub fn top(&self) -> i32 {
-        let plant = i32::from(self.column.ground) + 1;
+        let plant = i32::from(self.column.ground) + self.column.plant_height();
         let trees = self.trees.iter().flatten().map(Tree::top);
         trees.max().unwrap_or(plant).max(plant).max(WATER_Y)
     }
@@ -509,21 +517,27 @@ impl Terrain {
     /// Works out one column. [`Self::chunk`] does the same for a whole chunk.
     pub fn column(&self, x: i32, z: i32) -> Column {
         let mut column = self.land(x, z);
-        if column.is_shore() && self.has_cane(x, z, |x, z| self.land(x, z).ground) {
-            column.plant = block::SUGAR_CANE;
+        if column.is_shore()
+            && let Some(cane) = self.cane(x, z, |x, z| self.land(x, z).ground)
+        {
+            column.plant = cane;
         }
         column
     }
 
-    /// Whether sugar cane grows on a shore. It needs water beside it.
-    fn has_cane(&self, x: i32, z: i32, ground: impl Fn(i32, i32) -> i16) -> bool {
+    /// The sugar cane on a shore, as in [`Column::plant`]. It needs water beside it.
+    fn cane(&self, x: i32, z: i32, ground: impl Fn(i32, i32) -> i16) -> Option<u16> {
         let patch = self.random(Salt::Patches, x >> PATCH_SHIFT, z >> PATCH_SHIFT);
-        let is_lucky = patch & 3 == 0 && self.random(Salt::Plants, x, z) & 1 == 0;
+        let own = self.random(Salt::Plants, x, z);
+        let is_lucky = patch & 3 == 0 && own & 1 == 0;
         let is_wet = |(dx, dz)| {
             let ground = ground(x.wrapping_add(dx), z.wrapping_add(dz));
             i32::from(ground) < WATER_Y
         };
-        is_lucky && [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(is_wet)
+        let can_grow = is_lucky && [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(is_wet);
+        // From 2 to 4 blocks high, and mostly 2, as in the original game.
+        let more = (own >> 16) % ((own >> 8 & 0xFF) % 3 + 1);
+        can_grow.then_some(block::SUGAR_CANE + 2 + more as u16)
     }
 
     /// The same as [`Self::column`], but without sugar cane.
@@ -570,8 +584,8 @@ impl Terrain {
                 )
             };
             let (dx, dz) = (i as i32 % 16, i as i32 / 16);
-            if self.has_cane(x.wrapping_add(dx), z.wrapping_add(dz), ground) {
-                columns[i].plant = block::SUGAR_CANE;
+            if let Some(cane) = self.cane(x.wrapping_add(dx), z.wrapping_add(dz), ground) {
+                columns[i].plant = cane;
             }
         }
     }

@@ -35,11 +35,46 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 
 **Optional, and not part of the releases:** the branch `morse-led` uses the blue LED that many boards have. It shows how the server is doing, and what players write in the chat as Morse code. It takes 0.6 KB of memory and 9 KB of the firmware.
 
-### v0.8.1: keeping items after death, and more free memory (in progress)
+### Notes from the playtest on 2027-01-01
+
+Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly all of it together. It ran v0.8.0 plus the LED. Their notes, sorted:
+
+| What | Where it stands |
+|---|---|
+| Keep the inventory after death, sugar cane that is always one block high, kelp farms, players who float above their beds | **done in v0.8.1**, see below |
+| All ores | The eight ores of the Overworld are there, but each only appears once a block next to it is removed |
+| Far terrain with Distant Horizons | Works with the mod in the client, as far as players have explored |
+| A bar that shows where the other players are, easy and hard, creepers with confetti instead of damage, leaf litter, too many animals in one place hurt each other, a whitelist, a choice of world seeds | **small steps for the current board** |
+| Granite, diorite, andesite and tuff | Possible in the same way as ores. But everything that appears takes space in the storage |
+| Recipe book, advancements, cats and wolves, hoppers, copper golems and copper that weathers | larger steps, which may still fit |
+| Landscape as in newer versions: higher mountains, fewer small lakes, ravines, large ore veins, amethyst | for the ESP32-S31. Other heights don't match what was built in existing worlds, so this needs a new world |
+| Dungeons, mineshafts, trial chambers, villagers | for the ESP32-S31 |
+| The right skins | for the ESP32-S31. The server has to get them from Mojang over an encrypted connection, which needs about as much memory as is free here |
+| Importing worlds from the original game, Ethernet and power over its cable | for the ESP32-S31 with its SD card |
+| Bugs of the original that players like, such as duplicating items | open: which ones |
+| Spawn, joining, and protection while sleeping | open: what is meant |
+
+| Measured by the board, which ran for 4 hours and 16 minutes | Result |
+|---|---|
+| Restarts, and Wi-Fi drops | none |
+| 99% of ticks are late by at most | 6 ms |
+| The latest tick | 25 ms |
+| Used storage | grew from 61 to 393 of 5,888 pages |
+
+### v0.8.1: keeping items after death, fixes from the playtest, and more free memory (in progress)
 
 Not released.
 
 **`/gamerule keep_inventory true` lets everyone keep their items and experience when they die**, like in the original. `false` is the default. The old name `keepInventory` works too, and without `true` or `false` the command says what applies. The rule is stored with the time of day and the difficulty, so it outlasts a restart. Versions before this one take a world with this rule for a peaceful one. A simulated player died with and without it on a board, in a build that also had the LED.
+
+**From the playtest:**
+
+- **Nobody floats above their bed any more.** Clients put a player into bed as soon as they hear of it. But they had already heard of the movement to the bed, and added both. Now the bed comes first. A test checks the order, but nobody has looked at it with a real client yet.
+- **Wild sugar cane is 2 to 4 blocks high**, mostly 2, as in the original. This also applies to existing worlds.
+- **Wild sugar cane and cactuses grow back** after someone has harvested the upper part. Only what is stored can grow, and wild plants are not.
+- **Kelp and the three kinds of vines in caves and the Nether grow**, with the chances of the original. Bone meal works on kelp.
+
+Because of the taller plants, making a chunk takes 4.30 instead of 4.23 ms (three and two runs of a minute on board 1, compared with v0.8.0).
 
 **The stack has 5 KB more.** The compiler turns many decisions into lookup tables, and `esp-hal` puts all of them into RAM. Now only those that are needed all the time stay there (`rust/firmware/ld/rwdata_hook.x`): the ones of interrupts, of the network and of the inner loops for making chunks. The others are read from flash.
 

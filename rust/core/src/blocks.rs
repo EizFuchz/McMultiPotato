@@ -10,7 +10,7 @@ use crate::{
         ids::block::*,
     },
     items::{Change, Way},
-    mining::Drops,
+    mining::{Drops, Random},
     terrain::MIN_Y,
     view,
 };
@@ -514,6 +514,15 @@ impl Changes {
         self.changes[..self.len].iter().copied()
     }
 
+    /// Gives new ends of kelp and vines a random age, which decides how long they can get.
+    pub fn vary_ages(&mut self, random: &mut Random) {
+        for (_, state) in &mut self.changes[..self.len] {
+            if matches!(*state, KELP | TWISTING_VINES | WEEPING_VINES) {
+                *state += random.below(25) as u16;
+            }
+        }
+    }
+
     /// Whether [`Draft::look_again`] has to be called for the place of the change with a number.
     pub fn is_unsettled(&self, number: usize) -> bool {
         self.open >> number & 1 != 0
@@ -598,6 +607,12 @@ impl<'a, W: Blocks> Draft<'a, W> {
     pub fn remove(&mut self, at: Pos) {
         let state = self.block(at);
         self.clear(at);
+        let below = at.next(Down);
+        let young = Block::of(state).default;
+        if matches!(young, SUGAR_CANE | CACTUS) && self.block(below) == young {
+            // Only what is stored can grow. Wild plants are not, until something about them changes.
+            self.set(below, Block::of(young).with(young, Property::Age, 1));
+        }
         if let Some(partner) = self.partner(at, state) {
             self.clear(partner);
         }
