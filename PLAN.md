@@ -902,8 +902,9 @@ An unmodified Minecraft Java client joins a server running entirely on the ESP32
 - Features follow the original's rules, instead of simple substitutes that would have to be replaced later.
 - Limits such as the number of open chests or falling blocks are constants, which a bigger board can raise.
 - `core` stays free of hardware code.
+- **Bedrock Edition support, as an optional feature** of the firmware, off by default and inspired by GeyserMC and Floodgate. The server itself speaks the Bedrock protocol and translates it to its own game, and accepts Bedrock logins without a Java account. It needs the S31's extra RAM and UDP buffers, and it shares the player limits with Java players. It comes after the Java server runs on the S31.
 
-**Not goals on the current board:** complete parity, redstone, the Nether or End, online-mode authentication, exposure to the internet.
+**Not goals on the current board:** complete parity, redstone, the Nether or End, Bedrock Edition, online-mode authentication, exposure to the internet.
 
 ## Hardware
 
@@ -1051,13 +1052,15 @@ Releases are numbered `v0.<minor>.<patch>`: a finished milestone raises the mino
 | RAM inside the chip | 520 KB in several parts, 320 KB of it for data | 512 KB in one part |
 | Free for the main stack, with the same limits | 12 KB | 174 KB |
 | Extra RAM | none | 16 MB at 200 MHz (250 MHz is possible) |
-| SD card | | driver in `esp-hal`, 4 data lines, no UHS speeds |
+| SD card | | `esp-hal` SDMMC driver: 1 or 4 data lines, SDIO device mode, no SPI mode, no UHS-I speeds |
 
 What the libraries offer for it (`esp-hal` 1.3.0, `esp-radio` 1.0.0-rc.0, `esp-rtos` 0.5.0):
 
 - Wi-Fi and the second core have support, but the chip is missing from the table of tested chips in `esp-radio`. Wi-Fi speed and stability are therefore the first thing to measure, as in milestone 1.
 - The extra RAM can hold the heap and single variables (`#[ram(unstable(psram))]`). With `ESP_HAL_CONFIG_CODE_IN_PSRAM` the whole program can run from there, which should be faster than from flash.
-- The SD card controller has two slots with fixed pins. The first one uses GPIO20 to 25 (data 0 to 3, clock, command), the second one shares pins with Ethernet. The hat has to match one of them; otherwise the card can only be used over the slower SPI. The driver only moves blocks: a file system is still needed, or the world is stored on the card directly.
+- The SD card controller has two slots with fixed pins. The first one uses GPIO20 to 25 (data 0 to 3, clock, command), the second one shares pins with Ethernet. The breakout has to match one of them; otherwise the card can only be used over the slower SPI. The driver only moves blocks: a file system is still needed, or the world is stored on the card directly.
+- **Planned hardware:** an Adafruit 4682 microSD SPI/SDIO breakout (3.3 V only, no level shifter, no card included), with a 512 GB microSD card. A 512 GB card is SDXC, so it must be formatted as exFAT or FAT32 (`mkfs.vfat -F 32` on Linux), and exFAT is the first thing to check against the file-system crate. The breakout goes on slot 1 (GPIO20 to 25), which leaves slot 2 and Ethernet free. The card's power has to be 3.3 V, and it must not be wired to 5 V or VBAT. The Adafruit schematic and Learn guide still need checking before wiring.
+- The `esp-hal` 1.3.0 driver was read in the local cargo registry: it handles SD and MMC cards through the `sdio` crate, including the high-capacity path, and has an optional power-enable pin. Nothing here has run on a board yet.
 - There are also drivers for Ethernet and USB. A cable would avoid the limits of Wi-Fi.
 
 The first steps, once it is here: read the chip's version and the sizes of flash and extra RAM, install the server unchanged, measure Wi-Fi and chunks, then raise the limits (players, view distance, animals, items), and only then add the SD card.
