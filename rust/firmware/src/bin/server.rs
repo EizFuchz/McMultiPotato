@@ -177,6 +177,7 @@ async fn light_up(stack: Stack<'static>, shared: &'static SharedMutex, mut light
             stack.wait_link_up().await;
             stack.wait_config_up().await;
             brightness = 0;
+            due = Instant::now(); // or a message would be rushed to catch up
         }
         let (letter, glow) = {
             let game = &mut shared.lock().await.game;
