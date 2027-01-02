@@ -29,6 +29,7 @@ use mc_core::{
     herds::Species,
     inventory::Stack,
     mining::Random,
+    ornaments::{Kind, MAX_ORNAMENTS, Ornament},
 };
 
 type At = (i32, i32, i32);
@@ -42,6 +43,10 @@ const STAB: i32 = 8;
 const BUSY: &[u16] = &[
     TNT,
     FLINT_AND_STEEL,
+    ITEM_FRAME,
+    GLOW_ITEM_FRAME,
+    PAINTING,
+    ARMOR_STAND,
     WATER_BUCKET,
     LAVA_BUCKET,
     BUCKET,
@@ -199,9 +204,11 @@ struct Player {
 enum Step {
     /// Takes something into the main hand, which works in every mode.
     Hold(u16),
-    /// Goes next to an animal, a monster or a boat.
+    /// Goes next to an animal, a monster, a boat or an armour stand.
     GoTo(i32),
     Touch(i32),
+    /// The same, at some place between the feet and the head.
+    TouchPart(i32),
     Hit(i32),
     /// Uses the item while looking up or down.
     Use(f32),
@@ -338,8 +345,10 @@ impl Chaos {
             let mobs = game.mobs.list().iter().flatten().map(|m| m.id.into());
             let boats = game.boats.list().iter().flatten().map(|b| b.id.into());
             let players = game.players.iter().flatten().map(|p| p.id);
+            let places = 0..game.ornaments.list().count() as i32 + 2;
             mobs.chain(boats)
                 .chain(players)
+                .chain(places.map(|place| i32::from(u16::MAX) - place))
                 .chain([0, 70_000])
                 .collect()
         };
@@ -388,7 +397,44 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(22) {
+        match self.random.below(23) {
+            22 => {
+                // A post with frames and paintings on it, and a stand that gets dressed.
+                let (x, y, z) = ground;
+                let count = self.game.borrow().ornaments.list().count() as u32;
+                let [one, other] =
+                    [(); 2].map(|()| i32::from(u16::MAX) - self.random.below(count + 2) as i32);
+                let [face, side] = [(); 2].map(|()| 2 + self.random.below(4) as i32);
+                let frame = self.one_of(&[ITEM_FRAME, GLOW_ITEM_FRAME, PAINTING]);
+                let [armour, more] = [(); 2].map(|()| {
+                    let all = [
+                        IRON_BOOTS,
+                        CARVED_PUMPKIN,
+                        LEATHER_LEGGINGS,
+                        GOLDEN_CHESTPLATE,
+                    ];
+                    self.one_of(&all)
+                });
+                let end = match self.random.below(4) {
+                    0 => [Hold(TNT), UseOn((x + 1, y, z)), Hold(FLINT_AND_STEEL)],
+                    1 => [Dig(START_DIGGING, (x, y + 2, z)), Wait, Wait],
+                    _ => [Hit(one), Hit(one), Hit(other)],
+                };
+                [
+                    &[Hold(STONE), UseOn(ground), UseOn((x, y + 1, z))][..],
+                    &[Hold(frame), UseSide((x, y + 1, z), face), Wait],
+                    &[UseSide((x, y + 2, z), side), Hold(PAINTING)],
+                    &[UseSide((x, y + 1, z), side), Hold(ARMOR_STAND)],
+                    &[UseOn((x + 2, y, z)), UseOn((x, y + 2, z))],
+                    &[GoTo(one), Hold(armour), Touch(one), Touch(other)],
+                    &[Arm(IRON_HELMET), Touch(one), Touch(other), Hold(more)],
+                    &[Touch(one), Hold(0), TouchPart(one), TouchPart(other)],
+                    &[Say("gamemode survival"), Wait],
+                    &end,
+                    &[UseOn((x + 1, y + 1, z)), Wait, Wait],
+                ]
+                .concat()
+            }
             21 => {
                 // Bears with their young ones, a fox, and someone to annoy them.
                 let (x, y, z) = ground;
@@ -803,6 +849,16 @@ impl Chaos {
                 p.varint(entity);
                 p.put(&[0, 0, 0]);
             }),
+            Step::TouchPart(entity) => client.write(sb::INTERACT, |p| {
+                // Up to two blocks above its feet.
+                let height = 16_383 + (random / 360.0 * 16_383.0) as u64;
+                let all = 2 | 16_383 << 3 | height << 18 | 16_383 << 33;
+                p.varint(entity);
+                p.varint(0);
+                p.put(&[all as u8, (all >> 8) as u8]);
+                p.i32((all >> 16) as i32);
+                p.bool(false);
+            }),
             Step::Hit(entity) => client.write(sb::ATTACK, |p| p.varint(entity)),
             Step::Use(pitch) => client.use_item(random, pitch),
             Step::UseOn(at) => _ = client.click(at, 1, [0.5, 1.0, 0.5]),
@@ -837,6 +893,11 @@ impl Chaos {
         let mut boats = game.boats.list().iter().flatten();
         let mob = mobs.find(|mob| i32::from(mob.id) == entity);
         let boat = boats.find(|boat| i32::from(boat.id) == entity);
+        let place = usize::try_from(i32::from(u16::MAX) - entity).ok()?;
+        if let Some(one) = game.ornaments.get(place) {
+            let Pos { x, y, z } = one.cell();
+            return Some([x, y, z].map(f64::from));
+        }
         let spot = mob
             .map(|mob| mob.motion.spot)
             .or(boat.map(|boat| boat.spot))?;
@@ -1138,6 +1199,10 @@ impl Chaos {
             .chain(game.falling.get().iter().flatten().map(|f| f.id.into()))
             .chain(game.pile.items().iter().flatten().map(|i| i.id))
             .chain(players.clone().map(|p| p.id))
+            .chain((0..MAX_ORNAMENTS).filter_map(|place| {
+                let id = i32::from(u16::MAX) - place as i32;
+                game.ornaments.get(place).map(|_| id)
+            }))
             .collect();
         for (number, player) in self.players.iter().enumerate() {
             let entities = &player.client.entities;
@@ -1148,16 +1213,21 @@ impl Chaos {
             }
             let name = player.client.session.name();
             let own = players.clone().find(|p| p.name.as_str() == name).unwrap();
-            for mob in game.mobs.list().iter().flatten() {
-                let spot = mob.motion.spot.cell;
+            let misses = |id: i32, spot: Pos| {
                 let far =
                     (f64::from(spot.x) - own.at[0]).abs() + (f64::from(spot.z) - own.at[2]).abs();
                 let is_loaded = player.client.loaded.contains(&(spot.x >> 4, spot.z >> 4));
-                let is_seen = entities.contains_key(&mob.id.into());
-                assert!(
-                    is_seen || far > 8.0 || !is_loaded,
-                    "{number} misses {mob:?}"
-                );
+                !entities.contains_key(&id) && far <= 8.0 && is_loaded
+            };
+            for mob in game.mobs.list().iter().flatten() {
+                let is_missing = misses(mob.id.into(), mob.motion.spot.cell);
+                assert!(!is_missing, "{number} misses {mob:?}");
+            }
+            for place in 0..MAX_ORNAMENTS {
+                if let Some(one) = game.ornaments.get(place) {
+                    let is_missing = misses(i32::from(u16::MAX) - place as i32, one.cell());
+                    assert!(!is_missing, "{number} misses {one:?}");
+                }
             }
         }
     }
@@ -1170,6 +1240,7 @@ impl Chaos {
             let blocks = player.client.changes.keys();
             known.extend(blocks.map(|&at| (at, look(&self.game, at))));
         }
+        let ornaments: Vec<_> = self.game.borrow().ornaments.list().copied().collect();
         for mut player in self.players.drain(..) {
             player.client.session.leave(&mut self.game.borrow_mut());
         }
@@ -1183,6 +1254,25 @@ impl Chaos {
         }
         self.now = 0;
         (0..MAX_PLAYERS).for_each(|i| self.join(i));
+        // Frames and the like come back as well, unless what held them is gone.
+        if ornaments.len() < MAX_ORNAMENTS {
+            (0..90).for_each(|_| self.tick());
+            let mut game = self.game.borrow_mut();
+            for old in ornaments {
+                let looks = |one: &Ornament| (one.kind(), one.side(), one.cell(), one.picture());
+                let is_there = game.ornaments.list().any(|one| looks(one) == looks(&old));
+                let may_fall = old.kind() == Some(Kind::Stand);
+                let cell = old.cell();
+                let is_near = self.players.iter().any(|player| {
+                    let away = |at: f64, cell: i32| (at - f64::from(cell)).abs();
+                    away(player.at[0], cell.x) < 24.0 && away(player.at[2], cell.z) < 24.0
+                });
+                assert!(
+                    is_there || may_fall || !is_near || !game.can_hang(&old, None),
+                    "{old:?} is gone"
+                );
+            }
+        }
     }
 
     fn run(&mut self, ticks: u32) {

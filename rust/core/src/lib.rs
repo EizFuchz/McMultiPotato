@@ -72,6 +72,7 @@ pub mod monsters;
 pub mod names;
 mod noise;
 mod ores;
+pub mod ornaments;
 mod others;
 pub mod pets;
 pub mod places;
@@ -106,6 +107,7 @@ pub mod generated {
     pub mod feats;
     pub mod ids;
     pub mod items;
+    pub mod paintings;
     pub mod potions;
     pub mod recipes;
 

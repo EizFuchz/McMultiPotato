@@ -18,14 +18,14 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, and advancements. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, advancements, item frames, paintings, and armour stands. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 25 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 11 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -335,6 +335,19 @@ What is missing: goats think about 12 places at most before each jump, and they 
 - **They hunt foxes**, swim fast, and leave cod or salmon.
 
 4 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake. On board 1, a bear stood up, roared and hit a simulated player who came too close to its young one, and it killed a fox. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 48 ms. It takes 2 KB of the firmware. Nobody has looked at it with a real client yet.
+
+**Item frames, paintings and armour stands** (`rust/core/src/ornaments.rs`):
+
+- **Frames** hang on walls, floors and ceilings, also glowing ones. They hold any item, with its enchantments, and clicks turn it. The first hit takes the item out, the second one the frame off.
+- **Paintings** choose one of the largest pictures that fit, as in the original. Those from the creative inventory show the picture they are for.
+- **Armour stands** look at whoever puts them up, and wear what is clicked onto them. An empty hand takes the part that it touches. Two quick hits break them, and they fall if the ground below is gone.
+- **All of them stay after a restart.** Arrows and explosions break them, and they drop when nothing holds them any more. No block fits where a stand is.
+
+Up to 64 around all players are shown at the same time, the nearest ones first. Each area of 32×32 blocks has 128 places, one for each of them and one for each piece of armour on a stand. Players are told when there is no space left. Both limits are constants that a larger board can raise.
+
+8 new tests check this, and the random games use all of it now: 160 more of them, 12 hours of playing, ended without a mistake. On board 1, two simulated players hung up frames and a painting, dressed a stand, broke some of it again, and found the rest as they had left it after a restart with another firmware. The original client's own code reads everything that was recorded there. It takes 15 KB of the firmware. Nobody has looked at it with a real client yet.
+
+What is missing: stands don't burn, and they land at once instead of falling visibly.
 
 **Nearly all trees grow** (`rust/core/src/trees.rs`):
 

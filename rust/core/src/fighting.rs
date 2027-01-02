@@ -29,6 +29,7 @@ use crate::{
     maces,
     math::{Turn, root},
     mobs::{MAX_MOBS, Mob},
+    ornaments::Whack,
     spears::Spear,
     walking::{Size, Spot, knock},
 };
@@ -716,11 +717,16 @@ impl<F: Flash> Game<'_, F> {
         let ticks = self.ticks;
         let target = self.within_reach(slot, id);
         let boat = self.boat_within_reach(slot, id);
+        let ornament = self.ornament_within_reach(slot, id);
         let Some(player) = &mut self.players[slot] else {
             return Ok(());
         };
         let strength = player.strength(ticks);
         player.has_swung(ticks);
+        if let Some(place) = ornament {
+            let is_creative = player.mode == Mode::Creative;
+            return self.whack(place, Whack::Hand { is_creative });
+        }
         if player.is_loading(ticks) || target.is_none() && boat.is_none() {
             return Ok(());
         }

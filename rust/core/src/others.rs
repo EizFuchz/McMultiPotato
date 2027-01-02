@@ -1260,7 +1260,7 @@ fn show_item(id: i32, stack: Stack, out: &mut Writer) {
     });
 }
 
-fn disappear(number: u16, out: &mut Writer) {
+pub(crate) fn disappear(number: u16, out: &mut Writer) {
     out.packet(true, |p| {
         p.varint(REMOVE_ENTITIES);
         p.varint(1);

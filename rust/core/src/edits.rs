@@ -61,6 +61,8 @@ pub mod kept {
     pub const HERDS_X: i32 = 0x2000_0000;
     /// What is in a chest or furnace, by its position.
     pub const CONTENTS_X: i32 = 0x4000_0000;
+    /// What hangs on walls or stands around in a region. It has several of these chunks.
+    pub const ORNAMENTS_X: i32 = 0x6800_0000;
     /// Players, by their names.
     pub const PLAYERS_X: i32 = i32::MAX;
     /// Ender chests, by the names of the players.

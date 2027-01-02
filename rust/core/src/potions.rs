@@ -12,13 +12,14 @@ use crate::{
     fighting::{Foe, Target},
     fire::EXTINGUISHED,
     game::Game,
+    generated::paintings::PAINTINGS,
     generated::{
         ids::{
             block::{AIR, CAULDRON, COARSE_DIRT, DIRT, MUD, ROOTED_DIRT, WATER, WATER_CAULDRON},
             effect::{INSTANT_DAMAGE, INSTANT_HEALTH, LUCK},
             item::{
                 BLAZE_POWDER, DRAGON_BREATH, GLASS_BOTTLE, GOAT_HORN, GUNPOWDER, LINGERING_POTION,
-                POTION, SPLASH_POTION, TIPPED_ARROW,
+                PAINTING, POTION, SPLASH_POTION, TIPPED_ARROW,
             },
             registry::{
                 COMPONENT_POTION_CONTENTS, DAMAGE_INDIRECT_MAGIC, PARTICLE_SPLASH,
@@ -77,6 +78,7 @@ pub fn holds_potion(item: u16) -> bool {
 pub fn most_damage(item: u16) -> u16 {
     match item {
         GOAT_HORN => goats::KINDS,
+        PAINTING => PAINTINGS.len() as u16,
         _ if holds_potion(item) => POTIONS.len() as u16,
         _ => Item::of(item).durability.saturating_sub(1),
     }

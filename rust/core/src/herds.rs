@@ -772,6 +772,16 @@ impl Near {
         squares.any(|square| square.index(region).is_some())
     }
 
+    /// How far away a region is from the nearest player, as a square.
+    pub fn away(&self, region: Chunk) -> i32 {
+        let squares = self.players.iter().flatten();
+        let away = squares.map(|square| {
+            let (x, z) = (region.0 - square.middle.0, region.1 - square.middle.1);
+            x.saturating_mul(x).saturating_add(z.saturating_mul(z))
+        });
+        away.min().unwrap_or(i32::MAX)
+    }
+
     /// Notes whether the animals of a region are there.
     pub fn set(&mut self, region: Chunk, loaded: bool) {
         let squares = self.players.iter_mut().flatten();

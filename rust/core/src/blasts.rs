@@ -370,6 +370,8 @@ impl<F: Flash> Game<'_, F> {
         self.blow_boats(&middle, strength);
         if matches!(foe.who, Who::Monster(_)) && !self.clock.mob_griefing {
             self.blast.step = Step::Rest; // all blocks stay
+        } else {
+            result = result.and(self.blow_down(&middle, strength));
         }
         result
     }

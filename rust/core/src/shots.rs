@@ -514,6 +514,9 @@ impl<F: Flash> Game<'_, F> {
             let state = self.world.block(at);
             self.note_hit(shot, way.map(|c| c * free), state);
         }
+        if self.shoot_down(shot, block)? && !is_trident {
+            return Ok(false);
+        }
         if let (true, Some((_, at))) = (is_thrown, block) {
             return self.splash(shot, free, Hit::Block(at)).map(|_| false);
         }

@@ -12,6 +12,7 @@
 mod blocks;
 mod enchantments;
 mod feats;
+mod paintings;
 mod survival;
 
 use std::{
@@ -143,6 +144,9 @@ const SOUNDS: &[&str] = &[
     "block.sweet_berry_bush.pick_berries",
     "block.wooden_button.click_off",
     "block.wooden_button.click_on",
+    "entity.armor_stand.break",
+    "entity.armor_stand.fall",
+    "entity.armor_stand.place",
     "entity.arrow.hit",
     "entity.arrow.shoot",
     "entity.cat.ambient",
@@ -196,6 +200,18 @@ const SOUNDS: &[&str] = &[
     "entity.fox.bite",
     "entity.fox.eat",
     "entity.fox.sleep",
+    "entity.glow_item_frame.add_item",
+    "entity.glow_item_frame.break",
+    "entity.glow_item_frame.place",
+    "entity.glow_item_frame.remove_item",
+    "entity.glow_item_frame.rotate_item",
+    "entity.item_frame.add_item",
+    "entity.item_frame.break",
+    "entity.item_frame.place",
+    "entity.item_frame.remove_item",
+    "entity.item_frame.rotate_item",
+    "entity.painting.break",
+    "entity.painting.place",
     "entity.goat.ambient",
     "entity.goat.eat",
     "entity.goat.horn_break",
@@ -322,6 +338,8 @@ fn main() -> Result<()> {
     fs::write(out.join("feats.rs"), feats::feats(&data, &built_in)?)?;
     let enchantments = enchantments::enchantments(&reports, &data, &synchronized, &built_in)?;
     fs::write(out.join("enchantments.rs"), enchantments)?;
+    let sizes = paintings::paintings(&data, &synchronized)?;
+    fs::write(out.join("paintings.rs"), sizes)?;
     let configuration = configuration(&packets, &data, &synchronized, &built_in)?;
     fs::write(out.join("configuration.bin"), &configuration)?;
     println!("configuration.bin: {} bytes", configuration.len());
@@ -569,6 +587,11 @@ fn ids(
         ("COMPONENT_FIREWORKS", "data_component_type", "fireworks"),
         ("COMPONENT_INSTRUMENT", "data_component_type", "instrument"),
         (
+            "COMPONENT_PAINTING",
+            "data_component_type",
+            "painting/variant",
+        ),
+        (
             "COMPONENT_POTION_CONTENTS",
             "data_component_type",
             "potion_contents",
@@ -577,6 +600,10 @@ fn ids(
         ("DATA_HANGING_SIGN", "block_entity_type", "hanging_sign"),
         ("DATA_SIGN", "block_entity_type", "sign"),
         ("ENTITY_ARROW", "entity_type", "arrow"),
+        ("ENTITY_ARMOR_STAND", "entity_type", "armor_stand"),
+        ("ENTITY_GLOW_ITEM_FRAME", "entity_type", "glow_item_frame"),
+        ("ENTITY_ITEM_FRAME", "entity_type", "item_frame"),
+        ("ENTITY_PAINTING", "entity_type", "painting"),
         ("ENTITY_BAMBOO_RAFT", "entity_type", "bamboo_raft"),
         ("ENTITY_ACACIA_BOAT", "entity_type", "acacia_boat"),
         ("ENTITY_BIRCH_BOAT", "entity_type", "birch_boat"),

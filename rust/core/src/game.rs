@@ -48,6 +48,7 @@ use crate::{
     mark::WideMark,
     mining::{self, Breaker, Random},
     mobs::{MAX_ANIMALS, Mobs},
+    ornaments::{LAST_ID, Ornaments},
     places::{self, Condition, Place},
     shots::Shots,
     spears::{Recent, Spear},
@@ -333,6 +334,7 @@ pub struct Parts {
     mobs: Mobs,
     shots: Shots,
     boats: Boats,
+    ornaments: Ornaments,
     blast: Blast,
     campfires: Campfires,
     hoppers: Hoppers,
@@ -354,6 +356,7 @@ impl Parts {
             mobs: Mobs::new(),
             shots: Shots::new(),
             boats: Boats::new(),
+            ornaments: Ornaments::new(),
             blast: Blast::new(),
             campfires: Campfires::new(),
             hoppers: Hoppers::new(),
@@ -381,6 +384,7 @@ pub struct Game<'a, F> {
     pub mobs: &'a mut Mobs,
     pub shots: &'a mut Shots,
     pub boats: &'a mut Boats,
+    pub ornaments: &'a mut Ornaments,
     pub(crate) blast: &'a mut Blast,
     pub clock: Clock,
     pub containers: &'a mut Containers,
@@ -420,6 +424,7 @@ impl<'a, F: Flash> Game<'a, F> {
             mobs,
             shots,
             boats,
+            ornaments,
             blast,
             campfires,
             hoppers,
@@ -449,6 +454,7 @@ impl<'a, F: Flash> Game<'a, F> {
             mobs,
             shots,
             boats,
+            ornaments,
             blast,
             clock,
             containers,
@@ -578,7 +584,7 @@ impl<'a, F: Flash> Game<'a, F> {
     /// A number for a new entity that no other one has.
     pub(crate) fn new_id(&mut self) -> i32 {
         loop {
-            self.last_id = self.last_id % i32::from(u16::MAX) + 1;
+            self.last_id = self.last_id % LAST_ID + 1;
             let id = self.last_id;
             let players = self.players.iter().flatten().map(|player| player.id);
             let items = self.pile.items().iter().flatten().map(|item| item.id);
@@ -762,6 +768,7 @@ impl<'a, F: Flash> Game<'a, F> {
         self.move_orbs();
         self.move_boats();
         let mut result = self.go_on_raining();
+        result = result.and(self.look_after_ornaments());
         for slot in 0..MAX_PLAYERS {
             result = result.and(self.store_closed(slot)).and(self.dent(slot));
         }

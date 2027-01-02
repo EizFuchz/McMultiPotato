@@ -42,6 +42,7 @@ use crate::{
     goats::TOOTS,
     inventory::{CURSOR, Click, Inventory, RESULT, SLOTS, Stack, Window},
     items::Item,
+    ornaments::KnownOrnaments,
     others::{
         Items, KnownBoats, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES, Viewer,
         list_player, write_pose, write_speed,
@@ -318,6 +319,7 @@ struct Play {
     mobs: KnownMobs,
     shots: KnownShots,
     boats: KnownBoats,
+    ornaments: KnownOrnaments,
     shown: Shown,
     /// The player came back to life, and the client doesn't know yet.
     respawned: bool,
@@ -658,6 +660,26 @@ fn write_position(player: &Player, number: i32, has_turned: bool, out: &mut Writ
     });
 }
 
+/// Reads how far above the feet of something a player touches it. Packets have this as a direction
+/// in three parts of 15 bits each, and how long it is.
+fn read_height(packet: &mut Reader) -> Option<f32> {
+    const PART: u32 = (1 << 15) - 1;
+    const MORE: u8 = 4;
+    let low = packet.u8()?;
+    if low == 0 {
+        return Some(0.0);
+    }
+    packet.u8()?; // it belongs to the first part
+    let high = packet.i32()? as u32;
+    let mut length = i64::from(low & 3);
+    if low & MORE != 0 {
+        length |= i64::from(packet.varint()? as u32) << 2;
+    }
+    // The second part begins at bit 18, and these are the bits from 16 on.
+    let part = (high >> 2 & PART).min(PART - 1);
+    Some((part as f32 * 2.0 / (PART - 1) as f32 - 1.0) * length as f32)
+}
+
 /// Reads where something is. `Some(None)` if it is nowhere.
 fn read_place(packet: &mut Reader) -> Option<Option<[f64; 3]>> {
     let at = [packet.f64()?, packet.f64()?, packet.f64()?];
@@ -725,6 +747,7 @@ impl Play {
             mobs: KnownMobs::new(),
             shots: KnownShots::new(),
             boats: KnownBoats::new(),
+            ornaments: KnownOrnaments::new(),
             shown: Shown::new(player.map_or(Mode::Creative, |player| player.mode)),
             respawned: false,
             teleports: 1,
@@ -968,16 +991,25 @@ impl Play {
             INTERACT => {
                 let entity = packet.varint()?;
                 let other_hand = packet.varint()? != 0;
-                let result = game.interact(self.slot, entity, other_hand);
+                let result = match game.ornament_within_reach(self.slot, entity) {
+                    Some(place) => {
+                        let height = read_height(&mut packet)?;
+                        game.touch(self.slot, other_hand, place, height)
+                    }
+                    None => game.interact(self.slot, entity, other_hand),
+                };
                 self.failed = result.err().or(self.failed.take());
             }
             PICK_ITEM_FROM_ENTITY => {
-                let entity = u16::try_from(packet.varint()?).ok()?;
+                let entity = packet.varint()?;
+                let ornament = game.copy_of_ornament(entity);
+                let entity = u16::try_from(entity).ok()?;
                 let boat = game.boats.place_of(entity);
                 let boat = boat.and_then(|place| game.boats.list()[place]);
                 let egg = game.mobs.get(entity).map(|mob| mob.species.egg());
-                let item = egg.or(boat.map(|boat| boat.item()));
-                if let Some(item) = item {
+                let item = egg.or(boat.map(|boat| boat.item())).or(ornament);
+                let player = &mut game.players[self.slot];
+                if let (Some(item), Some(player)) = (item, player) {
                     player.inventory.pick(item.into(), creative);
                     self.new_selection = true;
                 }
@@ -1095,6 +1127,9 @@ impl Play {
             let (dx, dz) = ((at.x >> 4) - x, (at.z >> 4) - z);
             dx.abs().max(dz.abs()) <= VIEW_DISTANCE
         };
+        let (ornaments, edits) = (&*game.ornaments, &mut game.world.edits);
+        let result = self.ornaments.send(ornaments, edits, is_visible, out);
+        self.failed = result.err().or(self.failed.take());
         let (slot, players, others) = (self.slot, &*game.players, &self.others);
         let knows_seats = (self.boats).send(slot, players, others, game.boats, is_visible, out)
             & (self.mobs).send_riders(slot, players, others, game.mobs, out);
@@ -1675,6 +1710,7 @@ fn read_stack(packet: &mut Reader) -> Option<(Stack, Extra)> {
         let damage = match kind {
             registry::COMPONENT_DAMAGE if !holds_potion(stack.item) => value.varint(),
             registry::COMPONENT_INSTRUMENT if stack.item == item::GOAT_HORN => value.varint(),
+            registry::COMPONENT_PAINTING if stack.item == item::PAINTING => value.varint(),
             registry::COMPONENT_POTION_CONTENTS if holds_potion(stack.item) => {
                 read_potion(&mut value).map(i32::from)
             }
@@ -1721,6 +1757,7 @@ impl Guess {
                 kind,
                 registry::COMPONENT_DAMAGE
                     | registry::COMPONENT_INSTRUMENT
+                    | registry::COMPONENT_PAINTING
                     | registry::COMPONENT_POTION_CONTENTS
             );
             guess.is_damaged |= is_damage;

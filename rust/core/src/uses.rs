@@ -335,6 +335,9 @@ impl<F: Flash> Game<'_, F> {
             }
             _ => {}
         }
+        if self.hang_up(slot, hand, item, click)? {
+            return Ok(());
+        }
         if let Some(species) = Species::from_egg(item) {
             let is_free = !Block::of(state).has(flags::SOLID);
             let place = if is_free { at } else { at.next(click.face) };
@@ -416,7 +419,9 @@ impl<F: Flash> Game<'_, F> {
         let in_the_way = changes.iter().any(|(at, state)| {
             Block::of(state).has(flags::SOLID)
                 && !Block::of(self.world.block(at)).has(flags::SOLID)
-                && (self.boats.fills(at) || self.players.iter().flatten().any(|p| p.is_in(at)))
+                && (self.boats.fills(at)
+                    || self.ornaments.fills(at)
+                    || self.players.iter().flatten().any(|p| p.is_in(at)))
         });
         if changes.is_empty() || in_the_way {
             return Ok(false);
