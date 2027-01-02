@@ -13,6 +13,7 @@ use crate::{
     bows::next_arrow,
     bytes::{Put, Writer},
     campfires::Campfires,
+    charms::Charms,
     clock::{Clock, Rule},
     containers::{Containers, Kind, MAX_FURNACES, Opened, contents, ender_chest},
     difficulty::Difficulty,
@@ -26,7 +27,7 @@ use crate::{
     flowing::{Area, Flow},
     generated::feats::HUSBANDRY_ROOT,
     generated::ids::{
-        block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, SLIME_BLOCK, STONE, WATER},
+        block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, ICE, SLIME_BLOCK, STONE, WATER},
         effect::{JUMP_BOOST, LEVITATION, SLOW_FALLING},
         item::{BOW, BUCKET, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, LILY_PAD},
         packet::play::clientbound,
@@ -40,7 +41,7 @@ use crate::{
     leaves::holds_leaves,
     loose::{BATCHES, Loose, Pile},
     mark::WideMark,
-    mining::{self, Random},
+    mining::{self, Breaker, Random},
     mobs::{MAX_ANIMALS, Mobs},
     places::{self, Condition, Place},
     shots::Shots,
@@ -114,6 +115,7 @@ pub struct Player {
     pub inventory: Inventory,
     pub experience: Experience,
     pub effects: Effects,
+    pub charms: Charms,
     /// Ticks until the player can take the next orb.
     pub(crate) orb_pause: u8,
     /// The tick in which the last sound was played for reaching a level.
@@ -276,9 +278,11 @@ impl Player {
 
     /// How much of a block the player breaks in one tick.
     fn dig(&self, state: u16) -> f32 {
-        let under_water = self.body.under_water;
+        let under_water = self.body.under_water && self.charms.aqua_affinity == 0;
         let item = self.inventory.held().item;
-        mining::progress(state, item, under_water, self.body.on_ground) * self.dig_speed()
+        let efficiency = self.charms.efficiency;
+        let on_ground = self.body.on_ground;
+        mining::progress(state, item, efficiency, under_water, on_ground) * self.dig_speed()
     }
 
     /// Whether the player is close enough to a block to change it.
@@ -516,6 +520,7 @@ impl<'a, F: Flash> Game<'a, F> {
             inventory,
             experience,
             effects,
+            charms: Charms::default(),
             orb_pause: 0,
             line: None,
             fanfare: self.ticks,
@@ -769,6 +774,9 @@ impl<'a, F: Flash> Game<'a, F> {
             if player.opened.is_some() {
                 result = result.and(self.look_into(slot));
             }
+            self.refresh_charms(slot);
+            self.walk_on_souls(slot);
+            result = result.and(self.sting(slot));
             let Some(player) = &mut self.players[slot] else {
                 continue;
             };
@@ -1257,7 +1265,7 @@ impl<'a, F: Flash> Game<'a, F> {
         block.start(self.new_id() as u16, state);
         self.falling.put(place, Some(block));
         let changes = self.plan(|draft| draft.remove(at));
-        self.drop_all(&changes, Some(at), 0);
+        self.drop_all(&changes, Some(at), Breaker::NOBODY);
         self.apply(&changes)
     }
 
@@ -1485,6 +1493,7 @@ impl<'a, F: Flash> Game<'a, F> {
     /// Starts to break a block, if the player reaches it.
     pub fn dig(&mut self, slot: usize, at: Pos) -> Result<(), Failed> {
         self.stop_digging(slot);
+        self.refresh_charms(slot); // the item in the hand can be a new one
         let state = self.world.block(at);
         let Some(player) = self.players[slot].as_mut().filter(|p| p.reaches(at)) else {
             return Ok(());
@@ -1600,25 +1609,31 @@ impl<'a, F: Flash> Game<'a, F> {
         let Some(player) = &mut self.players[slot] else {
             return Ok(());
         };
-        let (hand, tool) = (player.inventory.hand(false), player.inventory.held().item);
+        let hand = player.inventory.hand(false);
         player.body.exhaust(0.005);
+        let by = self.breaker(slot);
         if Block::of(state).hardness > 0 {
-            self.wear(slot, hand, Item::of(tool).tool().wear);
+            self.wear(slot, hand, Item::of(by.item).tool().wear);
         }
-        self.drop_all(&changes, None, tool);
-        if mining::is_right(state, tool) {
+        self.drop_all(&changes, None, by);
+        if mining::is_right(state, by.item) && !by.silk_touch {
             self.award_block(at, state);
         }
-        self.apply(&changes)
+        self.apply(&changes)?;
+        match state == ICE && !by.silk_touch {
+            true => self.melt(at),
+            false => Ok(()),
+        }
     }
 
     /// Wears out an item in a player's hand, or a piece of armour.
     pub(crate) fn wear(&mut self, slot: usize, place: usize, amount: u8) {
+        let amount = self.spared(slot, place, amount);
         let Some(player) = &mut self.players[slot] else {
             return;
         };
         let id = player.id;
-        if player.inventory.wear(place, amount) {
+        if amount > 0 && player.inventory.wear(place, amount) {
             self.news.publish(None, |p| {
                 const MAIN_HAND_BREAKS: u8 = 47;
                 const OTHER_HAND_BREAKS: u8 = 48;
@@ -1634,23 +1649,30 @@ impl<'a, F: Flash> Game<'a, F> {
         }
     }
 
-    /// Lets everything drop that is about to be broken by changes, except for one block.
-    pub(crate) fn drop_all(&mut self, changes: &Changes, except: Option<Pos>, tool: u16) {
+    /// Lets everything drop that is about to be broken by changes, except for one block. Only the
+    /// kind of the first block feels the enchantments, because the others just lose their hold.
+    pub(crate) fn drop_all(&mut self, changes: &Changes, except: Option<Pos>, by: Breaker) {
+        let mut kind = None;
         for (at, new) in changes.iter() {
             let old = self.world.block(at);
+            let first = Block::of(old).first;
+            let by = match *kind.get_or_insert(first) == first {
+                true => by,
+                false => Breaker::plain(by.item),
+            };
             let breaks = matches!(new, AIR | WATER) && !matches!(old, AIR | WATER);
             if !breaks || except == Some(at) {
                 continue;
             }
-            self.drop_block(at, old, tool);
+            self.drop_block(at, old, by);
         }
     }
 
     /// Lets the items that a block consists of pop out of a place.
-    pub(crate) fn drop_block(&mut self, at: Pos, state: u16, tool: u16) {
+    pub(crate) fn drop_block(&mut self, at: Pos, state: u16, by: Breaker) {
         let mut stacks = [Stack::default(); 8];
         let mut count = 0;
-        mining::drops(state, tool, &mut self.random, |stack| {
+        mining::drops(state, by, &mut self.random, |stack| {
             if count < stacks.len() {
                 stacks[count] = stack;
                 count += 1;
@@ -1773,7 +1795,7 @@ impl<'a, F: Flash> Game<'a, F> {
                 player.using = Some(using);
             }
         } else if hand != OTHER_HAND {
-            player.inventory.wear_from(hand);
+            player.inventory.wear_from(hand, !survival);
         }
         Ok(())
     }

@@ -22,6 +22,7 @@ use crate::{
     herds::{Climate, Coat, NEW_BORN, Record, Species},
     inventory::Stack,
     math::{Turn, root},
+    mining::Breaker,
     mobs::{DEATH, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
     pets::{Bond, mark},
     shots::{Kind, Tip},
@@ -414,7 +415,7 @@ impl<F: Flash> Game<'_, F> {
         self.show_cracks(None, mob.id.into(), at, OVER);
         self.event(None, BREAKS, at, 0);
         let changes = self.plan(|draft| draft.remove(at));
-        self.drop_all(&changes, None, 0);
+        self.drop_all(&changes, None, Breaker::NOBODY);
         self.apply(&changes)
     }
 
@@ -552,7 +553,7 @@ impl<F: Flash> Game<'_, F> {
                 && let Some(player) = &mut self.players[person.slot]
             {
                 const BURNS: u16 = 40;
-                player.body.fire = player.body.fire.max(BURNS * whole);
+                player.body.ignite(BURNS * whole);
             }
             if felt && mob.species == Species::Husk && whole > 0 {
                 const HUNGRY: u16 = 140;

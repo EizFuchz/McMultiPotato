@@ -30,6 +30,7 @@ use crate::{
     inventory::{SLOTS, Stack},
     items::{Change, Food, Item, Way},
     loose::Loose,
+    mining::Breaker,
     swimming::holds_water,
     tnt::is_tnt,
     view,
@@ -273,7 +274,7 @@ impl<F: Flash> Game<'_, F> {
                 if !self.eat_cake(slot, at, left)? {
                     return Ok(false);
                 }
-                self.drop_block(at, state, 0);
+                self.drop_block(at, state, Breaker::NOBODY);
             }
             _ if block.default == FLOWER_POT => {
                 if let Some(new) = combined(item, block) {
@@ -417,7 +418,7 @@ impl<F: Flash> Game<'_, F> {
         if changes.is_empty() || in_the_way {
             return Ok(false);
         }
-        self.drop_all(changes, None, 0); // a plant beside it, for example
+        self.drop_all(changes, None, Breaker::NOBODY); // a plant beside it, for example
         self.apply(changes)?;
         Ok(true)
     }
@@ -780,7 +781,7 @@ impl<F: Flash> Game<'_, F> {
         }
         if new != old {
             let changes = self.plan(|draft| draft.put(at, new));
-            self.drop_all(&changes, None, 0);
+            self.drop_all(&changes, None, Breaker::NOBODY);
             self.apply(&changes)?;
         }
         let sound = match fish {
@@ -889,7 +890,7 @@ impl<F: Flash> Game<'_, F> {
                 break;
             };
             let changes = self.plan(|draft| draft.look_again(at));
-            self.drop_all(&changes, None, 0);
+            self.drop_all(&changes, None, Breaker::NOBODY);
             result = result.and(self.apply(&changes));
         }
         result

@@ -173,7 +173,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Lets everything drop that a dead witch had with it.
-    pub(crate) fn empty_pockets(&mut self, mob: &Mob) {
+    pub(crate) fn empty_pockets(&mut self, mob: &Mob, looting: u32) {
         for _ in 0..=self.random.below(3) {
             let item = match self.random.below(7) {
                 0 => GLOWSTONE_DUST,
@@ -183,12 +183,12 @@ impl<F: Flash> Game<'_, F> {
                 4 => GUNPOWDER,
                 _ => STICK,
             };
-            let count = self.random.below(3) as i32;
+            let count = self.random.below(3) as i32 + self.bounty(looting);
             if count > 0 {
                 self.toss(&mob.motion.spot, Stack::new(item.into(), count));
             }
         }
-        let count = 4 + self.random.below(5) as i32;
+        let count = 4 + self.random.below(5) as i32 + self.bounty(looting);
         self.toss(&mob.motion.spot, Stack::new(REDSTONE.into(), count));
     }
 }

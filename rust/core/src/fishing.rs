@@ -6,9 +6,15 @@
 use crate::{
     blocks::Pos,
     edits::{Failed, Flash},
+    enchantments::{
+        Found, JavaRandom, choose, enchanted,
+        kind::{LUCK_OF_THE_SEA, LURE},
+    },
+    extras::Extra,
     fighting::Target,
     flowing::current,
     game::{Game, Mode, Player},
+    generated::enchantments::{IN_LOOT, NAMES},
     generated::feats::HUSBANDRY_FISHY_BUSINESS,
     generated::ids::{
         block,
@@ -29,7 +35,9 @@ use crate::{
     math::{Turn, root},
     mobs::NEUTRAL,
     shots::{Kind, Shot},
-    sight, view,
+    sight,
+    tables::seed,
+    view,
     walking::{Size, Spot},
 };
 
@@ -53,6 +61,9 @@ pub struct Line {
     /// What is above the bobber.
     rains: bool,
     has_sky: bool,
+    /// The levels of the rod's enchantments Lure and Luck of the Sea.
+    lure: u8,
+    luck: u8,
 }
 
 /// What can hang on a line.
@@ -86,7 +97,7 @@ const JUNK: &Finds = &[
     (TRIPWIRE_HOOK, 10),
     (ROTTEN_FLESH, 10),
 ];
-/// In the original, bows, rods and books are also enchanted.
+/// Bows, rods and books are also enchanted.
 const TREASURE: &Finds = &[
     (NAME_TAG, 1),
     (SADDLE, 1),
@@ -162,10 +173,13 @@ impl<F: Flash> Game<'_, F> {
             }
             None => {
                 let (from, speed) = self.cast(slot);
+                let rod = self.charms_in(slot, hand);
                 let bobber = self.shoot(Shot::new(Kind::BOBBER, id, from, speed));
                 if let Some(player) = &mut self.players[slot] {
                     player.line = Some(Line {
                         bobber,
+                        lure: rod.level(LURE),
+                        luck: rod.level(LUCK_OF_THE_SEA),
                         ..Line::default()
                     });
                 }
@@ -269,7 +283,7 @@ impl<F: Flash> Game<'_, F> {
             let far = root(way.iter().map(|c| c * c).sum());
             let [x, y, z] = way.map(|c| c * FORCE);
             let speed = [x, y + root(far) * UP, z];
-            let found = self.find(slot, line.is_open);
+            let found = self.find(slot, line);
             if matches!(found.item, COD | SALMON | TROPICAL_FISH | PUFFERFISH) {
                 self.achieve(slot, HUSBANDRY_FISHY_BUSINESS);
             }
@@ -289,10 +303,14 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Something that a player finds in the water.
-    fn find(&mut self, slot: usize, is_open: bool) -> Stack {
-        let luck = self.players[slot].as_ref().map_or(0, Player::luck);
+    fn find(&mut self, slot: usize, line: &Line) -> Stack {
+        let luck = self.players[slot].as_ref().map_or(0, Player::luck) + i32::from(line.luck);
         let junk = (10 - 2 * luck).max(0) as u32;
-        let treasure = if is_open { (5 + 2 * luck).max(0) } else { 0 } as u32;
+        let treasure = if line.is_open {
+            (5 + 2 * luck).max(0)
+        } else {
+            0
+        } as u32;
         let fish = (85 - luck).max(0) as u32;
         // The share that is left of what has been used already, at most, in percent.
         let (finds, left) = match self.random.below(junk + treasure + fish) {
@@ -320,7 +338,31 @@ impl<F: Flash> Game<'_, F> {
             let left = durability * self.random.below(left * 10) / 1000;
             stack.damage = (durability - left.max(1)) as u16;
         }
+        if matches!(item, BOW | BOOK) || item == FISHING_ROD && finds == TREASURE {
+            return self.enchanted(stack);
+        }
         stack
+    }
+
+    /// The same item with random enchantments, like those of the most expensive ones on a table.
+    #[inline(never)]
+    fn enchanted(&mut self, stack: Stack) -> Stack {
+        const POWER: i32 = 30;
+        let mut random = JavaRandom::new(seed(&mut self.random));
+        let mut found = Found::default();
+        let (mut all, mut count) = ([0; NAMES.len()], 0);
+        for kind in (0..NAMES.len() as u8).filter(|kind| IN_LOOT >> kind & 1 != 0) {
+            all[count] = kind;
+            count += 1;
+        }
+        choose(&mut random, stack.item, POWER, &all[..count], &mut found);
+        let mut extra = Extra::default();
+        for (kind, level) in found.iter() {
+            extra.enchantments.set(kind, level);
+        }
+        let item = enchanted(stack.item);
+        let result = self.world.edits.with_extra(Stack { item, ..stack }, &extra);
+        result.ok().flatten().unwrap_or(stack)
     }
 
     /// Lets a bobber fly or float for one tick. Returns whether it is still there.
@@ -512,7 +554,9 @@ impl<F: Flash> Game<'_, F> {
                 line.is_open = line.dry < 10 && self.is_open_water(cell)?;
             }
         } else {
-            line.calm = 100 + self.random.below(501) as u16;
+            // With the enchantment Lure, this is 0 now and then, and comes again in the next tick.
+            let sooner = 100 * u16::from(line.lure);
+            line.calm = (100 + self.random.below(501) as u16).saturating_sub(sooner);
         }
         Ok(())
     }

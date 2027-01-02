@@ -79,6 +79,10 @@ const EXTRA_STATES: &[(&str, &str, &str, &str)] =
     &[("SNOWY_GRASS_BLOCK", "grass_block", "snowy", "true")];
 
 const SOUNDS: &[&str] = &[
+    "item.spear.lunge_1",
+    "item.spear.lunge_2",
+    "item.spear.lunge_3",
+    "particle.soul_escape",
     "block.enchantment_table.use",
     "block.bamboo_wood_button.click_off",
     "block.bamboo_wood_button.click_on",
@@ -426,6 +430,7 @@ fn ids(
         ("DAMAGE_PLAYER_EXPLOSION", "damage_type", "player_explosion"),
         ("DAMAGE_SPEAR", "damage_type", "spear"),
         ("DAMAGE_STARVE", "damage_type", "starve"),
+        ("DAMAGE_THORNS", "damage_type", "thorns"),
         ("DAMAGE_THROWN", "damage_type", "thrown"),
         ("DAMAGE_WITHER", "damage_type", "wither"),
         ("CAT_BLACK", "cat_variant", "black"),
@@ -448,6 +453,27 @@ fn ids(
         ("ATTRIBUTE_ARMOR", "attribute", "armor"),
         ("ATTRIBUTE_ATTACK_SPEED", "attribute", "attack_speed"),
         ("ATTRIBUTE_MOVEMENT_SPEED", "attribute", "movement_speed"),
+        (
+            "ATTRIBUTE_MINING_EFFICIENCY",
+            "attribute",
+            "mining_efficiency",
+        ),
+        (
+            "ATTRIBUTE_MOVEMENT_EFFICIENCY",
+            "attribute",
+            "movement_efficiency",
+        ),
+        ("ATTRIBUTE_SNEAKING_SPEED", "attribute", "sneaking_speed"),
+        (
+            "ATTRIBUTE_SUBMERGED_MINING_SPEED",
+            "attribute",
+            "submerged_mining_speed",
+        ),
+        (
+            "ATTRIBUTE_WATER_MOVEMENT_EFFICIENCY",
+            "attribute",
+            "water_movement_efficiency",
+        ),
         (
             "COMPONENT_CUSTOM_NAME",
             "data_component_type",
@@ -557,6 +583,7 @@ fn ids(
         ("PARTICLE_FISHING", "particle_type", "fishing"),
         ("PARTICLE_POOF", "particle_type", "poof"),
         ("PARTICLE_SMOKE", "particle_type", "smoke"),
+        ("PARTICLE_SOUL", "particle_type", "soul"),
         ("PARTICLE_SPLASH", "particle_type", "splash"),
         ("PARTICLE_SQUID_INK", "particle_type", "squid_ink"),
         ("PARTICLE_SWEEP", "particle_type", "sweep_attack"),

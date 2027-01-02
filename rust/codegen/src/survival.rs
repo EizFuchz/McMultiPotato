@@ -1203,22 +1203,35 @@ fn list(value: &Value) -> &[Value] {
     }
 }
 
+/// What the tool that breaks a block has to be.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Needs {
+    #[default]
+    Nothing,
+    Shears,
+    SilkTouch,
+    NoSilkTouch,
+    /// One of shears and silk touch.
+    Either,
+    Neither,
+}
+
 /// When something is dropped. By default always.
 #[derive(Clone, Debug, PartialEq)]
 struct Condition {
     /// Properties of the block, as arguments of `When`.
     states: Vec<String>,
-    /// Whether it needs shears, or must not be them.
-    shears: Option<bool>,
-    chance: f64,
+    needs: Needs,
+    /// Without the enchantment Fortune, and with its three levels.
+    chances: [f64; 4],
 }
 
 impl Default for Condition {
     fn default() -> Self {
         Self {
             states: Vec::new(),
-            shears: None,
-            chance: 1.0,
+            needs: Needs::Nothing,
+            chances: [1.0; 4],
         }
     }
 }
@@ -1230,8 +1243,8 @@ impl Condition {
         for condition in list(condition) {
             if let Some(name) = condition.as_str() {
                 match short(name) {
-                    "tool/can_shear" => result.shears = Some(true),
-                    "tool/can_silk_touch" => return Ok(None),
+                    "tool/can_shear" => result.needs = Needs::Shears,
+                    "tool/can_silk_touch" => result.needs = Needs::SilkTouch,
                     other => return Err(format!("unknown condition {other}").into()),
                 }
                 continue;
@@ -1247,8 +1260,15 @@ impl Condition {
                         return Ok(None);
                     }
                 }
-                Some("table_bonus") => result.chance *= chance(&condition["chances"][0])?,
-                Some("random_chance") => result.chance *= chance(&condition["chance"])?,
+                Some("table_bonus") => {
+                    for (i, product) in result.chances.iter_mut().enumerate() {
+                        *product *= chance(&condition["chances"][i])?;
+                    }
+                }
+                Some("random_chance") => {
+                    let chance = chance(&condition["chance"])?;
+                    result.chances = result.chances.map(|product| product * chance);
+                }
                 Some("match_block") => {
                     for (property, value) in condition["state"].as_object().into_iter().flatten() {
                         let value = value.as_str().ok_or("bad value")?;
@@ -1268,8 +1288,15 @@ impl Condition {
                     for term in list(&condition["terms"]) {
                         terms.extend(Self::new(term, report)?);
                     }
+                    let needs = |needs| Self {
+                        needs,
+                        ..Self::default()
+                    };
                     match terms.as_slice() {
                         [] => return Ok(None),
+                        [a, b] if *a == needs(Needs::Shears) && *b == needs(Needs::SilkTouch) => {
+                            result = result.and(&needs(Needs::Either));
+                        }
                         [term] => result = result.and(term),
                         _ => return Err("a condition with several ways".into()),
                     }
@@ -1277,10 +1304,14 @@ impl Condition {
                 Some("inverted") => match Self::new(&condition["term"], report)? {
                     None => {}
                     Some(term) if term == Self::default() => return Ok(None),
-                    Some(term) if term.shears == Some(true) && term.states.is_empty() => {
-                        result.shears = Some(false);
+                    Some(term) => {
+                        let needs = match term.needs {
+                            Needs::Either if term.states.is_empty() => Needs::Neither,
+                            Needs::SilkTouch if term.states.is_empty() => Needs::NoSilkTouch,
+                            _ => return Err(format!("can't invert {term:?}").into()),
+                        };
+                        result = result.and(&Self { needs, ..term });
                     }
-                    Some(term) => return Err(format!("can't invert {term:?}").into()),
                 },
                 other => return Err(format!("unknown condition {other:?}").into()),
             }
@@ -1291,8 +1322,11 @@ impl Condition {
     fn and(&self, other: &Self) -> Self {
         Self {
             states: [&self.states[..], &other.states[..]].concat(),
-            shears: self.shears.or(other.shears),
-            chance: self.chance * other.chance,
+            needs: match self.needs {
+                Needs::Nothing => other.needs,
+                needs => needs,
+            },
+            chances: std::array::from_fn(|i| self.chances[i] * other.chances[i]),
         }
     }
 }
@@ -1321,6 +1355,17 @@ fn when(report: &Value, property: &str, value: &str) -> Result<String> {
     Ok(format!("W({stride}, {}, {index})", values.len()))
 }
 
+/// The chances that Fortune changes, for its three levels, in 1/65535. `LUCKY` in `mining.rs` has to
+/// be the same.
+const LUCKY: [[u16; 3]; 6] = [
+    [1456, 1638, 2185],
+    [4096, 5461, 6554],
+    [36044, 50462, 65535],
+    [364, 410, 546],
+    [9362, 16384, 65535],
+    [1820, 2048, 2731],
+];
+
 /// One thing that a block can drop.
 #[derive(Clone, Debug, Default)]
 struct Row {
@@ -1331,25 +1376,43 @@ struct Row {
     more: i64,
     /// The chance of each of `more`. If 0, all counts are equally likely.
     each: f64,
+    /// What Fortune does to the count, as source code.
+    luck: Option<String>,
+    /// Never more than this.
+    most: Option<i64>,
     otherwise: bool,
     is_part: bool,
 }
 
 impl Row {
     fn is_plain(&self) -> bool {
-        self.condition == Condition::default() && (self.least, self.more) == (1, 0)
+        let is_one = (self.least, self.more, &self.luck) == (1, 0, &None);
+        self.condition == Condition::default() && is_one
     }
 
     fn code(&self) -> String {
-        let part = |share: f64| (share * 65535.0).round();
+        let part = |share: f64| (share * 65535.0).round() as u16;
+        let [chance, lucky @ ..] = self.condition.chances.map(part);
+        let luck = match &self.luck {
+            _ if lucky != [chance; 3] => {
+                let number = LUCKY.iter().position(|chances| *chances == lucky);
+                format!(
+                    "Chance({})",
+                    number.unwrap_or_else(|| panic!("new chances for Fortune: {lucky:?}"))
+                )
+            }
+            Some(luck) => luck.clone(),
+            None => "Nothing".to_owned(),
+        };
         format!(
-            "D {{ item: {}, least: {}, more: {}, each: {}, chance: {}, shears: {:?}, when: &[{}], otherwise: {} }}",
+            "D {{ item: {}, least: {}, more: {}, each: {}, chance: {}, needs: N::{:?}, luck: L::{luck}, most: {}, when: &[{}], otherwise: {} }}",
             self.item,
             self.least,
             self.more,
             part(self.each),
-            part(self.condition.chance),
-            self.condition.shears,
+            chance,
+            self.condition.needs,
+            self.most.unwrap_or(64),
             self.condition.states.join(", "),
             self.otherwise,
         )
@@ -1360,8 +1423,9 @@ impl Row {
 fn modify(row: &mut Row, modifiers: &Value) -> Result<()> {
     for modifier in list(modifiers) {
         match modifier["type"].as_str().map(short) {
-            // There is no way to lose or copy anything yet, and no counts reach the limits.
-            Some("explosion_decay" | "copy_components" | "copy_state" | "limit_count") => {}
+            // There is no way to lose or copy anything yet.
+            Some("explosion_decay" | "copy_components" | "copy_state") => {}
+            Some("limit_count") => row.most = modifier["limit"]["max"].as_i64(),
             Some("set_count") => {
                 let count = &modifier["count"];
                 let number = |name: &str| count[name].as_f64().ok_or("bad count");
@@ -1379,10 +1443,19 @@ fn modify(row: &mut Row, modifiers: &Value) -> Result<()> {
             }
             Some("apply_bonus") => {
                 let parameters = &modifier["parameters"];
-                if modifier["formula"] == "minecraft:binomial_with_bonus_count" {
-                    row.more = parameters["extra"].as_i64().ok_or("no extra")?;
-                    row.each = parameters["probability"].as_f64().ok_or("no probability")?;
-                }
+                row.luck = Some(match modifier["formula"].as_str().map(short) {
+                    Some("ore_drops") => "Times".to_owned(),
+                    Some("uniform_bonus_count") => {
+                        let more = parameters["bonusMultiplier"].as_i64();
+                        format!("More({})", more.ok_or("no multiplier")?)
+                    }
+                    Some("binomial_with_bonus_count") => {
+                        row.more = parameters["extra"].as_i64().ok_or("no extra")?;
+                        row.each = parameters["probability"].as_f64().ok_or("no probability")?;
+                        "Tries".to_owned()
+                    }
+                    other => return Err(format!("unknown formula {other:?}").into()),
+                });
             }
             other => return Err(format!("unknown modifier {other:?}").into()),
         }

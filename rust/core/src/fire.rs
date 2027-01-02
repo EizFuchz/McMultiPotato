@@ -17,7 +17,7 @@ use crate::{
         registry::{SOUND_FIRECHARGE_USE, SOUND_FLINTANDSTEEL_USE},
     },
     growing::is_near,
-    mining::Random,
+    mining::{Breaker, Random},
     tnt::is_tnt,
 };
 
@@ -267,7 +267,7 @@ impl<F: Flash> Game<'_, F> {
             return Ok(false);
         }
         self.fires.add(at, age, &mut self.random);
-        self.drop_all(&changes, Some(at), 0);
+        self.drop_all(&changes, Some(at), Breaker::NOBODY);
         self.apply(&changes)?;
         Ok(true)
     }

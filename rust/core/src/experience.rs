@@ -412,7 +412,10 @@ impl<F: Flash> Game<'_, F> {
             p.varint(id);
             p.varint(1);
         });
-        self.teach(slot, orb.value.into());
+        let left = self.mend(slot, orb.value);
+        if left > 0 {
+            self.teach(slot, left.into());
+        }
     }
 
     /// Gives points to a player. Everyone around hears it when it was enough for some levels.

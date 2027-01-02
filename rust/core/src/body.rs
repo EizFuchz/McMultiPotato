@@ -48,6 +48,8 @@ pub enum Cause {
     Spear,
     /// The potion of someone else.
     Spell,
+    /// The armour of someone who was hit.
+    Thorns,
     Void,
     Wall,
     Wither,
@@ -77,6 +79,7 @@ impl Cause {
             Self::Player => DAMAGE_PLAYER_ATTACK,
             Self::Spear => DAMAGE_SPEAR,
             Self::Spell => DAMAGE_INDIRECT_MAGIC,
+            Self::Thorns => DAMAGE_THORNS,
             Self::Wall => DAMAGE_IN_WALL,
             Self::Wither => DAMAGE_WITHER,
         }
@@ -118,6 +121,7 @@ impl Cause {
             Self::Player => "player",
             Self::Spear => "spear",
             Self::Spell => "indirectMagic",
+            Self::Thorns => "thorns",
             Self::Void => "outOfWorld",
             Self::Wall => "inWall",
             Self::Wither => "wither",
@@ -174,6 +178,9 @@ pub struct Body {
     pub under_water: bool,
     /// Whether the player needs no air.
     pub breathes: bool,
+    /// The levels of the enchantments Respiration and Fire Protection.
+    pub(crate) lungs: u8,
+    pub(crate) fireproof: u8,
     /// Golden hearts, in halves. They are lost before the others, and don't come back.
     pub gold: f32,
     /// How long the player still burns, in ticks.
@@ -197,6 +204,8 @@ impl Body {
             air: MAX_AIR,
             under_water: false,
             breathes: false,
+            lungs: 0,
+            fireproof: 0,
             gold: 0.0,
             fire: 0,
             peak: y,
@@ -337,7 +346,11 @@ impl Body {
 
         if self.under_water {
             if !self.breathes {
-                self.air -= CHECK as i16;
+                // Each level makes the air last once more as long.
+                let part = u32::from(self.lungs) + 1;
+                let used = |checks: u32| checks * CHECK / part;
+                let checks = ticks / CHECK % part;
+                self.air -= (used(checks + 1) - used(checks)) as i16;
             }
             if self.air <= -20 {
                 self.air = 0;
@@ -352,7 +365,7 @@ impl Body {
 
         for_each_touched(at, height, |at| {
             if let Some((cause, amount, fire)) = Cause::of_block(world.block(at)) {
-                self.fire = self.fire.max(fire);
+                self.ignite(fire);
                 hurt(cause, amount);
             }
         });

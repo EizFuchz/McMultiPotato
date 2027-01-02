@@ -16,6 +16,7 @@ use crate::{
     bows::PEARL_PAUSE,
     bytes::{Put, Reader, Text, Writer},
     campfires::Campfires,
+    charms::Charms,
     commands::{self, write_commands},
     edits::{Edits, Failed, Flash, place},
     effects::Effects,
@@ -31,7 +32,11 @@ use crate::{
             COMPRESSION_THRESHOLD, PROTOCOL, VERSION,
             block::{GLOWSTONE, STONE},
             effect, packet,
-            registry::{self, ATTRIBUTE_ARMOR, ATTRIBUTE_ATTACK_SPEED, ATTRIBUTE_MOVEMENT_SPEED},
+            registry::{
+                self, ATTRIBUTE_ARMOR, ATTRIBUTE_ATTACK_SPEED, ATTRIBUTE_MINING_EFFICIENCY,
+                ATTRIBUTE_MOVEMENT_EFFICIENCY, ATTRIBUTE_MOVEMENT_SPEED, ATTRIBUTE_SNEAKING_SPEED,
+                ATTRIBUTE_SUBMERGED_MINING_SPEED, ATTRIBUTE_WATER_MOVEMENT_EFFICIENCY,
+            },
         },
     },
     inventory::{CURSOR, Click, Inventory, RESULT, SLOTS, Stack, Window},
@@ -336,6 +341,7 @@ struct Shown {
     gold: f32,
     /// How strong speed and slowness are.
     pace_on_foot: [u8; 2],
+    charms: Charms,
     air: i16,
     /// See [`Player::flags`], without what the client knows on its own.
     looks: u8,
@@ -679,6 +685,7 @@ impl Shown {
             effects: Effects::default(),
             gold: 0.0,
             pace_on_foot: [0; 2],
+            charms: Charms::default(),
             air: MAX_AIR,
             looks: 0,
             uses: 0,
@@ -1314,7 +1321,8 @@ impl Play {
                 p.u8(0xFF); // the end
             });
         }
-        if shown.effects != player.effects || shown.gold != body.gold {
+        let has_same = (shown.effects, shown.charms) == (player.effects, player.charms);
+        if !has_same || shown.gold != body.gold {
             shown.show_effects(player, out);
         }
         if core::mem::take(&mut player.has_eaten) {
@@ -1436,7 +1444,7 @@ fn write_attributes(id: i32, armour: u8, pace: f32, p: &mut Writer) {
 }
 
 impl Shown {
-    /// Tells the client which effects its player has.
+    /// Tells the client which effects its player has, and what enchantments change.
     #[inline(never)]
     fn show_effects(&mut self, player: &Player, out: &mut Writer) {
         use packet::play::clientbound::*;
@@ -1475,20 +1483,31 @@ impl Shown {
             });
         }
         let pace = [effect::SPEED, effect::SLOWNESS].map(|kind| new.level(kind));
-        if self.pace_on_foot != pace {
+        let haste = player.charms.haste();
+        if (self.pace_on_foot, self.charms.haste()) != (pace, haste) {
             self.pace_on_foot = pace;
             out.packet(true, |p| {
                 p.varint(UPDATE_ATTRIBUTES);
                 p.varint(player.id);
                 p.varint(1);
-                write_pace(pace, player.sprinting, p);
+                write_pace(pace, haste, player.sprinting, p);
             });
         }
+        // What the client works out on its own.
+        let all = [&self.charms, &player.charms].map(|all| {
+            let is_free = u8::from(all.is_on_souls);
+            let (mines, dives) = (all.efficiency, all.aqua_affinity);
+            [mines, dives, all.depth_strider, all.swift_sneak, is_free]
+        });
+        if all[0] != all[1] {
+            out.packet(true, |p| write_charms(player.id, all[1], p));
+        }
+        self.charms = player.charms;
     }
 }
 
 /// Tells a client how fast its player walks and runs.
-fn write_pace([speed, slowness]: [u8; 2], is_running: bool, p: &mut Writer) {
+fn write_pace([speed, slowness]: [u8; 2], haste: f64, is_running: bool, p: &mut Writer) {
     /// The client multiplies the speed with 1 more than this, one after the other.
     const MULTIPLIED: i32 = 2;
     // This replaces what the client knows, so running has to be there as well.
@@ -1499,12 +1518,36 @@ fn write_pace([speed, slowness]: [u8; 2], is_running: bool, p: &mut Writer) {
     ];
     let changes = || changes.iter().filter(|(_, share)| *share != 0.0);
     p.varint(ATTRIBUTE_MOVEMENT_SPEED);
-    p.f64(0.1);
+    p.f64(0.1 + haste);
     p.varint(changes().count() as i32);
     for (name, share) in changes() {
         p.string(name);
         p.f64(*share);
         p.varint(MULTIPLIED);
+    }
+}
+
+/// Tells a client what the enchantments of its player change that it works out on its own.
+fn write_charms(id: i32, [efficiency, aqua, depth, sneak, free]: [u8; 5], p: &mut Writer) {
+    let level = |level: u8| f64::from(level);
+    let mining = match efficiency {
+        0 => 0.0,
+        efficiency => level(efficiency) * level(efficiency) + 1.0,
+    };
+    let all = [
+        (ATTRIBUTE_MINING_EFFICIENCY, mining),
+        (ATTRIBUTE_SUBMERGED_MINING_SPEED, 0.2 + 0.8 * level(aqua)),
+        (ATTRIBUTE_WATER_MOVEMENT_EFFICIENCY, level(depth) / 3.0),
+        (ATTRIBUTE_SNEAKING_SPEED, 0.3 + 0.15 * level(sneak)),
+        (ATTRIBUTE_MOVEMENT_EFFICIENCY, level(free)),
+    ];
+    p.varint(packet::play::clientbound::UPDATE_ATTRIBUTES);
+    p.varint(id);
+    p.varint(all.len() as i32);
+    for (attribute, value) in all {
+        p.varint(attribute);
+        p.f64(value);
+        p.varint(0); // nothing that changes it
     }
 }
 

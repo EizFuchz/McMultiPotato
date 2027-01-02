@@ -137,6 +137,8 @@ pub struct Shot {
     pub tip: Tip,
     /// For how many ticks an arrow still burns.
     pub fire: u8,
+    /// How much further it throws whoever it hits.
+    pub(crate) punch: u8,
     /// Whether it is far enough away from whoever shot it to hit them too.
     pub(crate) has_left: bool,
     /// Ticks since it was shot or got stuck.
@@ -163,6 +165,7 @@ impl Shot {
             keep: Keep::Nobody,
             tip: Tip::Plain,
             fire: 0,
+            punch: 0,
             has_left: false,
             age: 0,
             stuck: false,
@@ -566,10 +569,13 @@ impl<F: Flash> Game<'_, F> {
             }
         };
         if felt {
+            if shot.punch > 0 {
+                self.punch(target, shot);
+            }
             if let Target::Player(slot) = target {
                 self.feel_arrow(slot, shot);
                 if let Some(player) = self.players[slot].as_mut().filter(|_| shot.fire > 0) {
-                    player.body.fire = player.body.fire.max(BURNS);
+                    player.body.ignite(BURNS);
                 }
             }
             self.hear_shot(shot);
@@ -581,6 +587,34 @@ impl<F: Flash> Game<'_, F> {
             }
         }
         Ok(felt)
+    }
+
+    /// Throws someone further in the direction of an arrow.
+    #[inline(never)]
+    fn punch(&mut self, target: Target, shot: &Shot) {
+        const UP: f32 = 0.1;
+        let [x, _, z] = shot.speed;
+        let strength = 0.6 * f32::from(shot.punch);
+        let share = strength / root(x * x + z * z).max(1e-5);
+        let push = [x * share, UP, z * share];
+        match target {
+            Target::Player(slot) => {
+                let ticks = self.ticks;
+                if let Some(player) = &mut self.players[slot] {
+                    let share = player.shaken(1.0);
+                    let impact = player.drift_or_impact(ticks);
+                    let more = [push[0] * share, UP, push[2] * share];
+                    (impact.speed.iter_mut().zip(more)).for_each(|(speed, more)| *speed += more);
+                }
+            }
+            Target::Mob(i) => {
+                self.with_mob(i, |_, mob| {
+                    (mob.motion.speed.iter_mut().zip(push))
+                        .for_each(|(speed, more)| *speed += more);
+                    mob.motion.on_ground = false;
+                });
+            }
+        }
     }
 
     /// Everything that an arrow does to a player besides hurting.

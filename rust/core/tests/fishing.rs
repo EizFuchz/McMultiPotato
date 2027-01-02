@@ -10,6 +10,7 @@ use common::{
 };
 use mc_core::{
     bytes::Reader,
+    enchantments::kind::{LUCK_OF_THE_SEA, LURE},
     fishing::Line,
     game::Player,
     generated::feats::HUSBANDRY_FISHY_BUSINESS,
@@ -214,6 +215,9 @@ fn what_is_in_the_water() {
             for item in items(&site) {
                 let expected = if item.stack.item == INK_SAC { 10 } else { 1 };
                 assert_eq!(item.stack.count, expected);
+                let is_magic = [BOW, ENCHANTED_BOOK].contains(&item.stack.item);
+                assert!(!is_magic || item.stack.is_enchanted());
+                assert_ne!(item.stack.item, BOOK);
                 *all.entry(item.stack.item).or_default() += 1;
             }
             *site.game.borrow_mut().pile = Default::default();
@@ -227,7 +231,7 @@ fn what_is_in_the_water() {
         items.iter().filter_map(|item| all.get(item)).sum::<u32>() as f32 / 4000.0
     };
     const FISH: [u16; 4] = [COD, SALMON, TROPICAL_FISH, PUFFERFISH];
-    const TREASURE: [u16; 5] = [NAME_TAG, SADDLE, BOW, BOOK, NAUTILUS_SHELL];
+    const TREASURE: [u16; 5] = [NAME_TAG, SADDLE, BOW, ENCHANTED_BOOK, NAUTILUS_SHELL];
     let near = |share: f32, expected: f32| {
         assert!((share - expected).abs() < 0.025, "{share}, not {expected}");
     };
@@ -242,7 +246,40 @@ fn what_is_in_the_water() {
     let lucky = found(true, 3);
     near(share(&lucky, &FISH), 82.0 / 97.0);
     near(share(&lucky, &TREASURE), 11.0 / 97.0 * 5.0 / 6.0);
+    near(share(&open, &[ENCHANTED_BOOK]), 0.05 / 6.0);
     assert!(site.has_done(HUSBANDRY_FISHY_BUSINESS));
+}
+
+#[test]
+fn enchanted_rods_find_more_and_sooner() {
+    let mut site = pool();
+    let all = [(LURE, 3), (LUCK_OF_THE_SEA, 3)];
+    site.charm(0, HAND, FISHING_ROD, &all);
+    let mut waits = Vec::new();
+    let mut treasure = 0;
+    for _ in 0..40 {
+        site.client.use_item(0.0, AIM);
+        wait_until(&mut site, 400, |site| line(site).unwrap().calm > 0);
+        waits.push(line(&site).unwrap().calm);
+        with(&site, |player| {
+            let line = player.line.as_mut().unwrap();
+            (line.bites, line.is_open) = (5, true);
+        });
+        site.client.use_item(0.0, AIM);
+        let fish = [COD, SALMON, TROPICAL_FISH, PUFFERFISH];
+        treasure += items(&site)
+            .iter()
+            .filter(|item| !fish.contains(&item.stack.item))
+            .count();
+        *site.game.borrow_mut().pile = Default::default();
+        with(&site, |player| player.body.food = 20);
+        site.charm(0, HAND, FISHING_ROD, &all);
+    }
+    // At most 600 - 300 ticks, and so often none at all that it takes a moment to begin.
+    assert!(waits.iter().all(|&ticks| ticks <= 300), "{waits:?}");
+    assert!(waits.iter().any(|&ticks| ticks < 100), "{waits:?}");
+    // 11 + 4 of 97.
+    assert!((1..=15).contains(&treasure), "{treasure}");
 }
 
 #[test]

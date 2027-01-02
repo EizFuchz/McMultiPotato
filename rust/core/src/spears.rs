@@ -6,6 +6,7 @@ use crate::{
     body::Cause,
     bytes::Put,
     edits::{Failed, Flash},
+    enchantments::{Enchantments, kind::KNOCKBACK},
     fighting::{Foe, KNOCK, PLAYERS, Target, Who},
     game::{Game, MAX_PLAYERS, Mode, write_sound},
     generated::{
@@ -138,6 +139,7 @@ struct Charge {
     /// How much they hurt others with their bare hands.
     bare: f32,
     foe: Foe,
+    magic: Enchantments,
 }
 
 fn along(speed: [f32; 3], way: [f32; 3]) -> f32 {
@@ -187,8 +189,11 @@ impl<F: Flash> Game<'_, F> {
         blow: Blow,
         foe: &Foe,
         way: [f32; 2],
+        magic: &Enchantments,
     ) -> Result<bool, Failed> {
-        let hurt = blow.harm > 0.0 && self.wound_target(target, blow.harm, foe, Cause::Spear)?;
+        let more = self.sharpness(magic, target);
+        let harm = blow.harm + more;
+        let hurt = blow.harm > 0.0 && self.wound_target(target, harm, foe, Cause::Spear)?;
         if let Target::Player(slot) = target
             && let Some(player) = &self.players[slot]
             && player.mode == Mode::Survival
@@ -198,6 +203,16 @@ impl<F: Flash> Game<'_, F> {
         }
         if blow.throws {
             self.push(target, KNOCK, way);
+            let knock = 0.5 * f32::from(magic.level(KNOCKBACK));
+            if knock > 0.0 {
+                self.push(target, knock, way);
+            }
+        }
+        if hurt {
+            self.curse(magic, target);
+            if let (true, Some(id)) = (more > 0.0, self.id_of(target)) {
+                self.show_magic(id);
+            }
         }
         let mut falls = false;
         if let Target::Player(slot) = target
@@ -273,10 +288,11 @@ impl<F: Flash> Game<'_, F> {
             return Ok(());
         };
         let found = self.aimed_at(&aim);
+        let magic = self.charms_in(slot, hand);
         let mut has_hit = false;
         for (target, _) in Target::all().zip(found).filter(|(_, found)| *found) {
             let way = self.ahead(slot);
-            if self.spear(target, blow, &foe, way)? {
+            if self.spear(target, blow, &foe, way, &magic)? {
                 self.has_pierced(slot, hand);
                 has_hit = true;
             }
@@ -297,6 +313,7 @@ impl<F: Flash> Game<'_, F> {
             p.varint(STAB);
             p.varint(spear.stab.into());
         });
+        self.lunge(slot, &magic);
         Ok(())
     }
 
@@ -344,6 +361,7 @@ impl<F: Flash> Game<'_, F> {
             ease: 1.0,
             bare: 1.0,
             foe,
+            magic: self.charms_in(slot, hand),
         };
         let hits = self.drive(&charge, &mut recent)?;
         if let Some(player) = &mut self.players[slot]
@@ -385,6 +403,7 @@ impl<F: Flash> Game<'_, F> {
             ease: MONSTER_EASE,
             bare: mob.species.traits().harm,
             foe,
+            magic: Enchantments::default(),
         };
         let mut recent = Recent::default();
         self.drive(&charge, &mut recent)?;
@@ -418,7 +437,7 @@ impl<F: Flash> Game<'_, F> {
             // Like in the original, this is where they look, not where the target is.
             let long = root(aim.way[0] * aim.way[0] + aim.way[2] * aim.way[2]);
             let way = [aim.way[0], aim.way[2]].map(|c| c / long.max(0.01));
-            hits += u32::from(self.spear(target, blow, &charge.foe, way)?);
+            hits += u32::from(self.spear(target, blow, &charge.foe, way, &charge.magic)?);
         }
         if hits > 0 {
             const SPEAR_HITS: u8 = 2;

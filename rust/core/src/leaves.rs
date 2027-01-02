@@ -13,6 +13,7 @@ use crate::{
     blocks::{Block, Blocks, Direction, Pos, Property, flags},
     edits::{Failed, Flash},
     game::Game,
+    mining::Breaker,
     terrain::Terrain,
     world::{World, chunks, pos_of},
 };
@@ -424,9 +425,9 @@ impl<F: Flash> Game<'_, F> {
     #[inline(never)]
     fn wither(&mut self, at: Pos) -> Result<(), Failed> {
         let state = self.world.block(at);
-        self.drop_block(at, state, 0);
+        self.drop_block(at, state, Breaker::NOBODY);
         let changes = self.plan(|draft| draft.remove(at));
-        self.drop_all(&changes, Some(at), 0);
+        self.drop_all(&changes, Some(at), Breaker::NOBODY);
         // Nothing can miss these.
         let noted = self.later.count_leaves();
         let result = self.apply(&changes);

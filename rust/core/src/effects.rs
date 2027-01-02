@@ -181,13 +181,14 @@ impl Player {
         3.0 * level(STRENGTH) - 4.0 * level(WEAKNESS)
     }
 
-    /// Takes the share of a blow away that effects protect from. Returns what is left of it.
+    /// Takes the share of a blow away that effects and enchantments protect from. Returns what is left of it.
     pub(crate) fn shield_off(&mut self, amount: f32, cause: Cause) -> f32 {
         let held = match cause {
             Cause::Hunger | Cause::Own | Cause::Void => 0,
             _ => self.effects.level(RESISTANCE).min(5),
         };
         let amount = amount * (1.0 - 0.2 * f32::from(held));
+        let amount = amount * self.charms.lets_through(cause);
         let by_gold = amount.min(self.body.gold);
         self.body.gold -= by_gold;
         amount - by_gold

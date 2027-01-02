@@ -15,6 +15,7 @@ use common::{
 use mc_core::{
     blocks::{Block, Pos, Property},
     bytes::{Put, Reader},
+    enchantments::{self, Enchantment},
     extras::Extra,
     game::MAX_PLAYERS,
     generated::{
@@ -31,6 +32,11 @@ use mc_core::{
 };
 
 type At = (i32, i32, i32);
+
+const START_DIGGING: i32 = 0;
+const FINISH: i32 = 3;
+const RELEASE: i32 = 6;
+const STAB: i32 = 8;
 
 /// Items that do a lot. The others get their turn too, but less often.
 const BUSY: &[u16] = &[
@@ -195,6 +201,10 @@ enum Step {
     Click,
     /// Gets many levels, and special things into the hotbar.
     Stock,
+    /// Puts on enchanted armour, and takes something enchanted into the hand.
+    Arm(u16),
+    /// Digs at a place.
+    Dig(i32, At),
     /// Clicks with shift on a slot of the open window.
     Move(i16),
     /// Presses a button in the open window.
@@ -346,7 +356,33 @@ impl Chaos {
             [Hold(food)].into_iter().chain(feed.flatten()).collect()
         };
         let wait = self.random.below(60) as usize;
-        match self.random.below(12) {
+        match self.random.below(15) {
+            12.. => {
+                let tool = self.one_of(&[
+                    DIAMOND_SWORD,
+                    DIAMOND_AXE,
+                    DIAMOND_PICKAXE,
+                    DIAMOND_SHOVEL,
+                    DIAMOND_SPEAR,
+                    DIAMOND_SPEAR,
+                    BOW,
+                    BOW,
+                    FISHING_ROD,
+                ]);
+                let mut plan = vec![Arm(tool)];
+                for _ in 0..8 {
+                    let at = self.block_near(number);
+                    plan.extend(match tool {
+                        BOW | FISHING_ROD => vec![Use(0.0), Wait, Wait, Wait, Wait, Do(RELEASE)],
+                        DIAMOND_SPEAR => vec![GoTo(creature), Wait, Wait, Do(STAB)],
+                        DIAMOND_PICKAXE | DIAMOND_SHOVEL => {
+                            vec![Dig(START_DIGGING, at), Wait, Wait, Dig(FINISH, at)]
+                        }
+                        _ => vec![GoTo(creature), Hit(creature), Wait, Wait, Wait, Wait],
+                    });
+                }
+                plan
+            }
             10.. => {
                 let (x, y, z) = ground;
                 let (block, hotbar) =
@@ -407,11 +443,21 @@ impl Chaos {
             }
             3 => {
                 let pitch = self.random.up_to(60.0) - 40.0;
-                [&[Hold(BOW), Use(pitch)][..], &vec![Wait; wait], &[Do(5)]].concat()
+                [
+                    &[Hold(BOW), Use(pitch)][..],
+                    &vec![Wait; wait],
+                    &[Do(RELEASE)],
+                ]
+                .concat()
             }
             4 => {
                 let spear = self.one_of(&[WOODEN_SPEAR, IRON_SPEAR, NETHERITE_SPEAR]);
-                [&[Hold(spear), Use(20.0)][..], &[Run; 30], &[Do(5), Do(7)]].concat()
+                [
+                    &[Hold(spear), Use(20.0)][..],
+                    &[Run; 30],
+                    &[Do(RELEASE), Do(STAB)],
+                ]
+                .concat()
             }
             5 => [
                 &[Hold(FISHING_ROD), Use(30.0)][..],
@@ -473,6 +519,38 @@ impl Chaos {
                     player.inventory.put(9, Stack::new(ARROW.into(), 16));
                 }
             }
+            Step::Arm(tool) => {
+                let name = client.session.name();
+                let game = &mut *self.game.borrow_mut();
+                let mut players = game.players.iter_mut().flatten();
+                let Some(player) = players.find(|p| p.name.as_str() == name) else {
+                    return;
+                };
+                player.inventory.select(0);
+                player.inventory.put(9, Stack::new(ARROW.into(), 16));
+                let things = [
+                    (5, DIAMOND_HELMET),
+                    (6, DIAMOND_CHESTPLATE),
+                    (7, DIAMOND_LEGGINGS),
+                    (8, DIAMOND_BOOTS),
+                    (36, tool),
+                ];
+                for (slot, item) in things {
+                    let mut extra = Extra::default();
+                    for _ in 0..12 {
+                        let kind = self.random.below(43) as u8;
+                        if enchantments::fits(kind, item) {
+                            let most = Enchantment::of(kind).most;
+                            extra.enchantments.set(kind, most);
+                        }
+                    }
+                    let stack = game.world.edits.with_extra(Stack::one(item), &extra);
+                    player
+                        .inventory
+                        .put(slot, stack.unwrap().unwrap_or_default());
+                }
+            }
+            Step::Dig(kind, at) => client.act(kind, at),
             Step::Stock => {
                 let name = client.session.name();
                 let game = &mut *self.game.borrow_mut();

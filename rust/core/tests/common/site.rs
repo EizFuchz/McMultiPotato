@@ -3,6 +3,7 @@
 use mc_core::{
     blocks::{Blocks, Pos},
     bytes::{Put, Reader},
+    extras::Extra,
     generated::ids::{
         block,
         packet::play::{clientbound, serverbound},
@@ -53,6 +54,19 @@ impl Site {
         let mut game = self.game.borrow_mut();
         let inventory = &mut game.players[0].as_mut().unwrap().inventory;
         inventory.put(slot, Stack::new(item.into(), count));
+    }
+
+    /// Gives a player something with enchantments.
+    pub fn charm(&self, player: usize, slot: usize, item: u16, all: &[(u8, u8)]) {
+        let mut game = self.game.borrow_mut();
+        let mut extra = Extra::default();
+        for &(kind, level) in all {
+            assert!(extra.enchantments.set(kind, level));
+        }
+        let stack = Stack::new(item.into(), 1);
+        let stack = game.world.edits.with_extra(stack, &extra).unwrap().unwrap();
+        let player = game.players[player].as_mut().unwrap();
+        player.inventory.put(slot, stack);
     }
 
     pub fn slot(&self, slot: usize) -> Stack {

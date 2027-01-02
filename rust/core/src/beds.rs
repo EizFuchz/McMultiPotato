@@ -21,6 +21,7 @@ use crate::{
         registry::SOUND_STRAW_BED_BREAK_LEAVE,
     },
     math::Turn,
+    mining::Breaker,
     walking::{Footing, Motion, Size, Spot},
 };
 
@@ -237,7 +238,7 @@ impl<F: Flash> Game<'_, F> {
         let state = self.world.block(foot);
         self.event(None, BLOCK_BREAKS, foot, state.into());
         let changes = self.plan(|draft| draft.remove(bed));
-        self.drop_all(&changes, Some(bed), 0);
+        self.drop_all(&changes, Some(bed), Breaker::NOBODY);
         self.apply(&changes)
     }
 

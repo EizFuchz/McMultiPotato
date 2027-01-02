@@ -18,20 +18,16 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, endermen, witches, hoppers, and advancements. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, endermen, witches, hoppers, enchantments, and advancements. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-**Larger steps that build on what is there:**
+All the larger steps from that research are done. Enchanting was the last one. What could come next: drowned with tridents, golems, and more kinds of animals. About 44 KB of the firmware's space are left for that.
 
-| Step | What it can use |
-|---|---|
-| Enchanting | Experience, and a new window. Items have to remember what they can do, and the effects touch much of what exists |
-
-**Better on the ESP32-S31:** redstone, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
+**Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
 **Optional, and not part of the releases:** the branch `morse-led` uses the blue LED that many boards have. It shows how the server is doing, and what players write in the chat as Morse code. It takes 0.6 KB of memory and 9 KB of the firmware.
 
@@ -99,7 +95,7 @@ A simulated player on board 1 lost exactly 2.5, 3 and 4.5 half hearts to zombies
 - **It protects them** like it protects players. A helmet also keeps the sun away until it is worn out.
 - **Players get more experience** for such a monster, and 8.5% of its things, which are used already. This also corrects how much the bows of skeletons are worn out.
 
-`/time add 64d` lets days pass at once, which is the quickest way to see them. On board 1, 50 of 557 zombies on hard wore armour after 72 days and 31 had a weapon. That takes no more memory and 2 KB of the firmware. Nobody has looked at it with a real client yet. What is missing: monsters that pick up things from the ground, and enchanted ones.
+`/time add 64d` lets days pass at once, which is the quickest way to see them. On board 1, 50 of 557 zombies on hard wore armour after 72 days and 31 had a weapon. That takes no more memory and 2 KB of the firmware. Nobody has looked at it with a real client yet. What is missing: monsters that pick up things from the ground, and enchanted things for them.
 
 **Spears do what they are made for** (`rust/core/src/spears.rs`), with the original's rules and the numbers of each material:
 
@@ -138,7 +134,7 @@ On board 1, a wolf and a cat were tamed, coloured, and followed a simulated play
 - **Only one bit for each of them is stored**, with the player. Clients get the names, pictures and places when they can see them, 0.2 KB each. A program makes the table out of the original's data.
 - **Two things are simpler:** the advancement for a kill goes to the last player who has hit the animal or monster within 5 seconds, and there is no game rule that turns off the messages.
 
-What is missing: everything about enchanting, the Nether, the End, villagers, and trims, and the advancements that need many things, such as visiting all landscapes.
+What is missing: the ones for enchanting, the Nether, the End, villagers, and trims, and the advancements that need many things, such as visiting all landscapes.
 
 On board 1, a simulated player made 4 of them, another one read the messages, and they were still there after joining again and after a restart. The original client's own code reads all of it. Ticks and chunks take no longer than before. Nobody has looked at it with a real client yet. It takes 544 bytes of memory and 13 KB of the firmware, which leaves 12 KB.
 
@@ -219,9 +215,23 @@ On board 1, 32 hoppers moved 8,192 items from 16 chests into 16 others, with a r
 
 Two programs compared this with the original game's own code. 22,320 enchantments in tables for all 93 items were the same. Of 20,000 random pairs in anvils and grindstones, one was different: a stack of 62 items in creative mode with a book whose enchantments exclude each other, where the original goes through them in no fixed order.
 
-On board 1, a simulated player enchanted a pickaxe, a helmet and five books, made a sword with a name in an anvil and ground it. The original client's own code reads everything that was recorded there. 99% of ticks were late by at most 39 ms with four players. Nobody has looked at it with a real client yet. It takes 2 KB of memory and 13 KB of the firmware, which leaves 61 KB. The buffer for sending is now in memory that only the bootloader used before, so there is more left for the stack than before.
+On board 1, a simulated player enchanted a pickaxe, a helmet and five books, made a sword with a name in an anvil and ground it. The original client's own code reads everything that was recorded there. 99% of ticks were late by at most 39 ms with four players. Nobody has looked at it with a real client yet. It takes 2 KB of memory and 13 KB of the firmware. The buffer for sending is now in memory that only the bootloader used before, so there is more left for the stack than before.
 
-**Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 86 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
+**Enchantments do something** (`rust/core/src/charms.rs`). The numbers are those in the original's data files.
+
+- **Armour:** protection of all kinds, feather falling, thorns, respiration, aqua affinity, depth strider, swift sneak and soul speed. Frost walker lets players stand on magma, but doesn't freeze water yet.
+- **Weapons:** sharpness, smite, bane of arthropods, knockback, fire aspect, sweeping edge, looting, and lunge for spears.
+- **Bows and rods:** power, punch, flame, infinity, lure and luck of the sea. Bows, rods and books from the water are enchanted now.
+- **Tools:** efficiency, silk touch and fortune. Without silk touch, ice leaves water behind.
+- **Everything else:** unbreaking, mending, and the two curses.
+
+Only what matters all the time is kept in memory, 72 bytes for each player. The rest is read from the storage at the moment when a weapon hits or a tool breaks something, and only for enchanted things.
+
+17 new tests check this. The four random players below now also wear and use enchanted things, and 180 more games of theirs ended without a mistake. On board 1, two simulated players hit, shot and stabbed each other, mined, and ran over soul sand. 99% of ticks were late by at most 33 ms with four players. It takes 17 KB of the firmware. Nobody has looked at it with a real client yet.
+
+What is missing: what maces, tridents and crossbows can have, because these don't do anything special yet.
+
+**Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 104 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
 
 ### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more
 
@@ -274,7 +284,7 @@ An hour with four players who fly, build, fight, open chests and light TNT, on b
 - At most 16 orbs lie around at once (`MAX_ORBS`), and each player hears about them. If there are more, the nearest one is worth more, so that no points get lost.
 - **Lava, fire and cactuses destroy orbs and items** now. What is made of netherite survives lava and fire.
 
-Anvils cost levels, see below. Enchanting is missing.
+Anvils cost levels, see below. Enchanting came in v0.8.1.
 
 | Check | Result |
 |---|---|
@@ -372,7 +382,7 @@ What is missing: everything that is two blocks high, such as lilacs and tall gra
 - **The hook also pulls** animals, monsters, items and other players.
 - **Rods wear out** as in the original: by 1 for each catch, by 5 for a creature, by 3 for an item, and by 2 if the hook was on the ground.
 
-What is missing: bows, rods and books from the water are not enchanted, because items can't remember that yet.
+Bows, rods and books from the water are only enchanted since v0.8.1.
 
 | Check | Result |
 |---|---|
@@ -462,7 +472,7 @@ What is missing: animals and monsters don't glow. Wind charging, weaving, oozing
 - **An anvil** takes what a tool is made of, a quarter of its durability and one level for each piece, or a second one of the same kind for two levels. It gets damaged in 12% of all uses, and breaks after about 25.
 - **A grindstone** puts two of the same kind together. It is free, but less is left of them.
 
-What is missing: names, and that each repair costs more than the last one, because items can't remember either. Without enchantments, a grindstone gives no experience.
+Names, repairs that cost more each time, and experience from a grindstone came in v0.8.1.
 
 | Check | Result |
 |---|---|
@@ -711,7 +721,7 @@ What one player can try alone works with a real 26.3 client on the board. The re
 - **Falling anvils** hurt animals too.
 - **The bar for the next blow** is right now. Clients don't work out how fast a weapon is, or how much armour there is, so the server has to tell them.
 
-What is missing: the special blow of the mace, totems, and everything that enchantments do. Spears came in v0.8.1.
+What is missing: the special blow of the mace, and totems. Spears and enchantments came in v0.8.1.
 
 | Check | Result |
 |---|---|
@@ -863,7 +873,7 @@ Every player has a game mode of their own. New players and existing worlds start
 - **Placing uses things up.** Buckets can be filled and emptied, and right-clicking puts armour on. Armour protects since the step about fighting.
 - **`/kill`** helps whoever is stuck.
 
-What is missing: enchantments. Recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
+What is missing: recipes whose result has special properties, such as fireworks, dyed armour and copied maps, don't work, and bundles stay empty.
 
 | Check | Result |
 |---|---|

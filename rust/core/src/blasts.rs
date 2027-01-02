@@ -20,7 +20,7 @@ use crate::{
     inventory::Stack,
     items::Item,
     math::{Turn, floor, root},
-    mining,
+    mining::{self, Breaker},
     mobs::Mob,
     sight,
     tnt::{self, is_tnt},
@@ -548,7 +548,7 @@ impl<F: Flash> Game<'_, F> {
                 let mut draft = Draft::new(&mut self.world);
                 draft.remove(at);
                 let changes = draft.finish();
-                self.drop_all(&changes, Some(at), 0);
+                self.drop_all(&changes, Some(at), Breaker::NOBODY);
                 result = result.and(self.apply(&changes));
             }
         }
@@ -603,7 +603,9 @@ impl<F: Flash> Game<'_, F> {
                         loot.source = at;
                     }
                     if keeps_all || random.below(100) as f32 * blast.strength < 100.0 {
-                        mining::leftovers(state, 0, random, |stack| loot.add(at, stack));
+                        mining::leftovers(state, Breaker::NOBODY, random, |stack| {
+                            loot.add(at, stack)
+                        });
                     }
                     let is_simple = !has_partner.into_iter().any(|p| block.knows(p));
                     match is_simple && !Self::holds_things(state) {
@@ -662,7 +664,7 @@ impl<F: Flash> Game<'_, F> {
             let mut draft = Draft::new(&mut self.world);
             draft.put(at, state);
             let changes = draft.finish();
-            self.drop_all(&changes, Some(at), 0);
+            self.drop_all(&changes, Some(at), Breaker::NOBODY);
             self.apply(&changes)?;
             self.miss_hold(at);
         }

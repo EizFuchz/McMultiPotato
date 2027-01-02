@@ -16,7 +16,7 @@ use crate::{
     generated::ids::{block::*, item},
     inventory::Stack,
     leaves::{held, is_loose_leaf},
-    mining::Random,
+    mining::{Breaker, Random},
     terrain::FILLER,
     weather::is_cauldron,
     world::{Grid, World},
@@ -869,7 +869,7 @@ impl<F: Flash> Game<'_, F> {
     /// Replaces a block. What can't stay after that drops.
     pub(crate) fn change(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
         let changes = self.plan(|draft| draft.put(at, state));
-        self.drop_all(&changes, Some(at), 0);
+        self.drop_all(&changes, Some(at), Breaker::NOBODY);
         self.apply(&changes)
     }
 }

@@ -8,6 +8,10 @@ use crate::{
     bytes::{Put, Word, Writer},
     edits::{Failed, Flash},
     effects::Effects,
+    enchantments::{
+        Enchantments,
+        kind::{KNOCKBACK, SWEEPING_EDGE, VANISHING_CURSE},
+    },
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
     generated::feats::STORY_DEFLECT_ARROW,
     generated::ids::{effect::FIRE_RESISTANCE, packet::play::clientbound, registry::*},
@@ -98,7 +102,12 @@ impl Death {
     pub fn tell(&self, name: &Name, p: &mut Writer) {
         let is_direct = matches!(
             self.cause,
-            Cause::Player | Cause::Monster | Cause::Arrow | Cause::Spear | Cause::Spell
+            Cause::Player
+                | Cause::Monster
+                | Cause::Arrow
+                | Cause::Spear
+                | Cause::Spell
+                | Cause::Thorns
         );
         let ending = match self.by {
             Some(who) if !is_direct && who != Who::Tnt => ".player",
@@ -120,6 +129,14 @@ pub struct Impact {
     pub speed: [f32; 3],
     /// The direction it came from, for tilting the view, if it hurt.
     pub tilt: Option<f32>,
+}
+
+/// What a sword does to those beside its target.
+struct Sweep {
+    harm: f32,
+    /// From 0 to 1.
+    strength: f32,
+    magic: Enchantments,
 }
 
 /// What matters about a player only in a fight.
@@ -146,6 +163,8 @@ pub struct Stance {
     pub(crate) jumped: Option<u32>,
     /// What the player wore in the last tick, if that is known.
     worn: Option<[u16; 4]>,
+    /// Who gets hurt by the player's armour, and how much.
+    pub(crate) sting: Option<(i32, f32)>,
 }
 
 impl Player {
@@ -198,6 +217,18 @@ impl Player {
         Impact { speed, tilt: None }
     }
 
+    /// What the player's client hears of how fast they are, if nothing else has changed that.
+    pub(crate) fn impact_from(&mut self, speed: [f32; 3]) -> &mut Impact {
+        let impact = Impact { speed, tilt: None };
+        self.stance.impact.get_or_insert(impact)
+    }
+
+    /// The same for someone who just stood or jumped there.
+    pub(crate) fn drift_or_impact(&mut self, ticks: u32) -> &mut Impact {
+        let drift = self.drift(ticks);
+        self.stance.impact.get_or_insert(drift)
+    }
+
     /// Where a blow from another place throws the player.
     fn thrown_from(&self, from: &Spot, cause: Cause, ticks: u32) -> Impact {
         let to = Spot::new(self.at);
@@ -213,7 +244,7 @@ impl Player {
     }
 
     /// How far a blow of some strength throws the player with this armour.
-    fn shaken(&self, strength: f32) -> f32 {
+    pub(crate) fn shaken(&self, strength: f32) -> f32 {
         strength * (1.0 - f32::from(self.inventory.armour().steadiness) / 10.0)
     }
 }
@@ -280,6 +311,9 @@ impl<F: Flash> Game<'_, F> {
         if cause.is_fire() && player.effects.has(FIRE_RESISTANCE) {
             return false;
         }
+        if matches!(cause, Cause::HotFloor | Cause::Campfire) && player.charms.has_cool_feet() {
+            return false;
+        }
         if let Some(sleep) = &mut player.sleeping {
             sleep.is_disturbed = true;
         }
@@ -340,6 +374,13 @@ impl<F: Flash> Game<'_, F> {
             if player.body.is_dead() {
                 self.die(slot, cause);
             }
+        }
+        let is_touched = matches!(
+            cause,
+            Cause::Arrow | Cause::Monster | Cause::Player | Cause::Spear
+        );
+        if let (Some(foe), true, false) = (by, is_touched, is_blocked) {
+            self.prick(slot, foe);
         }
         !is_blocked
     }
@@ -440,6 +481,9 @@ impl<F: Flash> Game<'_, F> {
             let mut inventory = core::mem::take(&mut player.inventory);
             inventory.empty(&mut |stack| {
                 const DELAY: u8 = 40;
+                if self.world.edits.level_of(stack, VANISHING_CURSE) > 0 {
+                    return;
+                }
                 let mut side = || (self.random.below(200) as f32 - 100.0) / 500.0;
                 let speed = [side(), 0.2, side()];
                 let id = self.new_id();
@@ -657,6 +701,7 @@ impl<F: Flash> Game<'_, F> {
         let (at, way) = (player.at, Turn::degrees(player.yaw).way());
         let survival = player.mode == Mode::Survival;
         let hand = player.inventory.hand(false);
+        let magic = self.charms_in(slot, hand);
         let Some(target) = target else {
             if let Some(boat) = boat {
                 self.hit_boat(boat, amount, !survival);
@@ -670,15 +715,18 @@ impl<F: Flash> Game<'_, F> {
             return Ok(());
         };
         let health = self.health_of(target);
-        if !self.wound_target(target, amount, &foe, Cause::Player)? {
+        let more = strength * self.sharpness(&magic, target);
+        if !self.wound_target(target, amount + more, &foe, Cause::Player)? {
             self.play(SOUND_PLAYER_ATTACK_NODAMAGE, PLAYERS, at, 1.0, 1.0);
             return Ok(());
         }
-        if runs {
-            self.push(target, RUNNING_KNOCK, way);
+        let knock = 0.5 * f32::from(magic.level(KNOCKBACK));
+        let knock = if runs { knock + RUNNING_KNOCK } else { knock };
+        if knock > 0.0 {
+            self.push(target, knock, way);
             if let Some(player) = &mut self.players[slot] {
+                player.stance.has_stopped |= player.sprinting;
                 player.sprinting = false;
-                player.stance.has_stopped = true;
             }
         }
         let sound = match (is_critical, is_strong) {
@@ -689,7 +737,16 @@ impl<F: Flash> Game<'_, F> {
         };
         self.play(sound, PLAYERS, at, 1.0, 1.0);
         if sweeps {
-            self.sweep(slot, target, place, strength, &foe, way)?;
+            let share = match magic.level(SWEEPING_EDGE) {
+                0 => 0.0,
+                level => f32::from(level) / f32::from(level + 1),
+            };
+            let blow = Sweep {
+                harm: 1.0 + share * amount,
+                strength,
+                magic,
+            };
+            self.sweep(slot, target, place, &blow, &foe, way)?;
         }
         if is_critical {
             self.news.publish(None, |p| {
@@ -699,6 +756,10 @@ impl<F: Flash> Game<'_, F> {
                 p.u8(CRITICAL);
             });
         }
+        if more > 0.0 {
+            self.show_magic(id);
+        }
+        self.curse(&magic, target);
         let lost = health - self.health_of(target);
         if lost > 2.0 {
             let mut middle = place.0;
@@ -722,7 +783,7 @@ impl<F: Flash> Game<'_, F> {
         slot: usize,
         target: Target,
         (middle, size): (Spot, Size),
-        strength: f32,
+        blow: &Sweep,
         foe: &Foe,
         way: [f32; 2],
     ) -> Result<(), Failed> {
@@ -744,8 +805,12 @@ impl<F: Flash> Game<'_, F> {
             if !is_beside || foe.at.square_to(&spot) >= REACH * REACH {
                 continue;
             }
-            match self.wound_target(other, strength, foe, Cause::Player) {
-                Ok(true) => self.push(other, KNOCK, way),
+            let harm = blow.strength * (blow.harm + self.sharpness(&blow.magic, other));
+            match self.wound_target(other, harm, foe, Cause::Player) {
+                Ok(true) => {
+                    self.push(other, KNOCK, way);
+                    self.curse(&blow.magic, other);
+                }
                 Ok(false) => {}
                 Err(failed) => result = Err(failed),
             }

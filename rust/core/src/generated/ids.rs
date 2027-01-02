@@ -3367,6 +3367,7 @@ pub mod registry {
     pub const DAMAGE_PLAYER_EXPLOSION: i32 = 35;
     pub const DAMAGE_SPEAR: i32 = 37;
     pub const DAMAGE_STARVE: i32 = 40;
+    pub const DAMAGE_THORNS: i32 = 44;
     pub const DAMAGE_THROWN: i32 = 45;
     pub const DAMAGE_WITHER: i32 = 49;
     pub const CAT_BLACK: i32 = 1;
@@ -3379,6 +3380,11 @@ pub mod registry {
     pub const ATTRIBUTE_ARMOR: i32 = 1;
     pub const ATTRIBUTE_ATTACK_SPEED: i32 = 5;
     pub const ATTRIBUTE_MOVEMENT_SPEED: i32 = 26;
+    pub const ATTRIBUTE_MINING_EFFICIENCY: i32 = 24;
+    pub const ATTRIBUTE_MOVEMENT_EFFICIENCY: i32 = 25;
+    pub const ATTRIBUTE_SNEAKING_SPEED: i32 = 31;
+    pub const ATTRIBUTE_SUBMERGED_MINING_SPEED: i32 = 34;
+    pub const ATTRIBUTE_WATER_MOVEMENT_EFFICIENCY: i32 = 37;
     pub const COMPONENT_CUSTOM_NAME: i32 = 6;
     pub const COMPONENT_DAMAGE: i32 = 3;
     pub const COMPONENT_ENCHANTMENTS: i32 = 13;
@@ -3456,6 +3462,7 @@ pub mod registry {
     pub const PARTICLE_FISHING: i32 = 38;
     pub const PARTICLE_POOF: i32 = 69;
     pub const PARTICLE_SMOKE: i32 = 72;
+    pub const PARTICLE_SOUL: i32 = 51;
     pub const PARTICLE_SPLASH: i32 = 80;
     pub const PARTICLE_SQUID_INK: i32 = 76;
     pub const PARTICLE_SWEEP: i32 = 77;
@@ -3467,6 +3474,10 @@ pub mod registry {
     pub const RECIPE_SHAPED: i32 = 1;
     pub const RECIPE_SHAPELESS: i32 = 0;
     pub const RECIPE_FURNACE: i32 = 2;
+    pub const SOUND_SPEAR_LUNGE_1: i32 = 960;
+    pub const SOUND_SPEAR_LUNGE_2: i32 = 961;
+    pub const SOUND_SPEAR_LUNGE_3: i32 = 962;
+    pub const SOUND_SOUL_ESCAPE: i32 = 1524;
     pub const SOUND_ENCHANTMENT_TABLE_USE: i32 = 586;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_OFF: i32 = 134;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_ON: i32 = 135;

@@ -25,12 +25,87 @@ pub struct Drop {
     pub each: u16,
     /// The chance of anything at all.
     pub chance: u16,
-    /// Whether it takes shears, or anything but shears.
-    pub shears: Option<bool>,
+    pub needs: Needs,
+    pub luck: Luck,
+    /// Never more than this.
+    pub most: u8,
     /// The state must meet all of these.
     pub when: &'static [When],
     /// Only possible if the row before it dropped nothing.
     pub otherwise: bool,
+}
+
+/// What the tool that breaks a block has to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Needs {
+    Nothing,
+    Shears,
+    /// The enchantment with this name.
+    SilkTouch,
+    NoSilkTouch,
+    /// One of shears and silk touch.
+    Either,
+    Neither,
+}
+
+/// What the enchantment Fortune does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Luck {
+    Nothing,
+    /// The whole count is there several times, up to once more than the level.
+    Times,
+    /// Up to this many more for each level.
+    More(u8),
+    /// One more try for each level, see [`Drop::each`].
+    Tries,
+    /// Another chance, by the number in [`LUCKY`].
+    Chance(u8),
+}
+
+/// The chances with Fortune, for its three levels.
+const LUCKY: [[u16; 3]; 6] = [
+    [1456, 1638, 2185],
+    [4096, 5461, 6554],
+    [36044, 50462, 65535],
+    [364, 410, 546],
+    [9362, 16384, 65535],
+    [1820, 2048, 2731],
+];
+
+/// What a block is broken with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Breaker {
+    /// 0 is a hand, or anything else that is no tool.
+    pub item: u16,
+    pub silk_touch: bool,
+    /// The level of this enchantment.
+    pub fortune: u8,
+}
+
+impl Breaker {
+    /// Water, for example.
+    pub const NOBODY: Self = Self::plain(0);
+
+    /// Something without enchantments.
+    pub const fn plain(item: u16) -> Self {
+        Self {
+            item,
+            silk_touch: false,
+            fortune: 0,
+        }
+    }
+
+    fn is(self, needs: Needs) -> bool {
+        let shears = self.item == SHEARS;
+        match needs {
+            Needs::Nothing => true,
+            Needs::Shears => shears,
+            Needs::SilkTouch => self.silk_touch,
+            Needs::NoSilkTouch => !self.silk_touch,
+            Needs::Either => shears || self.silk_touch,
+            Needs::Neither => !shears && !self.silk_touch,
+        }
+    }
 }
 
 /// How much the state's number grows with each value of a property, how many values it has, and
@@ -70,12 +145,12 @@ impl Random {
 
     /// Whether something with a chance of `share` in 65535 happens.
     fn happens(&mut self, share: u16) -> bool {
-        self.below(65535) < share.into()
+        share == u16::MAX || self.below(65535) < share.into()
     }
 }
 
 /// How much of a block breaks in each tick. From 1 on, it breaks at once. 0 means never.
-pub fn progress(state: u16, item: u16, under_water: bool, on_ground: bool) -> f32 {
+pub fn progress(state: u16, item: u16, efficiency: u8, under_water: bool, on_ground: bool) -> f32 {
     let block = Block::of(state);
     match block.hardness {
         NONE => return 0.0,
@@ -83,6 +158,9 @@ pub fn progress(state: u16, item: u16, under_water: bool, on_ground: bool) -> f3
         _ => {}
     }
     let mut speed = Item::of(item).tool().speed_on(block);
+    if speed > 1.0 && efficiency > 0 {
+        speed += f32::from(efficiency * efficiency + 1);
+    }
     if under_water {
         speed /= 5.0;
     }
@@ -102,15 +180,16 @@ fn drops_for(block: &Block, item: u16) -> bool {
     !block.has(flags::NEEDS_TOOL) || Item::of(item).tool().is_right_for(block)
 }
 
-/// Calls `give` with everything a block drops when it is broken with this item.
-pub fn drops(state: u16, item: u16, random: &mut Random, give: impl FnMut(Stack)) {
-    if is_right(state, item) {
-        leftovers(state, item, random, give);
+/// Calls `give` with everything a block drops when it is broken in this way.
+pub fn drops(state: u16, by: Breaker, random: &mut Random, give: impl FnMut(Stack)) {
+    if is_right(state, by.item) {
+        leftovers(state, by, random, give);
     }
 }
 
 /// The same, but it doesn't matter whether the item is the right one for the block.
-pub(crate) fn leftovers(state: u16, item: u16, random: &mut Random, mut give: impl FnMut(Stack)) {
+pub(crate) fn leftovers(state: u16, by: Breaker, random: &mut Random, mut give: impl FnMut(Stack)) {
+    let fortune = by.fortune.min(3);
     let block = Block::of(state);
     let rows = match block.drops {
         Drops::Nothing => return,
@@ -125,17 +204,32 @@ pub(crate) fn leftovers(state: u16, item: u16, random: &mut Random, mut give: im
         };
         let applies = !done
             && row.when.iter().all(is_so)
-            && row.shears.is_none_or(|shears| shears == (item == SHEARS))
-            && random.happens(row.chance);
+            && by.is(row.needs)
+            && random.happens(match row.luck {
+                Luck::Chance(i) if fortune > 0 => LUCKY[i as usize][fortune as usize - 1],
+                _ => row.chance,
+            });
         if !applies {
             continue;
         }
         done = true;
+        let tries = row.more + if row.luck == Luck::Tries { fortune } else { 0 };
         let more = match row.each {
-            0 => random.below(u32::from(row.more) + 1) as i32,
-            each => (0..row.more).map(|_| i32::from(random.happens(each))).sum(),
+            0 => random.below(u32::from(tries) + 1) as i32,
+            each => (0..tries).map(|_| i32::from(random.happens(each))).sum(),
         };
-        let stack = Stack::new(row.item.into(), i32::from(row.least) + more);
+        let mut count = i32::from(row.least) + more;
+        match row.luck {
+            Luck::Times if fortune > 0 => {
+                let times = random.below(u32::from(fortune) + 2) as i32;
+                count *= times.max(1);
+            }
+            Luck::More(more) if fortune > 0 => {
+                count += random.below(u32::from(more * fortune) + 1) as i32;
+            }
+            _ => {}
+        }
+        let stack = Stack::new(row.item.into(), count.min(row.most.into()));
         if stack.count > 0 {
             give(stack);
         }

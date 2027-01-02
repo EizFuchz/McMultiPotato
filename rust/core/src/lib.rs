@@ -21,6 +21,7 @@ pub mod bows;
 pub mod bytes;
 pub mod cache;
 pub mod campfires;
+pub mod charms;
 pub mod checksum;
 pub mod chunk;
 pub mod clock;

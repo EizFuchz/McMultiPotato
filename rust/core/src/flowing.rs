@@ -13,6 +13,7 @@ use crate::{
     game::{Game, show},
     generated::ids::{block::*, packet::play::clientbound},
     growing::is_near,
+    mining::Breaker,
     terrain::MIN_Y,
     world::{World, store},
 };
@@ -943,7 +944,7 @@ impl<F: Flash> Game<'_, F> {
             let old = self.world.block(at);
             let block = Block::of(old);
             if cell < cell::LAVA && block.has(flags::WASHED) {
-                self.drop_block(at, old, 0);
+                self.drop_block(at, old, Breaker::NOBODY);
             }
             // Concrete, and blocks that are full of water now.
             let new = match state_of(cell) {
@@ -977,7 +978,7 @@ impl<F: Flash> Game<'_, F> {
             let at = self.world.area.at(i);
             let state = self.world.block(at);
             let changes = self.plan(|draft| draft.put(at, state));
-            self.drop_all(&changes, Some(at), 0);
+            self.drop_all(&changes, Some(at), Breaker::NOBODY);
             self.apply(&changes)?;
         }
         Ok(())

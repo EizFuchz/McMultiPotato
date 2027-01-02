@@ -2,6 +2,7 @@
 
 use crate::{
     edits::Flash,
+    enchantments::kind::{FLAME, INFINITY, POWER, PUNCH},
     fighting::PLAYERS,
     game::{Game, Mode, Player},
     generated::ids::{
@@ -62,6 +63,7 @@ impl<F: Flash> Game<'_, F> {
         const LEAST: f32 = 0.1;
         const SPEED: f32 = 3.0;
         let strain = strain(self.ticks.wrapping_sub(since));
+        let magic = self.charms_in(slot, hand);
         let Some(player) = self.players[slot].as_ref().filter(|_| strain >= LEAST) else {
             return;
         };
@@ -77,14 +79,24 @@ impl<F: Flash> Game<'_, F> {
         };
         shot.critical = strain >= 1.0;
         shot.tip = tip;
-        shot.keep = if creative {
+        if magic.level(POWER) > 0 {
+            shot.harm += 0.5 + 0.5 * f32::from(magic.level(POWER));
+        }
+        shot.punch = magic.level(PUNCH);
+        if magic.level(FLAME) > 0 {
+            shot.fire = u8::MAX;
+        }
+        let is_endless = magic.level(INFINITY) > 0 && tip == Tip::Plain;
+        shot.keep = if creative || is_endless {
             Keep::Creative
         } else {
             Keep::Everyone
         };
         self.shoot(shot);
         if let (Some(place), false) = (place, creative) {
-            self.consume(slot, place, 0);
+            if !is_endless {
+                self.consume(slot, place, 0);
+            }
             self.wear(slot, hand, 1);
         }
         let pitch = 1.0 / (1.2 + self.random.up_to(0.4)) + strain * 0.5;

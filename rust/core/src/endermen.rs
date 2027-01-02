@@ -15,6 +15,7 @@ use crate::{
     herds::Species,
     inventory::HELMET,
     math::{floor, root},
+    mining::Breaker,
     mobs::{Mob, People, Person, Task},
     monsters::{HOSTILE, Hunt, mood},
     sight,
@@ -245,7 +246,7 @@ impl<F: Flash> Game<'_, F> {
         mob.carries = Block::of(state).default;
         mob.change_looks();
         let changes = self.plan(|draft| draft.remove(at));
-        self.drop_all(&changes, Some(at), 0);
+        self.drop_all(&changes, Some(at), Breaker::NOBODY);
         self.apply(&changes)
     }
 

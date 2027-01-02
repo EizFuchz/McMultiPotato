@@ -320,6 +320,8 @@ pub struct Inventory {
     pub offers: [Offer; 3],
     /// The name that was typed at the open anvil.
     pub(crate) typed: Extra,
+    /// The pieces of armour that the player can't take off, one bit for each.
+    pub(crate) bound: u8,
     /// Places the client has to be told about.
     pub news: Places,
 }
@@ -340,6 +342,7 @@ impl Default for Inventory {
             is_stale: false,
             offers: [Offer::default(); _],
             typed: Extra::default(),
+            bound: 0,
             news: 0,
         }
     }
@@ -482,15 +485,20 @@ impl Inventory {
 
     /// Puts something that can be worn on, and takes off what was there. Returns whether that is
     /// possible.
-    pub fn wear_from(&mut self, hand: usize) -> bool {
+    pub fn wear_from(&mut self, hand: usize, creative: bool) -> bool {
         let stack = self.stacks[hand];
         let slot = usize::from(Item::of(stack.item).slot);
-        if stack.count != 1 || !ARMOUR.contains(&slot) {
+        if stack.count != 1 || !ARMOUR.contains(&slot) || !creative && self.is_bound(slot) {
             return false;
         }
         self.put(hand, self.stacks[slot]);
         self.put(slot, stack);
         true
+    }
+
+    /// Whether a curse keeps something where it is.
+    fn is_bound(&self, place: usize) -> bool {
+        ARMOUR.contains(&place) && self.bound >> (place - ARMOUR.start) & 1 != 0
     }
 
     /// Removes one of the held items, or all of them. The client has done the same already.
@@ -740,6 +748,9 @@ impl Inventory {
         };
         let is_sold = !matches!(click, Click::Copy | Click::Collect { .. });
         if is_sold && place == RESULT && self.window == Window::Anvil && self.cost > self.levels {
+            return;
+        }
+        if is_sold && !creative && self.is_bound(place) {
             return;
         }
         let cursor = self.stacks[CURSOR];

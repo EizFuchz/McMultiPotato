@@ -8,6 +8,7 @@ use crate::{
     blocks::{Blocks, Direction, Pos, item_for},
     body::{Cause, is_wall},
     bytes::Put,
+    charms::Spoils,
     difficulty::Difficulty,
     edits::{Failed, Flash},
     effects::{Effects, MOST_OF_MOB},
@@ -2049,7 +2050,8 @@ impl<F: Flash> Game<'_, F> {
         mob.task = Task::Nothing;
         self.tell(mob.id, event::DEATH);
         self.mourn(mob);
-        self.leave_things(mob);
+        let spoils = self.spoils(by, kind);
+        self.leave_things(mob, spoils);
         if mob.credit > 0 {
             let points = self.worth(mob);
             self.award(mob.motion.spot.exact(), points);
@@ -2100,11 +2102,18 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Lets everything drop that a dead animal leaves.
-    fn leave_things(&mut self, mob: &Mob) {
+    fn leave_things(&mut self, mob: &Mob, spoils: Spoils) {
+        let looting = u32::from(spoils.looting);
         if mob.is_young() && !mob.species.is_monster() {
             return;
         }
-        let cooked = |raw: u16, cooked: u16| if mob.burns() { cooked } else { raw };
+        let cooked = |raw: u16, cooked: u16| {
+            if mob.burns() || spoils.cooks {
+                cooked
+            } else {
+                raw
+            }
+        };
         let wool = WHITE_WOOL + u16::from(mob.coat.colour);
         // The least and the most of each.
         let things = match mob.species {
@@ -2118,7 +2127,9 @@ impl<F: Flash> Game<'_, F> {
             Species::Wolf => [(0, 0, 0); 2],
             Species::Cat => [(STRING, 0, 2), (0, 0, 0)],
             Species::Zombie | Species::Husk => {
-                let rare = match self.random.below(120) {
+                // 2.5 % of all leave one of these, or 3.5 % and one more for each further level.
+                let all = [120, 86, 67, 55][looting.min(3) as usize];
+                let rare = match self.random.below(all) {
                     _ if mob.credit == 0 => 0,
                     0 => IRON_INGOT,
                     1 => CARROT,
@@ -2134,7 +2145,7 @@ impl<F: Flash> Game<'_, F> {
                 [(ENDER_PEARL, 0, 1), (carries, 1, i32::from(carries != 0))]
             }
             Species::Witch => {
-                self.empty_pockets(mob);
+                self.empty_pockets(mob, looting);
                 [(0, 0, 0); 2]
             }
             Species::Spider if mob.credit == 0 => [(STRING, 0, 2), (0, 0, 0)],
@@ -2150,8 +2161,8 @@ impl<F: Flash> Game<'_, F> {
             }
         };
         for item in mob.gear.items() {
-            const DROPS: u32 = 85;
-            if item != 0 && mob.credit > 0 && self.random.below(1000) < DROPS {
+            let often = 85 + 10 * looting;
+            if item != 0 && mob.credit > 0 && self.random.below(1000) < often {
                 let used = gear::used(item, &mut self.random);
                 self.toss(&mob.motion.spot, used);
             }
@@ -2161,17 +2172,35 @@ impl<F: Flash> Game<'_, F> {
             Species::Parched => potions::WEAKNESS,
             _ => 0,
         };
-        if tipped != 0 && mob.credit > 0 && self.random.below(2) == 1 {
+        let has_arrow = tipped != 0 && mob.credit > 0;
+        if has_arrow && (self.random.below(2) == 1 || self.bounty(looting) > 0) {
             let mut arrow = Stack::one(TIPPED_ARROW);
             arrow.damage = tipped;
             self.toss(&mob.motion.spot, arrow);
         }
-        for (item, least, most) in things {
+        // What there is more of with the enchantment Looting.
+        let has_more = match mob.species {
+            Species::Cat | Species::Cod | Species::Salmon | Species::Wolf => [false; 2],
+            Species::Chicken | Species::Cow | Species::Spider => [true; 2],
+            species => [true, species.is_archer()],
+        };
+        for ((item, least, most), has_more) in things.into_iter().zip(has_more) {
             let span = (most - least + 1).max(0) as u32;
-            let count = least + self.random.below(span) as i32;
+            let mut count = least + self.random.below(span) as i32;
+            if has_more && item != 0 {
+                count += self.bounty(looting);
+            }
             if span > 0 && count > 0 {
                 self.toss(&mob.motion.spot, Stack::new(item.into(), count));
             }
+        }
+    }
+
+    /// How much more of something there is with the enchantment Looting.
+    pub(crate) fn bounty(&mut self, level: u32) -> i32 {
+        match level {
+            0 => 0,
+            level => (self.random.up_to(level as f32) + 0.5) as i32,
         }
     }
 
