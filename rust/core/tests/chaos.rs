@@ -113,6 +113,7 @@ const BUSY: &[u16] = &[
     HUSK_SPAWN_EGG,
     ENDERMAN_SPAWN_EGG,
     WITCH_SPAWN_EGG,
+    HOPPER,
     STRAY_SPAWN_EGG,
 ];
 
@@ -341,6 +342,7 @@ impl Chaos {
                     GRINDSTONE,
                     ANVIL,
                     ENDER_CHEST,
+                    HOPPER,
                 ]);
                 let (x, y, z) = ground;
                 let open = [Hold(block), UseOn(ground), Hold(0), UseOn((x, y + 1, z))];

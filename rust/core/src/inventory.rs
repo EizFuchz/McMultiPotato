@@ -112,9 +112,9 @@ pub enum Window {
     #[default]
     Own,
     CraftingTable,
-    /// Chests and barrels, with 9 slots in each row.
+    /// Chests, barrels and hoppers.
     Chest {
-        rows: u8,
+        slots: u8,
     },
     Furnace(Kind),
     /// One place for a block, and the result.
@@ -133,7 +133,7 @@ impl Window {
         match self {
             Self::Own => 5,
             Self::CraftingTable => 10,
-            Self::Chest { rows } => 9 * usize::from(rows),
+            Self::Chest { slots } => slots.into(),
             Self::Furnace(kind) => kind.slots(),
             Self::Stonecutter => 2,
             Self::Smithing => 4,

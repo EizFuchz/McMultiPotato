@@ -76,6 +76,8 @@ pub mod kept {
     pub const PILE_X: i32 = i32::MAX - 7;
     /// Who can join.
     pub const WHITELIST: Chunk = (i32::MAX - 8, 0);
+    /// Where hoppers are.
+    pub const HOPPERS: Chunk = (i32::MAX - 9, 0);
 }
 type Page = [u32; PAGE_WORDS];
 

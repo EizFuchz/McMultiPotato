@@ -3439,6 +3439,7 @@ pub mod registry {
     pub const MENU_CRAFTING: i32 = 12;
     pub const MENU_DOUBLE_CHEST: i32 = 5;
     pub const MENU_FURNACE: i32 = 14;
+    pub const MENU_HOPPER: i32 = 16;
     pub const MENU_SMITHING: i32 = 21;
     pub const MENU_SMOKER: i32 = 22;
     pub const MENU_STONECUTTER: i32 = 24;

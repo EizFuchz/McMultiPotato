@@ -516,6 +516,7 @@ fn ids(
         ("MENU_CRAFTING", "menu", "crafting"),
         ("MENU_DOUBLE_CHEST", "menu", "generic_9x6"),
         ("MENU_FURNACE", "menu", "furnace"),
+        ("MENU_HOPPER", "menu", "hopper"),
         ("MENU_SMITHING", "menu", "smithing"),
         ("MENU_SMOKER", "menu", "smoker"),
         ("MENU_STONECUTTER", "menu", "stonecutter"),

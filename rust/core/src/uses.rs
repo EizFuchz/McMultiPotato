@@ -660,22 +660,42 @@ impl<F: Flash> Game<'_, F> {
         item: u16,
         at: Pos,
     ) -> Result<bool, Failed> {
+        if self.empty_composter(at)? {
+            self.drop_from(at.next(Direction::Up), Stack::new(BONE_MEAL.into(), 1));
+            return Ok(true);
+        }
+        if self.fill_composter(at, item)? {
+            self.consume(slot, hand, 0);
+            return Ok(true);
+        }
+        Ok(COMPOST.binary_search_by_key(&item, |row| row.0).is_ok())
+    }
+
+    /// Takes the bone meal out of a composter. Returns whether there was some.
+    pub(crate) fn empty_composter(&mut self, at: Pos) -> Result<bool, Failed> {
+        let state = self.world.block(at);
+        let block = Block::of(state);
+        if block.get(state, Property::Level) != Some(READY_COMPOSTER) {
+            return Ok(false);
+        }
+        self.sound(None, SOUND_COMPOSTER_EMPTY, at, 1.0, 1.0);
+        self.change(at, block.with(state, Property::Level, 0))?;
+        Ok(true)
+    }
+
+    /// Puts something into a composter. Returns whether there was space for it, and it rots.
+    pub(crate) fn fill_composter(&mut self, at: Pos, item: u16) -> Result<bool, Failed> {
         const FILLED: i32 = 1500;
         const TICKS: u32 = 20;
         let state = self.world.block(at);
         let block = Block::of(state);
         let level = block.get(state, Property::Level).unwrap_or(0);
-        if level == READY_COMPOSTER {
-            self.drop_from(at.next(Direction::Up), Stack::new(BONE_MEAL.into(), 1));
-            self.sound(None, SOUND_COMPOSTER_EMPTY, at, 1.0, 1.0);
-            self.change(at, block.with(state, Property::Level, 0))?;
-            return Ok(true);
-        }
         let Ok(row) = COMPOST.binary_search_by_key(&item, |row| row.0) else {
             return Ok(false);
         };
+        let has_space = level < FULL_COMPOSTER;
         let mut new = level;
-        if level < FULL_COMPOSTER {
+        if has_space {
             let chance = COMPOST[row].1;
             let rises = level == 0 || self.random.below(100) < chance.into();
             new += u8::from(rises);
@@ -683,13 +703,12 @@ impl<F: Flash> Game<'_, F> {
                 self.change(at, block.with(state, Property::Level, new))?;
             }
             self.event(None, FILLED, at, rises.into());
-            self.consume(slot, hand, 0);
         }
         // It also has to go on after a restart.
         if new == FULL_COMPOSTER && !self.later.is_waiting(at) {
             self.later.wait(at, self.ticks + TICKS);
         }
-        Ok(true)
+        Ok(has_space)
     }
 
     fn use_cauldron(

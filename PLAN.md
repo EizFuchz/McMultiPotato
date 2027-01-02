@@ -18,7 +18,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, endermen, witches, and advancements. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, endermen, witches, hoppers, and advancements. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
@@ -31,7 +31,7 @@ Researched on 2026-12-31. What is done since then is no longer in this list. One
 |---|---|
 | Enchanting | Experience, and a new window. Items have to remember what they can do, and the effects touch much of what exists |
 
-**Better on the ESP32-S31:** redstone, hoppers, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
+**Better on the ESP32-S31:** redstone, enchanting, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
 **Optional, and not part of the releases:** the branch `morse-led` uses the blue LED that many boards have. It shows how the server is doing, and what players write in the chat as Morse code. It takes 0.6 KB of memory and 9 KB of the firmware.
 
@@ -47,7 +47,8 @@ Two players spent 2 hours and 20 minutes on the board at the Linux PC, nearly al
 | Far terrain with Distant Horizons | Works with the mod in the client, as far as players have explored |
 | Granite, diorite, andesite and tuff | Possible in the same way as ores. But everything that appears takes space in the storage |
 | Copper that weathers, a recipe book, cats and wolves, advancements | **done in v0.8.1**, see below |
-| Hoppers, copper golems | larger steps, which may still fit |
+| Hoppers | **done in v0.8.1**, see below |
+| Copper golems | a larger step, which may still fit |
 | Landscape as in newer versions: higher mountains, fewer small lakes, ravines, large ore veins, amethyst | for the ESP32-S31. Other heights don't match what was built in existing worlds, so this needs a new world |
 | Dungeons, mineshafts, trial chambers, villagers | for the ESP32-S31 |
 | The right skins | for the ESP32-S31. The server has to get them from Mojang over an encrypted connection, which needs about as much memory as is free here |
@@ -192,7 +193,18 @@ On board 1, a simulated player was hit by one as soon as they looked away from i
 
 On board 1, a witch threw 4 potions at a simulated player and drank in between. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 44 ms. Nobody has looked at it with a real client yet. It takes no memory and 3 KB of the firmware, which leaves 35 KB.
 
-**Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 81 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
+**Hoppers move items** (`rust/core/src/hoppers.rs`), with the rules and the speed of the original: one item every 8 ticks.
+
+- **They collect** what lies on them, and empty the container above them. They fill the one they point at: chests, double chests, barrels, furnaces, brewing stands, composters and other hoppers. What goes where depends on the side, so fuel comes from the side and food from above, as in the original.
+- **Whoever has such a container open** sees each item come and go.
+- **32 of them can work at the same time**, and only within 10 chunks of a player. Whoever opens one more reads that there are too many. Its contents are safe, and it starts to work when another one is gone and somebody opens it again.
+- **Redstone doesn't stop them**, because there is none yet. They don't reach into ender chests, like in the original.
+
+Each item that moves is stored at once, so nearly nothing gets lost when the power goes out. That writes about 1.7 KB per second with 32 hoppers that never rest, or 21 bytes for each item. The storage has 368 blocks of 4 KB that can each be erased about 100,000 times, so it would last for about two years of that, day and night. Hoppers with nothing to do write nothing.
+
+On board 1, 32 hoppers moved 8,192 items from 16 chests into 16 others, with a restart in between, and none was missing. 99% of ticks were late by at most 39 ms meanwhile, and by 38 ms with four players and no hoppers. The original client's own code reads everything that was recorded there. Nobody has looked at it with a real client yet. They take 0.5 KB of memory and 9 KB of the firmware, which leaves 26 KB.
+
+**Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 82 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
 
 ### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more
 
@@ -804,7 +816,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 
 - **Chests, double chests, barrels and ender chests** keep what is in them. Several players can use the same one at once. Lids move and make their sounds, and whatever is inside falls out when the block is broken.
 - **Furnaces, blast furnaces and smokers** know all 163 recipes, all fuels, and the original times. They go on where they were after a restart or a power cut, but lose what happened in the last 48 seconds at most, never items.
-- At most 24 furnaces (22 since v0.8.0, together with brewing stands) can burn or be open at once, and they stand still while nobody is within 10 chunks. Shulker boxes, hoppers and dispensers don't open yet, brewing stands do since v0.8.0.
+- At most 24 furnaces (22 since v0.8.0, together with brewing stands) can burn or be open at once, and they stand still while nobody is within 10 chunks. Shulker boxes and dispensers don't open yet. Brewing stands do since v0.8.0, and hoppers since v0.8.1.
 
 | Check | Result |
 |---|---|

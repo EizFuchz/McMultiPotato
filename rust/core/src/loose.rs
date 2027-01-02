@@ -457,6 +457,28 @@ impl Pile {
         }
     }
 
+    /// Calls `take` with every item at a place where `is_there`. It returns what is left of the item.
+    pub(crate) fn sift(
+        &mut self,
+        is_there: impl Fn(&Spot) -> bool,
+        mut take: impl FnMut(Stack) -> Stack,
+    ) {
+        for place in &mut self.items {
+            if let Some(item) = place
+                && is_there(&item.spot)
+            {
+                let left = take(item.stack);
+                if left.is_empty() {
+                    *place = None;
+                } else if left != item.stack {
+                    item.stack = left;
+                    item.is_stored = false;
+                    item.revision = item.revision.wrapping_add(1);
+                }
+            }
+        }
+    }
+
     /// Calls `take` with every item that a player reaches. It returns what is left of the item.
     pub fn collect(&mut self, player: &Spot, mut take: impl FnMut(&Loose) -> Stack) {
         for place in &mut self.items {

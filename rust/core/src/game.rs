@@ -33,6 +33,7 @@ use crate::{
         registry::{SOUND_GENERIC_BURN, SOUND_STONECUTTER_TAKE_RESULT},
     },
     growing::{Growth, is_near},
+    hoppers::{Hoppers, is_hopper},
     inventory::{self, ARMOUR, Inventory, OTHER_HAND, Stack, Thrown},
     items::{Item, special::BLOCKS},
     later::Later,
@@ -315,6 +316,7 @@ pub struct Parts {
     boats: Boats,
     blast: Blast,
     campfires: Campfires,
+    hoppers: Hoppers,
     fires: Fires,
     later: Later,
 }
@@ -335,6 +337,7 @@ impl Parts {
             boats: Boats::new(),
             blast: Blast::new(),
             campfires: Campfires::new(),
+            hoppers: Hoppers::new(),
             fires: Fires::new(),
             later: Later::new(),
         }
@@ -370,6 +373,7 @@ pub struct Game<'a, F> {
     pub(crate) growth: Growth,
     pub flow: &'a mut Flow,
     pub campfires: &'a mut Campfires,
+    pub hoppers: &'a mut Hoppers,
     pub(crate) fires: &'a mut Fires,
     pub(crate) later: &'a mut Later,
     pub(crate) sleepers: Sleepers,
@@ -399,6 +403,7 @@ impl<'a, F: Flash> Game<'a, F> {
             boats,
             blast,
             campfires,
+            hoppers,
             fires,
             later,
         } = parts;
@@ -408,6 +413,7 @@ impl<'a, F: Flash> Game<'a, F> {
         // If that fails, the furnaces go on once someone opens them.
         let _ = containers.restore(&mut world);
         let _ = campfires.restore(&mut world);
+        let _ = hoppers.restore(&mut world);
         let _ = boats.restore(&mut world.edits);
         let _ = pile.restore(&mut world.edits);
         Self {
@@ -430,6 +436,7 @@ impl<'a, F: Flash> Game<'a, F> {
             growth: Growth::new(),
             flow,
             campfires,
+            hoppers,
             fires,
             later,
             sleepers: Sleepers::default(),
@@ -726,6 +733,7 @@ impl<'a, F: Flash> Game<'a, F> {
         }
         result = result.and(self.sleep());
         result = result.and(self.let_fall()).and(self.burn());
+        result = result.and(self.move_items());
         result = result.and(self.cook()).and(self.go_on());
         result = result.and(self.go_on_burning());
         result = result.and(self.flow());
@@ -829,24 +837,20 @@ impl<'a, F: Flash> Game<'a, F> {
     fn open(&mut self, slot: usize, at: Pos, kind: Kind) -> Result<(), Failed> {
         self.close(slot)?;
         let state = self.world.block(at);
-        let other = blocks::direction_of_other_half(state).map(|side| at.next(side));
-        let other = other.filter(|&other| {
-            let same = Block::of(state).is(Block::of(self.world.block(other)));
-            kind == Kind::Chest && same
-        });
-        let is_covered = [Some(at), other].into_iter().flatten().any(|at| {
+        if kind == Kind::Hopper
+            && !self.note_hopper(at)?
+            && let Some(player) = &mut self.players[slot]
+        {
+            player.hint = Some("Too many hoppers are working already");
+        }
+        let halves = self.halves(at, state, kind);
+        let is_covered = [Some(halves.0), halves.1].into_iter().flatten().any(|at| {
             let above = self.world.block(at.next(Direction::Up));
             kind.has_lid() && Block::of(above).has(flags::OPAQUE)
         });
         if is_covered {
             return Ok(());
         }
-        // The right half holds the upper rows.
-        let is_right = Block::of(state).get(state, Property::Chest) == Some(2);
-        let halves = match other {
-            Some(other) if !is_right => (other, Some(at)),
-            other => (at, other),
-        };
         let Some(player) = &mut self.players[slot] else {
             return Ok(());
         };
@@ -863,6 +867,21 @@ impl<'a, F: Flash> Game<'a, F> {
         (self.containers).show(&opened, |slot, stack| inventory.set_shelf(slot, stack));
         self.move_lid(&opened, true);
         Ok(())
+    }
+
+    /// The block, or the two halves of a double chest. The right one holds the upper rows.
+    #[inline(never)]
+    pub(crate) fn halves(&mut self, at: Pos, state: u16, kind: Kind) -> (Pos, Option<Pos>) {
+        let other = blocks::direction_of_other_half(state).map(|side| at.next(side));
+        let other = other.filter(|&other| {
+            let same = Block::of(state).is(Block::of(self.world.block(other)));
+            kind == Kind::Chest && same
+        });
+        let is_right = Block::of(state).get(state, Property::Chest) == Some(2);
+        match other {
+            Some(other) if !is_right => (other, Some(at)),
+            other => (at, other),
+        }
     }
 
     /// Closes a player's window, and stores what was in it.
@@ -1780,6 +1799,9 @@ impl<'a, F: Flash> Game<'a, F> {
             }
             if self.campfires.note(at, state) {
                 self.clear_campfire(at)?;
+            }
+            if is_hopper(state) && !is_hopper(old) {
+                self.note_hopper(at)?;
             }
             if is_sign(old) && !Block::of(old).is(Block::of(state)) {
                 self.world.edits.forget(contents(at))?;

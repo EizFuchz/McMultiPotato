@@ -12,6 +12,7 @@ use crate::{
         ids::{block, item, registry::*},
         recipes::COOKED,
     },
+    hoppers,
     inventory::{Stack, Window},
     items::Item,
     potions::{brew, most_damage},
@@ -54,6 +55,7 @@ pub enum Kind {
     Chest,
     EnderChest,
     Barrel,
+    Hopper,
     Furnace,
     BlastFurnace,
     Smoker,
@@ -71,6 +73,7 @@ impl Kind {
             block::GRINDSTONE => Self::Grindstone,
             block::ENDER_CHEST => Self::EnderChest,
             block::BARREL => Self::Barrel,
+            block::HOPPER => Self::Hopper,
             block::FURNACE => Self::Furnace,
             block::BLAST_FURNACE => Self::BlastFurnace,
             block::SMOKER => Self::Smoker,
@@ -192,8 +195,11 @@ impl Opened {
             Kind::SmithingTable => Window::Smithing,
             Kind::Anvil => Window::Anvil,
             Kind::Grindstone => Window::Grindstone,
+            Kind::Hopper => Window::Chest {
+                slots: hoppers::SLOTS as u8,
+            },
             Kind::Chest | Kind::EnderChest | Kind::Barrel => Window::Chest {
-                rows: if self.other.is_some() { 6 } else { 3 },
+                slots: (CHEST_SLOTS * self.blocks().count()) as u8,
             },
             kind => Window::Furnace(kind),
         }
@@ -211,6 +217,7 @@ impl Opened {
             Kind::Chest => (MENU_CHEST, "container.chest"),
             Kind::EnderChest => (MENU_CHEST, "container.enderchest"),
             Kind::Barrel => (MENU_CHEST, "container.barrel"),
+            Kind::Hopper => (MENU_HOPPER, "container.hopper"),
             Kind::Furnace => (MENU_FURNACE, "container.furnace"),
             Kind::BlastFurnace => (MENU_BLAST_FURNACE, "container.blast_furnace"),
             Kind::Smoker => (MENU_SMOKER, "container.smoker"),
@@ -233,7 +240,7 @@ impl Opened {
 
     fn slots(&self) -> usize {
         match self.window() {
-            Window::Chest { rows } => 9 * usize::from(rows),
+            Window::Chest { slots } => slots.into(),
             Window::Furnace(kind) => kind.slots(),
             _ => 0,
         }
@@ -583,6 +590,70 @@ impl Containers {
         earned
     }
 
+    /// Copies what is in the first slots of a container, whether someone has it open or not.
+    #[inline(never)]
+    pub fn peek<F: Flash>(
+        &self,
+        edits: &mut Edits<F>,
+        at: Pos,
+        kind: Kind,
+        stacks: &mut [Stack],
+    ) -> Result<(), Failed> {
+        let key = contents(at);
+        let known = if kind.works() {
+            let furnace = self.furnace_at(at).and_then(|i| self.furnaces[i].as_ref());
+            furnace.map(|furnace| &furnace.stacks[..])
+        } else {
+            let mut chests = self.chests.iter().flatten();
+            let chest = chests.find(|chest| chest.key == key);
+            chest.map(|chest| &chest.stacks[..])
+        };
+        if let Some(known) = known {
+            for (stack, known) in stacks.iter_mut().zip(known) {
+                *stack = *known;
+            }
+            return Ok(());
+        }
+        let mut numbers = [0; CHEST_SLOTS * PARTS];
+        let numbers = &mut numbers[..stacks.len() * PARTS];
+        edits.load_numbers(key, numbers)?;
+        read_stacks(numbers, stacks);
+        Ok(())
+    }
+
+    /// Changes one slot of a container, whether someone has it open or not. Returns whether that
+    /// was possible, because only some furnaces can do something at the same time.
+    pub fn poke<F: Flash>(
+        &mut self,
+        edits: &mut Edits<F>,
+        at: Pos,
+        kind: Kind,
+        slot: usize,
+        new: Stack,
+    ) -> Result<bool, Failed> {
+        if kind.works() {
+            let Some(place) = self.open_furnace(edits, at, kind)? else {
+                return Ok(false);
+            };
+            if let Some(furnace) = &mut self.furnaces[place] {
+                let old = core::mem::replace(&mut furnace.stacks[slot], new);
+                if kind != Kind::BrewingStand && slot == INPUT && !old.is_like(new) {
+                    furnace.cooking = 0;
+                }
+            }
+        }
+        let key = contents(at);
+        let mut chests = self.chests.iter_mut().flatten();
+        if let Some(chest) = chests.find(|chest| chest.key == key) {
+            chest.stacks[slot] = new;
+        }
+        // Always at once, so that hardly anything gets lost or doubled when the power goes out.
+        let mut numbers = [0; PARTS];
+        write_stacks(&[new], &mut numbers);
+        edits.store_numbers(key, slot * PARTS, &numbers)?;
+        Ok(true)
+    }
+
     /// The numbers that the window of a furnace shows.
     pub fn progress(&self, opened: &Opened) -> Option<[u16; 4]> {
         self.furnaces[opened.furnace()?]
@@ -791,10 +862,14 @@ fn load_stacks<F: Flash>(edits: &mut Edits<F>, key: Chunk) -> Result<[Stack; CHE
     let mut numbers = [0; CHEST_SLOTS * PARTS];
     edits.load_numbers(key, &mut numbers)?;
     let mut stacks = [Stack::default(); CHEST_SLOTS];
+    read_stacks(&numbers, &mut stacks);
+    Ok(stacks)
+}
+
+fn read_stacks(numbers: &[u16], stacks: &mut [Stack]) {
     for (stack, numbers) in stacks.iter_mut().zip(numbers.as_chunks().0) {
         *stack = read_stack(numbers);
     }
-    Ok(stacks)
 }
 
 fn load_furnace<F: Flash>(edits: &mut Edits<F>, at: Pos, kind: Kind) -> Result<Furnace, Failed> {
@@ -811,8 +886,6 @@ fn load_furnace<F: Flash>(edits: &mut Edits<F>, at: Pos, kind: Kind) -> Result<F
         earned: progress[3].min(MOST_EARNED),
         is_new: false,
     };
-    for (stack, numbers) in furnace.stacks.iter_mut().zip(stacks.as_chunks().0) {
-        *stack = read_stack(numbers);
-    }
+    read_stacks(stacks, &mut furnace.stacks);
     Ok(furnace)
 }

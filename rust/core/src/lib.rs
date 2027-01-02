@@ -46,6 +46,7 @@ pub mod game;
 pub mod gear;
 pub mod growing;
 pub mod herds;
+pub mod hoppers;
 pub mod inventory;
 pub mod items;
 pub mod later;
