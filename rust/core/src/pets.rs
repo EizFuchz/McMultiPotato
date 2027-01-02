@@ -106,6 +106,7 @@ impl<F: Flash> Game<'_, F> {
                 false => SOUND_WOLF_PANT,
             },
             Species::Fox if mob.poses(pose::SLEEPS) => SOUND_FOX_SLEEP,
+            Species::Goat => mob.bleat(mob.species.traits().voice),
             Species::Cat if !is_tame => SOUND_CAT_STRAY_AMBIENT,
             Species::Cat if mob.is_in_love() => SOUND_CAT_PURR,
             Species::Cat if self.random.below(4) == 0 => SOUND_CAT_PURREOW,

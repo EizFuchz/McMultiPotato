@@ -10,11 +10,11 @@ use crate::{
     edits::{Edits, Failed, Flash, MAX_NUMBERS, kept},
     enchantments::{Enchantments, MOST, kind::MULTISHOT},
     generated::ids::{
-        item::ENCHANTED_BOOK,
+        item::{ENCHANTED_BOOK, GOAT_HORN},
         registry::{
             COMPONENT_CHARGED_PROJECTILES, COMPONENT_CUSTOM_NAME, COMPONENT_DAMAGE,
-            COMPONENT_ENCHANTMENTS, COMPONENT_GLINT, COMPONENT_POTION_CONTENTS,
-            COMPONENT_REPAIR_COST, COMPONENT_STORED_ENCHANTMENTS,
+            COMPONENT_ENCHANTMENTS, COMPONENT_GLINT, COMPONENT_INSTRUMENT,
+            COMPONENT_POTION_CONTENTS, COMPONENT_REPAIR_COST, COMPONENT_STORED_ENCHANTMENTS,
         },
     },
     inventory::Stack,
@@ -281,6 +281,9 @@ impl Stack {
         if self.damage == 0 {
         } else if holds_potion(self.item) {
             write_potion(self.damage, p);
+        } else if self.item == GOAT_HORN {
+            p.varint(COMPONENT_INSTRUMENT);
+            p.varint(self.damage.into());
         } else {
             p.varint(COMPONENT_DAMAGE);
             p.varint(self.damage.into());

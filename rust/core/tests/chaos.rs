@@ -127,6 +127,8 @@ const BUSY: &[u16] = &[
     HORSE_SPAWN_EGG,
     RABBIT_SPAWN_EGG,
     FOX_SPAWN_EGG,
+    GOAT_SPAWN_EGG,
+    GOAT_HORN,
     SWEET_BERRIES,
     CARROT,
     SADDLE,
@@ -369,6 +371,8 @@ impl Chaos {
             (Species::Chicken, WHEAT_SEEDS),
             (Species::Rabbit, CARROT),
             (Species::Fox, SWEET_BERRIES),
+            (Species::Goat, WHEAT),
+            (Species::Goat, BUCKET),
         ]);
         let feed: Vec<Step> = {
             let game = self.game.borrow();
@@ -384,7 +388,23 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(20) {
+        match self.random.below(21) {
+            20 => {
+                // Goats below a ledge, with someone to ram in front of a log.
+                let (x, y, z) = ground;
+                let target = self.one_of(&[SHEEP_SPAWN_EGG, ZOMBIE_SPAWN_EGG, GOAT_HORN]);
+                let ledge =
+                    [-1, 0, 1].map(|dz| [1, 2, 3].map(|dy| UseOn((x + 3, y + dy - 1, z + dz))));
+                [
+                    &[Hold(STONE)],
+                    &ledge.concat()[..],
+                    &[Hold(OAK_LOG), UseOn((x - 1, y, z)), Hold(GOAT_SPAWN_EGG)],
+                    &[UseOn((x + 1, y, z)), UseOn((x, y, z + 5)), Hold(target)],
+                    &[UseOn(ground), Say("gamemode survival"), GoTo(creature)],
+                    &vec![Wait; 6 * wait],
+                ]
+                .concat()
+            }
             19 => {
                 // Foxes with something to hunt, something to eat, or a roof to sleep under.
                 let (x, y, z) = ground;

@@ -3397,6 +3397,7 @@ pub mod registry {
     pub const COMPONENT_REPAIR_COST: i32 = 19;
     pub const COMPONENT_STORED_ENCHANTMENTS: i32 = 45;
     pub const COMPONENT_FIREWORKS: i32 = 71;
+    pub const COMPONENT_INSTRUMENT: i32 = 63;
     pub const COMPONENT_POTION_CONTENTS: i32 = 53;
     pub const DATA_CAMPFIRE: i32 = 32;
     pub const DATA_HANGING_SIGN: i32 = 8;
@@ -3428,6 +3429,7 @@ pub mod registry {
     pub const ENTITY_FIREWORK_ROCKET: i32 = 54;
     pub const ENTITY_FISHING_BOBBER: i32 = 160;
     pub const ENTITY_FOX: i32 = 55;
+    pub const ENTITY_GOAT: i32 = 63;
     pub const ENTITY_HORSE: i32 = 67;
     pub const ENTITY_HUSK: i32 = 68;
     pub const ENTITY_ITEM: i32 = 72;
@@ -3601,6 +3603,15 @@ pub mod registry {
     pub const SOUND_FOX_BITE: i32 = 654;
     pub const SOUND_FOX_EAT: i32 = 656;
     pub const SOUND_FOX_SLEEP: i32 = 659;
+    pub const SOUND_GOAT_AMBIENT: i32 = 739;
+    pub const SOUND_GOAT_EAT: i32 = 741;
+    pub const SOUND_GOAT_HORN_BREAK: i32 = 747;
+    pub const SOUND_GOAT_LONG_JUMP: i32 = 743;
+    pub const SOUND_GOAT_MILK: i32 = 744;
+    pub const SOUND_GOAT_PREPARE_RAM: i32 = 745;
+    pub const SOUND_GOAT_RAM_IMPACT: i32 = 746;
+    pub const SOUND_GOAT_SCREAMING_AMBIENT: i32 = 748;
+    pub const SOUND_GOAT_STEP: i32 = 756;
     pub const SOUND_HORSE_AMBIENT: i32 = 853;
     pub const SOUND_HORSE_ANGRY: i32 = 855;
     pub const SOUND_HORSE_ARMOR: i32 = 857;
@@ -3664,6 +3675,7 @@ pub mod registry {
     pub const SOUND_FIRECHARGE_USE: i32 = 630;
     pub const SOUND_FLINTANDSTEEL_USE: i32 = 646;
     pub const SOUND_GLOW_INK_SAC_USE: i32 = 729;
+    pub const SOUND_GOAT_HORN_SOUND_0: i32 = 845;
     pub const SOUND_HOE_TILL: i32 = 828;
     pub const SOUND_HONEYCOMB_WAX_ON: i32 = 843;
     pub const SOUND_INK_SAC_USE: i32 = 893;

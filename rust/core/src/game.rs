@@ -30,10 +30,14 @@ use crate::{
     generated::ids::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, ICE, SLIME_BLOCK, STONE, WATER},
         effect::{JUMP_BOOST, LEVITATION, SLOW_FALLING},
-        item::{BOW, BUCKET, CROSSBOW, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, LILY_PAD, TRIDENT},
+        item::{
+            BOW, BUCKET, CROSSBOW, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, GOAT_HORN, LILY_PAD,
+            TRIDENT,
+        },
         packet::play::clientbound,
         registry::{SOUND_GENERIC_BURN, SOUND_STONECUTTER_TAKE_RESULT},
     },
+    goats::TOOTS,
     growing::{Growth, is_near},
     hoppers::{Hoppers, is_hopper},
     inventory::{self, ARMOUR, Inventory, OTHER_HAND, RESULT, Stack, Thrown, Window},
@@ -1822,6 +1826,12 @@ impl<'a, F: Flash> Game<'a, F> {
             {
                 player.using = Some(using);
             }
+        } else if item == GOAT_HORN {
+            if self.toot(slot, stack)
+                && let Some(player) = &mut self.players[slot]
+            {
+                player.using = Some(using);
+            }
         } else if matches!(item, BOW | CROSSBOW) {
             if !survival || next_arrow(&player.inventory).is_some() {
                 player.using = Some(using);
@@ -1862,6 +1872,10 @@ impl<'a, F: Flash> Game<'a, F> {
             && (hand == OTHER_HAND || hand == player.inventory.hand(false));
         if !still_there {
             player.using = None;
+        } else if item == GOAT_HORN {
+            if self.ticks.wrapping_sub(since) >= TOOTS.into() {
+                player.using = None;
+            }
         } else if item == CROSSBOW {
             self.load_crossbow(slot, hand, since);
         } else if let Some(food) = &Item::of(item).food

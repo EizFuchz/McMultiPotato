@@ -363,6 +363,8 @@ pub struct Drive {
     pub flutters: bool,
     /// It goes up walls that are in its way.
     pub climbs: bool,
+    /// The air doesn't slow it down.
+    pub glides: bool,
 }
 
 /// Where a creature is and how it moves.
@@ -485,9 +487,13 @@ impl Motion {
             self.speed[1] = UP;
         }
         let sank = height - self.height();
-        self.speed[0] *= drag;
-        self.speed[2] *= drag;
-        self.speed[1] = (self.speed[1] - GRAVITY) * DRAG;
+        if drive.glides {
+            self.speed[1] -= GRAVITY;
+        } else {
+            self.speed[0] *= drag;
+            self.speed[2] *= drag;
+            self.speed[1] = (self.speed[1] - GRAVITY) * DRAG;
+        }
         if drive.flutters && !self.on_ground && self.speed[1] < 0.0 {
             self.speed[1] *= 0.6;
         }

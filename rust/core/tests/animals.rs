@@ -143,6 +143,9 @@ fn herds_live_where_they_like_it() {
                     ),
                     _ => matches!(below, block::GRASS_BLOCK | block::SNOWY_GRASS_BLOCK),
                 };
+                let is_on_mountain = below == block::SNOW_BLOCK
+                    && matches!(animal.species, Species::Goat | Species::Rabbit);
+                let is_home = is_home || is_on_mountain;
                 assert!(is_home, "{:?} on {below}", animal.species);
             }
         }
@@ -155,7 +158,7 @@ fn herds_live_where_they_like_it() {
         let count = kinds[species as usize];
         match species {
             Cat | IronGolem | SnowGolem => assert_eq!(count, 0, "nobody finds {species:?}"),
-            Fox => assert!(count > 0), // there is hardly any taiga here
+            Fox | Goat => assert!(count > 0), // there are few taigas and mountains here
             _ => assert!(count > 100, "{species:?}: {count}"),
         }
     }

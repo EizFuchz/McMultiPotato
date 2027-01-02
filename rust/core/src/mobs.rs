@@ -24,6 +24,7 @@ use crate::{
         packet::play::clientbound,
         registry::*,
     },
+    goats::{Deed, Plan},
     herds::{
         self, Climate, Home, NEW_BORN, Near, Record, Region, Species, lives_on, new_animal,
         region_of, species_in,
@@ -280,6 +281,20 @@ static FOX_TRAITS: Traits = Traits {
     ..ANIMAL
 };
 
+static GOAT_TRAITS: Traits = Traits {
+    kind: ENTITY_GOAT,
+    size: size(0.9, 1.3),
+    eyes: 1.105,
+    pace: 0.2,
+    flees: 2.0,
+    comes: 1.25,
+    follows: 1.25,
+    food: &[WHEAT],
+    voice: SOUND_GOAT_AMBIENT,
+    harm: 2.0,
+    ..ANIMAL
+};
+
 static ZOMBIE_TRAITS: Traits = Traits {
     kind: ENTITY_ZOMBIE,
     pace: 0.23,
@@ -410,6 +425,7 @@ impl Species {
             Self::Horse => &HORSE_TRAITS,
             Self::Rabbit => &RABBIT_TRAITS,
             Self::Fox => &FOX_TRAITS,
+            Self::Goat => &GOAT_TRAITS,
             Self::Zombie => &ZOMBIE_TRAITS,
             Self::Skeleton => &SKELETON_TRAITS,
             Self::Creeper => &CREEPER_TRAITS,
@@ -440,6 +456,7 @@ impl Species {
             Self::Horse => "horse",
             Self::Rabbit => "rabbit",
             Self::Fox => "fox",
+            Self::Goat => "goat",
             Self::Zombie => "zombie",
             Self::Skeleton => "skeleton",
             Self::Creeper => "creeper",
@@ -470,6 +487,7 @@ impl Species {
             Self::Horse => HORSE_SPAWN_EGG,
             Self::Rabbit => RABBIT_SPAWN_EGG,
             Self::Fox => FOX_SPAWN_EGG,
+            Self::Goat => GOAT_SPAWN_EGG,
             Self::Zombie => ZOMBIE_SPAWN_EGG,
             Self::Skeleton => SKELETON_SPAWN_EGG,
             Self::Creeper => CREEPER_SPAWN_EGG,
@@ -496,15 +514,15 @@ impl Species {
 
 /// A place close to an animal, or none. That takes less memory than a [`Pos`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Nearby(u32);
+pub struct Nearby(u32);
 
 impl Nearby {
-    const NONE: Self = Self(0);
+    pub(crate) const NONE: Self = Self(0);
     const SOME: u32 = 1 << 31;
     /// Bits for each coordinate.
     const BITS: u32 = 10;
 
-    fn new(at: Option<Pos>) -> Self {
+    pub(crate) fn new(at: Option<Pos>) -> Self {
         let part = |c: i32, i: u32| (c as u32 & ((1 << Self::BITS) - 1)) << (i * Self::BITS);
         at.map_or(Self::NONE, |Pos { x, y, z }| {
             Self(Self::SOME | part(x, 0) | part(y, 1) | part(z, 2))
@@ -638,7 +656,7 @@ pub struct Mob {
     /// lit it. For a zombie, for how many ticks it has hit a door. For an enderman, for how many
     /// ticks someone has looked at it, or its prey has been far away. For a witch, for how many
     /// more ticks it drinks. For a horse, how much it likes players. For a fox, half the ticks
-    /// until it wakes up, gets up or may fall asleep.
+    /// until it wakes up, gets up or may fall asleep. For a goat, the time until it jumps far.
     pub swell: u8,
     /// Whether lightning has hit a creeper. It explodes twice as strongly then.
     pub is_charged: bool,
@@ -675,8 +693,8 @@ pub struct Mob {
     /// Ticks until a chicken lays the next egg, or until a fish on land has no breath left. For a
     /// monster, how much the sun has worn out its helmet. For an enderman, ticks until daylight
     /// makes it forget its prey. For a horse, how far it has galloped. For a fox, ticks since it has
-    /// taken something into its mouth.
-    pub(crate) pause: u16,
+    /// taken something into its mouth. For a goat, ticks until it rams someone.
+    pub pause: u16,
     /// How long no player has been near, in ticks.
     pub(crate) idle: u16,
     /// Whether nothing around it hurts it. That stays so until it moves, or something changes.
@@ -697,6 +715,8 @@ pub struct Mob {
     pub(crate) jump_pause: u8,
     /// How many walks a rabbit still takes to get to the carrots that it has seen.
     pub(crate) hunger: u8,
+    /// Only for goats.
+    pub plan: Plan,
 }
 
 impl Mob {
@@ -748,6 +768,7 @@ impl Mob {
             tried: 0,
             jump_pause: 0,
             hunger: 0,
+            plan: Plan::NONE,
         };
         mob.shown.at = steps(&record.spot);
         mob.show();
@@ -792,15 +813,21 @@ impl Mob {
 
     pub fn size(&self) -> Size {
         let size = self.species.traits().size;
-        match self.is_young() {
+        let size = match self.is_young() {
             true if self.species.is_zombie() => self::size(0.49, 0.98),
             true if self.species == Species::Rabbit => self::size(0.24, 0.4),
             true if self.species == Species::Fox => self::size(0.36, 0.42),
+            true if self.species == Species::Goat => self::size(0.45, 0.65),
             true => Size {
                 half: size.half / 2.0,
                 height: size.height / 2.0,
             },
             false => size,
+        };
+        if self.is_flying() {
+            Plan::curl_up(size)
+        } else {
+            size
         }
     }
 
@@ -852,6 +879,11 @@ impl Mob {
 
     pub(crate) fn change_looks(&mut self) {
         self.shown.looks = self.shown.looks.wrapping_add(1);
+    }
+
+    /// Whether the way to where it wants to go isn't known yet.
+    pub(crate) fn is_searching(&self) -> bool {
+        self.wish != Nearby::NONE
     }
 
     pub(crate) fn is_going(&self) -> bool {
@@ -930,6 +962,7 @@ impl Mob {
         }
         match self.task {
             _ if self.is_posing() => 0.0,
+            _ if let Some(haste) = self.haste() => haste,
             Task::Flee => traits.flees,
             Task::Come { .. } => traits.comes,
             Task::Follow { .. } => traits.follows,
@@ -1024,6 +1057,7 @@ impl Mob {
             swims: paddles && self.motion.depth > 0.4,
             flutters: self.species == Species::Chicken,
             climbs: self.species == Species::Spider,
+            glides: self.is_flying(),
             ..Drive::default()
         };
         if let Some(way) = aside {
@@ -1364,6 +1398,7 @@ impl<F: Flash> Game<'_, F> {
                 Species::SnowGolem => self.thaw(mob)?,
                 Species::Horse => self.be_a_horse(mob, people)?,
                 Species::Fox => self.be_a_fox(mob)?,
+                Species::Goat => self.be_a_goat(mob, people)?,
                 _ => {}
             }
             if is_monster || matches!(mob.task, Task::Hunt(_)) {
@@ -1433,10 +1468,10 @@ impl<F: Flash> Game<'_, F> {
 
     /// What happens when an animal or a monster has fallen this far.
     pub(crate) fn come_down(&mut self, mob: &mut Mob, fallen: f32) -> Result<(), Failed> {
-        let safe = if mob.species == Species::Fox {
-            5.0
-        } else {
-            3.0
+        let safe = match mob.species {
+            Species::Fox => 5.0,
+            Species::Goat => 13.0,
+            _ => 3.0,
         };
         let is_light = matches!(mob.species, Species::Chicken | Species::Cat);
         if mob.species == Species::Horse {
@@ -1551,6 +1586,7 @@ impl<F: Flash> Game<'_, F> {
             species if species.is_pet() => self.sits(mob, people) || self.scents(mob),
             species if species.is_golem() => self.watch(mob),
             Species::Fox => self.mind(mob, people)?,
+            Species::Goat => mob.plan.deed != Deed::Nothing,
             _ => false,
         };
         if !is_busy {
@@ -1965,6 +2001,7 @@ impl<F: Flash> Game<'_, F> {
         let colours = [mob.coat.colour, other.colour];
         child.coat.colour = match mob.species {
             Species::Rabbit => self.looks_of_kitten(colours, &mob.motion.spot),
+            Species::Goat => self.looks_of_kid(colours),
             _ => self.mix(colours),
         };
         if self.random.below(2) == 1 {
@@ -2013,8 +2050,12 @@ impl<F: Flash> Game<'_, F> {
             Species::Horse => 0,
             species if species.is_monster() => 0,
             Species::Fox => 0,
+            Species::Goat => 0,
             _ => self.next_egg(),
         };
+        if mob.species == Species::Goat {
+            mob.rest_from_all(&mut self.random);
+        }
         self.mobs.list[place] = Some(mob);
     }
 
@@ -2388,7 +2429,7 @@ impl<F: Flash> Game<'_, F> {
                 (cooked(MUTTON, COOKED_MUTTON), 1, 2),
                 (wool, 1, i32::from(!mob.coat.sheared)),
             ],
-            Species::Wolf | Species::Fox => [(0, 0, 0); 2],
+            Species::Wolf | Species::Fox | Species::Goat => [(0, 0, 0); 2],
             Species::Cat => [(STRING, 0, 2), (0, 0, 0)],
             Species::IronGolem => [(POPPY, 0, 2), (IRON_INGOT, 3, 5)],
             Species::SnowGolem => [(SNOWBALL, 0, 15), (0, 0, 0)],
@@ -2552,8 +2593,13 @@ impl<F: Flash> Game<'_, F> {
         if mob.species == Species::Horse && self.groom(slot, other_hand, mob)? {
             return Ok(());
         }
-        if item == BUCKET && mob.species == Species::Cow && !mob.is_young() {
-            self.play(SOUND_COW_MILK, PLAYERS, at, 1.0, 1.0);
+        let gives_milk = matches!(mob.species, Species::Cow | Species::Goat) && !mob.is_young();
+        if item == BUCKET && gives_milk {
+            let sound = match mob.species {
+                Species::Goat => mob.bleat(SOUND_GOAT_MILK),
+                _ => SOUND_COW_MILK,
+            };
+            self.play(sound, PLAYERS, at, 1.0, 1.0);
             if !survival {
                 self.with_inventory(slot, |i, _| {
                     i.add(&mut Stack::new(MILK_BUCKET.into(), 1));
@@ -2592,6 +2638,9 @@ impl<F: Flash> Game<'_, F> {
                 let mixed = self.mix_horses(looks, [mob.build; 2]);
                 ([child.coat.colour, child.bond.variant], child.build) = mixed;
             }
+            if mob.species == Species::Goat {
+                child.coat.colour = self.looks_of_kid([mob.coat.colour; 2]);
+            }
             child.become_young();
             if mob.species == Species::Fox {
                 child.bond.owner = fan;
@@ -2612,6 +2661,10 @@ impl<F: Flash> Game<'_, F> {
             match mob.species {
                 Species::Pig => self.play(SOUND_PIG_EAT, NEUTRAL, at, EATING, 1.0),
                 Species::Fox => self.play(SOUND_FOX_EAT, NEUTRAL, at, 1.0, 1.0),
+                Species::Goat => {
+                    let pitch = 0.8 + self.random.up_to(0.4);
+                    self.play(mob.bleat(SOUND_GOAT_EAT), NEUTRAL, at, 1.0, pitch);
+                }
                 _ => {}
             }
         } else {

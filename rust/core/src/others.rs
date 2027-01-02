@@ -1045,6 +1045,23 @@ fn write_swirls(kinds: impl Iterator<Item = u8>, p: &mut Writer) {
     }
 }
 
+/// Goats show whether they jump, how they sound, and which horns they have.
+fn write_goat(mob: &Mob, p: &mut Writer) {
+    use crate::goats::looks;
+    const POSES: u8 = 20;
+    const JUMPS_FAR: u8 = 6;
+    p.put(&[POSE, POSES, if mob.is_flying() { JUMPS_FAR } else { 0 }]);
+    let looks = mob.coat.colour;
+    let parts = [
+        mob.screams(),
+        looks & looks::NO_LEFT_HORN == 0,
+        looks & looks::NO_RIGHT_HORN == 0,
+    ];
+    for (number, part) in (18..).zip(parts) {
+        p.put(&[number, 8, part.into()]);
+    }
+}
+
 fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
     // Each value has a number and a type.
     const FLAGS: [u8; 2] = [0, 0];
@@ -1107,6 +1124,7 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
             Species::Horse => write_horse(mob, p),
             Species::Fox => p.put(&[18, 1, mob.bond.variant, 19, 0, mob.soaked]),
             Species::Rabbit => p.put(&[RABBIT_KIND[0], RABBIT_KIND[1], coat.colour]),
+            Species::Goat => write_goat(mob, p),
             Species::Zombie | Species::Husk | Species::Drowned => {
                 p.put(&YOUNG);
                 p.bool(mob.is_young());

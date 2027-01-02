@@ -180,6 +180,10 @@ pub struct Stance {
     pub(crate) threw_pearl: Option<u32>,
     /// Whether the client doesn't know that yet.
     pub has_thrown_pearl: bool,
+    /// When the player blew a horn for the last time, and whether the client doesn't know yet that
+    /// it has to wait for the next time.
+    pub(crate) tooted: Option<u32>,
+    pub has_tooted: bool,
     /// Whether the player's arrow has hit another player, which only they hear.
     pub has_hit: bool,
     /// The last movement, and when it was.

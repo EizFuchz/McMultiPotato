@@ -17,8 +17,8 @@ use crate::{
             block::{AIR, CAULDRON, COARSE_DIRT, DIRT, MUD, ROOTED_DIRT, WATER, WATER_CAULDRON},
             effect::{INSTANT_DAMAGE, INSTANT_HEALTH, LUCK},
             item::{
-                BLAZE_POWDER, DRAGON_BREATH, GLASS_BOTTLE, GUNPOWDER, LINGERING_POTION, POTION,
-                SPLASH_POTION, TIPPED_ARROW,
+                BLAZE_POWDER, DRAGON_BREATH, GLASS_BOTTLE, GOAT_HORN, GUNPOWDER, LINGERING_POTION,
+                POTION, SPLASH_POTION, TIPPED_ARROW,
             },
             registry::{
                 COMPONENT_POTION_CONTENTS, DAMAGE_INDIRECT_MAGIC, PARTICLE_SPLASH,
@@ -27,6 +27,7 @@ use crate::{
         },
         potions::{BREWS, POTIONS},
     },
+    goats,
     inventory::Stack,
     items::{Given, Item},
     mobs::{Mob, NEUTRAL},
@@ -74,9 +75,10 @@ pub fn holds_potion(item: u16) -> bool {
 
 /// The highest number that [`Stack::damage`] can have for an item.
 pub fn most_damage(item: u16) -> u16 {
-    match holds_potion(item) {
-        true => POTIONS.len() as u16,
-        false => Item::of(item).durability.saturating_sub(1),
+    match item {
+        GOAT_HORN => goats::KINDS,
+        _ if holds_potion(item) => POTIONS.len() as u16,
+        _ => Item::of(item).durability.saturating_sub(1),
     }
 }
 

@@ -50,6 +50,7 @@ pub mod flowing;
 pub mod foxes;
 pub mod game;
 pub mod gear;
+pub mod goats;
 pub mod golems;
 pub mod growing;
 pub mod herds;

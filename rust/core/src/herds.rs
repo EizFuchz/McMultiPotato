@@ -13,6 +13,7 @@ use crate::{
     foxes,
     game::MAX_PLAYERS,
     generated::ids::block::{GRASS_BLOCK, SAND, SNOW_BLOCK, SNOWY_GRASS_BLOCK},
+    goats,
     horses::{self, Build},
     math::Turn,
     mining::Random,
@@ -52,6 +53,7 @@ pub enum Species {
     Horse,
     Rabbit,
     Fox,
+    Goat,
     Zombie,
     Skeleton,
     Creeper,
@@ -73,7 +75,7 @@ pub enum Species {
 
 impl Species {
     /// Everything that is stored. The order decides about the numbers.
-    pub const ANIMALS: [Self; 11] = [
+    pub const ANIMALS: [Self; 12] = [
         Self::Chicken,
         Self::Cow,
         Self::Pig,
@@ -85,6 +87,7 @@ impl Species {
         Self::Horse,
         Self::Rabbit,
         Self::Fox,
+        Self::Goat,
     ];
     pub const MONSTERS: [Self; 10] = [
         Self::Zombie,
@@ -162,7 +165,7 @@ pub struct Coat {
     pub climate: Climate,
     /// Of the wool of a sheep or the collar of a pet. The numbers are the same as for dyes. For
     /// golems, whether a player has built them. Horses and rabbits have colours of their own. For
-    /// foxes, what is in their mouth.
+    /// foxes, what is in their mouth, and for goats, their [`looks`](crate::goats::looks).
     pub colour: u8,
     /// Whether a sheep has no wool, or a snow golem no head.
     pub sheared: bool,
@@ -244,6 +247,9 @@ impl Record {
         }
         if self.species == Species::Fox {
             (self.bond.owner, self.coat.colour) = (0, 0);
+        }
+        if self.species == Species::Goat {
+            self.coat.colour &= goats::looks::SCREAMS;
         }
         self.health = pets::most_health(self.species, &self.bond, &self.build);
     }
@@ -592,7 +598,10 @@ pub fn new_animal(species: Species, land: Kind, spot: Spot, random: &mut Random)
     if species == Species::Fox {
         [coat.colour, bond.variant] = foxes::new_looks(land, random);
     }
-    Record {
+    if species == Species::Goat {
+        coat.colour = goats::new_looks(random);
+    }
+    let mut animal = Record {
         species,
         coat,
         bond,
@@ -601,7 +610,11 @@ pub fn new_animal(species: Species, land: Kind, spot: Spot, random: &mut Random)
         yaw: Turn(random.below(1 << 16) as u16),
         health: pets::most_health(species, &bond, &build),
         age: if random.below(20) == 0 { NEW_BORN } else { 0 },
+    };
+    if species == Species::Goat && animal.age < 0 {
+        animal.coat.colour &= goats::looks::SCREAMS; // it has both horns
     }
+    animal
 }
 
 /// How many of a species come together.
@@ -609,6 +622,7 @@ pub fn size(species: Species, random: &mut Random) -> usize {
     match species {
         Species::Rabbit => 2 + random.below(2) as usize,
         Species::Fox => 2 + random.below(3) as usize,
+        Species::Goat => 1 + random.below(3) as usize,
         _ => HERD,
     }
 }
@@ -626,6 +640,12 @@ pub fn species_in(kind: Kind, random: &mut Random) -> Option<Species> {
         // Rabbits, and now and then camels or polar bears.
         Kind::Desert => return (random.below(13) < 12).then_some(Species::Rabbit),
         Kind::SnowyPlains => return (random.below(11) < 10).then_some(Species::Rabbit),
+        Kind::Peaks => {
+            return Some(match random.below(9) {
+                0..5 => Species::Goat,
+                _ => Species::Rabbit,
+            });
+        }
         _ => return None,
     };
     match random.below(40 + others) {
@@ -647,7 +667,8 @@ pub fn species_in(kind: Kind, random: &mut Random) -> Option<Species> {
 pub fn lives_on(species: Species, ground: u16) -> bool {
     match ground {
         GRASS_BLOCK | SNOWY_GRASS_BLOCK => true,
-        SAND | SNOW_BLOCK => species == Species::Rabbit,
+        SAND => species == Species::Rabbit,
+        SNOW_BLOCK => matches!(species, Species::Rabbit | Species::Goat),
         _ => false,
     }
 }

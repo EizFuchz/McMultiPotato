@@ -39,6 +39,7 @@ use crate::{
             },
         },
     },
+    goats::TOOTS,
     inventory::{CURSOR, Click, Inventory, RESULT, SLOTS, Stack, Window},
     items::Item,
     others::{
@@ -1265,6 +1266,13 @@ impl Play {
                 p.varint(PEARL_PAUSE.into());
             });
         }
+        if core::mem::take(&mut player.stance.has_tooted) {
+            out.packet(true, |p| {
+                p.varint(COOLDOWN);
+                p.string("minecraft:goat_horn");
+                p.varint(TOOTS.into());
+            });
+        }
         if core::mem::take(&mut player.stance.has_hit) {
             out.packet(true, |p| {
                 const HIT: u8 = 6;
@@ -1666,6 +1674,7 @@ fn read_stack(packet: &mut Reader) -> Option<(Stack, Extra)> {
         let mut value = Reader(packet.take(size)?);
         let damage = match kind {
             registry::COMPONENT_DAMAGE if !holds_potion(stack.item) => value.varint(),
+            registry::COMPONENT_INSTRUMENT if stack.item == item::GOAT_HORN => value.varint(),
             registry::COMPONENT_POTION_CONTENTS if holds_potion(stack.item) => {
                 read_potion(&mut value).map(i32::from)
             }
@@ -1710,7 +1719,9 @@ impl Guess {
             let kind = packet.varint()?;
             let is_damage = matches!(
                 kind,
-                registry::COMPONENT_DAMAGE | registry::COMPONENT_POTION_CONTENTS
+                registry::COMPONENT_DAMAGE
+                    | registry::COMPONENT_INSTRUMENT
+                    | registry::COMPONENT_POTION_CONTENTS
             );
             guess.is_damaged |= is_damage;
             guess.is_special |= !is_damage;
