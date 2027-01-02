@@ -30,7 +30,7 @@ use crate::{
     generated::ids::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, ICE, SLIME_BLOCK, STONE, WATER},
         effect::{JUMP_BOOST, LEVITATION, SLOW_FALLING},
-        item::{BOW, BUCKET, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, LILY_PAD, TRIDENT},
+        item::{BOW, BUCKET, CROSSBOW, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, LILY_PAD, TRIDENT},
         packet::play::clientbound,
         registry::{SOUND_GENERIC_BURN, SOUND_STONECUTTER_TAKE_RESULT},
     },
@@ -1757,9 +1757,11 @@ impl<'a, F: Flash> Game<'a, F> {
             return Ok(());
         };
         let hand = player.inventory.hand(other_hand);
-        let item = player.inventory.get(hand).item;
+        let stack = player.inventory.get(hand);
+        let item = stack.item;
         let survival = player.mode == Mode::Survival;
         match item {
+            CROSSBOW if stack.is_loaded() => return self.shoot_crossbow(slot, hand),
             BUCKET => return self.fill_bucket(slot, hand),
             GLASS_BOTTLE => return self.fill_bottle(slot, hand),
             LILY_PAD | FROGSPAWN => return self.put_on_water(slot, hand),
@@ -1801,7 +1803,7 @@ impl<'a, F: Flash> Game<'a, F> {
             {
                 player.using = Some(using);
             }
-        } else if item == BOW {
+        } else if matches!(item, BOW | CROSSBOW) {
             if !survival || next_arrow(&player.inventory).is_some() {
                 player.using = Some(using);
             }
@@ -1841,6 +1843,8 @@ impl<'a, F: Flash> Game<'a, F> {
             && (hand == OTHER_HAND || hand == player.inventory.hand(false));
         if !still_there {
             player.using = None;
+        } else if item == CROSSBOW {
+            self.load_crossbow(slot, hand, since);
         } else if let Some(food) = &Item::of(item).food
             && self.ticks.wrapping_sub(since) >= food.ticks.into()
         {

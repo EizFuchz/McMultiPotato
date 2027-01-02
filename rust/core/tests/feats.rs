@@ -227,7 +227,10 @@ fn clients_learn_what_players_have_done() {
 
 #[test]
 fn returning_players_get_everything_at_once() {
-    let site = Site::new();
+    let mut site = Site::new();
+    for slot in 9..45 {
+        site.give(slot, DIRT, 64);
+    }
     site.game.borrow_mut().players[0].as_mut().unwrap().feats = (1 << FEATS.len()) - 1;
     site.game.borrow_mut().leave(0);
     let mut client = TestClient::on(&site.game, "Tester_1");

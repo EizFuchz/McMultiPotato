@@ -193,13 +193,8 @@ impl<F: Flash> Game<'_, F> {
         };
         let mut at = tnt.spot;
         at.rise(MIDDLE);
-        let foe = Foe {
-            id,
-            who,
-            at,
-            disarms: false,
-        };
-        self.explode(STRENGTH, &foe).map(|()| false)
+        self.explode(STRENGTH, &Foe::new(id, who, at))
+            .map(|()| false)
     }
 
     /// Lets an explosion throw everything that flies or burns, and destroy what lies around.

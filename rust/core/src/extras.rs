@@ -6,17 +6,20 @@
 
 use crate::{
     bytes::{Put, Reader, Writer, nbt},
+    crossbows,
     edits::{Edits, Failed, Flash, MAX_NUMBERS, kept},
-    enchantments::{Enchantments, MOST},
+    enchantments::{Enchantments, MOST, kind::MULTISHOT},
     generated::ids::{
         item::ENCHANTED_BOOK,
         registry::{
-            COMPONENT_CUSTOM_NAME, COMPONENT_DAMAGE, COMPONENT_ENCHANTMENTS, COMPONENT_GLINT,
+            COMPONENT_CHARGED_PROJECTILES, COMPONENT_CUSTOM_NAME, COMPONENT_DAMAGE,
+            COMPONENT_ENCHANTMENTS, COMPONENT_GLINT, COMPONENT_POTION_CONTENTS,
             COMPONENT_REPAIR_COST, COMPONENT_STORED_ENCHANTMENTS,
         },
     },
     inventory::Stack,
-    potions::{holds_potion, write_potion},
+    potions::{holds_potion, read_potion, write_potion},
+    shots::{Tip, is_arrow},
 };
 
 /// One more than the highest number. It has to fit beside an item and its count.
@@ -25,7 +28,12 @@ pub(crate) const EXTRA_BITS: u32 = 12;
 /// How many places are looked through for one that is equal or free.
 const TRIES: u32 = 32;
 
-/// The numbers of an entry: whether it is there, the enchantments, the cost, and the name.
+/// The numbers of loaded crossbows have these bits, and no others do. So everyone can see that
+/// without looking into the table.
+pub(crate) const LOADED: u16 = 0b1110;
+
+/// The numbers of an entry: whether it is there and what is loaded, the enchantments, the cost, and
+/// the name.
 const NUMBERS: usize = MAX_NUMBERS / PER_CHUNK as usize;
 const PER_CHUNK: u32 = 4;
 const COST: usize = 1 + MOST;
@@ -40,6 +48,8 @@ pub struct Extra {
     pub enchantments: Enchantments,
     /// How many levels an anvil wants because of what was done to it before.
     pub repair_cost: u16,
+    /// What a crossbow shoots next, as a number for [`Tip::loaded`]. 0 if it isn't loaded.
+    pub loaded: u8,
     /// Ends with zeros.
     name: [u8; NAME_BYTES],
 }
@@ -49,6 +59,7 @@ impl Default for Extra {
         Self {
             enchantments: Enchantments::default(),
             repair_cost: 0,
+            loaded: 0,
             name: [0; _],
         }
     }
@@ -78,7 +89,7 @@ impl Extra {
         if *self == Self::default() {
             return numbers;
         }
-        numbers[0] = 1;
+        numbers[0] = 1 | u16::from(self.loaded) << 1;
         for (number, (kind, level)) in numbers[1..].iter_mut().zip(self.enchantments.iter()) {
             *number = u16::from(level) << LEVEL_SHIFT | u16::from(kind);
         }
@@ -93,7 +104,10 @@ impl Extra {
     }
 
     fn from_numbers(numbers: &[u16; NUMBERS]) -> Self {
-        let mut extra = Self::default();
+        let mut extra = Self {
+            loaded: (numbers[0] >> 1) as u8,
+            ..Self::default()
+        };
         for number in numbers[1..COST].iter().filter(|number| **number != 0) {
             let level = (number >> LEVEL_SHIFT) as u8;
             extra.enchantments.set((number & 63) as u8, level);
@@ -113,6 +127,22 @@ impl Extra {
 fn place_of(number: u32) -> ((i32, i32), usize) {
     let chunk = (kept::EXTRAS_X, (number / PER_CHUNK) as i32);
     (chunk, (number % PER_CHUNK) as usize * NUMBERS)
+}
+
+/// One of the numbers that something special can have. Odd ones are enchanted.
+fn number_for(hash: u32, extra: &Extra) -> u32 {
+    /// Of 16 numbers, two are for loaded crossbows, see [`LOADED`].
+    const ROUND: u32 = 16;
+    const OTHERS: u32 = 7;
+    let rounds = ENTRIES / ROUND;
+    let number = match extra.loaded {
+        0 => {
+            let number = hash % (rounds * OTHERS);
+            number / OTHERS * ROUND + number % OTHERS * 2
+        }
+        _ => hash % rounds * ROUND + u32::from(LOADED),
+    };
+    number | u32::from(!extra.enchantments.is_empty())
 }
 
 impl<F: Flash> Edits<'_, F> {
@@ -149,9 +179,7 @@ impl<F: Flash> Edits<'_, F> {
         };
         let hash = new.iter().fold(0x811C_9DC5, mix);
         for i in 0..TRIES {
-            // Odd ones are enchanted.
-            let is_enchanted = u32::from(!extra.enchantments.is_empty());
-            let number = (hash.wrapping_add(i) % (ENTRIES / 2)) << 1 | is_enchanted;
+            let number = number_for(hash.wrapping_add(i), extra);
             if number == 0 {
                 continue;
             }
@@ -182,6 +210,11 @@ impl Stack {
         self.extra & 1 != 0
     }
 
+    /// Whether it is a loaded crossbow.
+    pub fn is_loaded(self) -> bool {
+        self.extra & LOADED == LOADED
+    }
+
     /// Writes it with everything that is special about it.
     pub fn write_with(self, extra: &Extra, p: &mut Writer) {
         p.varint(self.count.into());
@@ -195,6 +228,7 @@ impl Stack {
             !enchantments.is_empty(),
             extra.repair_cost > 0,
             !extra.name().is_empty(),
+            extra.loaded > 0,
         ];
         // How many things are added, and how many are removed.
         p.put(&[parts.iter().filter(|part| **part).count() as u8, 0]);
@@ -218,21 +252,28 @@ impl Stack {
             p.varint(COMPONENT_CUSTOM_NAME);
             p.text(&[extra.name()]);
         }
+        if extra.loaded > 0 {
+            let count = crossbows::arrows(enchantments.level(MULTISHOT));
+            write_arrows(Tip::loaded(extra.loaded).item(), count, p);
+        }
     }
 
-    /// Writes it for others, who can only see whether it is enchanted.
+    /// Writes it for others, who can only see whether it is enchanted, and whether it is loaded.
     pub fn write(self, p: &mut Writer) {
         p.varint(self.count.into());
         if self.is_empty() {
             return;
         }
         p.varint(self.item.into());
-        let parts = u8::from(self.damage > 0) + u8::from(self.is_enchanted());
-        p.put(&[parts, 0]);
+        let parts = [self.damage > 0, self.is_enchanted(), self.is_loaded()];
+        p.put(&[parts.iter().filter(|part| **part).count() as u8, 0]);
         self.write_damage(p);
         if self.is_enchanted() {
             p.varint(COMPONENT_GLINT);
             p.u8(1);
+        }
+        if self.is_loaded() {
+            write_arrows(Tip::Plain.item(), 1, p);
         }
     }
 
@@ -245,6 +286,30 @@ impl Stack {
             p.varint(self.damage.into());
         }
     }
+}
+
+/// Writes what a crossbow is loaded with.
+fn write_arrows(arrow: Stack, count: u8, p: &mut Writer) {
+    p.varint(COMPONENT_CHARGED_PROJECTILES);
+    p.u8(count);
+    for _ in 0..count {
+        p.varint(arrow.item.into());
+        p.u8(1);
+        p.put(&[u8::from(arrow.damage > 0), 0]);
+        arrow.write_damage(p);
+    }
+}
+
+/// Reads what a crossbow is loaded with. Everything but arrows is left out.
+fn read_arrow(value: &mut Reader) -> Option<Stack> {
+    let count = value.varint()?;
+    let item = u16::try_from((count > 0).then(|| value.varint())??).ok()?;
+    let mut arrow = Stack::one(is_arrow(item).then_some(item)?);
+    let (_, added, _) = (value.varint()?, value.varint()?, value.varint()?);
+    if holds_potion(item) && added > 0 && value.varint()? == COMPONENT_POTION_CONTENTS {
+        arrow.damage = read_potion(value).unwrap_or(0);
+    }
+    Some(arrow)
 }
 
 /// Reads what a client says about one of the things here, and ignores all others.
@@ -260,6 +325,9 @@ pub fn read(kind: i32, value: &mut Reader, extra: &mut Extra) -> Option<()> {
         }
         COMPONENT_REPAIR_COST => {
             extra.repair_cost = value.varint()?.clamp(0, (1 << BITS) - 1) as u16;
+        }
+        COMPONENT_CHARGED_PROJECTILES => {
+            extra.loaded = read_arrow(value).map_or(0, |arrow| Tip::of(arrow).load());
         }
         // Names with colours or other extras are left out.
         COMPONENT_CUSTOM_NAME if value.u8()? == nbt::STRING => {
@@ -284,6 +352,7 @@ mod tests {
         extra.enchantments.set(SHARPNESS, 255);
         extra.enchantments.set(MENDING, 1);
         extra.repair_cost = 31;
+        extra.loaded = Tip::Potion(44).load();
         extra.set_name("Größtes Schwert \u{1F5E1}");
         assert_eq!(extra.name(), "Größtes Schwert \u{1F5E1}");
         let numbers = extra.numbers();

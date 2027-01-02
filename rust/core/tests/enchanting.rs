@@ -524,3 +524,53 @@ fn write_works() {
     }
     std::fs::write(std::env::var("WORKS").unwrap(), lines).unwrap();
 }
+
+/// Opens the large chest in the south of the player. Returns the number of the window.
+fn open_chest(site: &mut Site) -> (i32, Vec<Packet>) {
+    let at = site.beside(0, 1, 1);
+    site.client.click(at, 2, [0.5, 0.5, 0.0]);
+    let told = site.client.read();
+    let mut screen = find(&told, clientbound::OPEN_SCREEN).unwrap();
+    (screen.varint().unwrap(), told)
+}
+
+#[test]
+fn a_chest_full_of_special_things_arrives_in_parts() {
+    let mut site = Site::new();
+    site.give(HAND, CHEST, 2);
+    for dx in 0..2 {
+        let floor = site.beside(dx, 0, 1);
+        site.client.click(floor, 1, [0.5, 1.0, 0.5]);
+    }
+    let fill = |site: &mut Site| {
+        for slot in 9..45 {
+            let mut extra = Extra::default();
+            for kind in [PROTECTION, UNBREAKING, MENDING, THORNS] {
+                extra.enchantments.set(kind, 1 + slot as u8 % 2);
+            }
+            extra.set_name(&"The best of all ".repeat(4));
+            let mut game = site.game.borrow_mut();
+            let stack = Stack::one(DIAMOND_CHESTPLATE);
+            let stack = game.world.edits.with_extra(stack, &extra).unwrap();
+            let player = game.players[0].as_mut().unwrap();
+            player.inventory.put(slot, stack.unwrap());
+        }
+    };
+    for _ in 0..2 {
+        fill(&mut site);
+        let (number, _) = open_chest(&mut site);
+        for slot in 54..90 {
+            click(&mut site.client, [number, 0], (slot, 0, 1), &[], (0, 0));
+        }
+        site.client.write(sb::CONTAINER_CLOSE, |p| p.varint(number));
+        site.client.read();
+    }
+    fill(&mut site);
+    let (_, told) = open_chest(&mut site);
+    assert!(!site.client.closed, "the client was thrown out");
+    let slots = told
+        .iter()
+        .filter(|p| p.0 == clientbound::CONTAINER_SET_SLOT);
+    let named = slots.filter(|p| p.1.windows(8).any(|part| part == b"The best"));
+    assert!(named.count() >= 54);
+}

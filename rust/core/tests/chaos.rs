@@ -195,6 +195,8 @@ enum Step {
     /// One of the other actions, such as letting go of a bow.
     Do(i32),
     Run,
+    /// Falls nearly to the ground.
+    Fall,
     Steer,
     Sneak(bool),
     /// Clicks on something in the open window.
@@ -369,6 +371,10 @@ impl Chaos {
                     BOW,
                     TRIDENT,
                     TRIDENT,
+                    CROSSBOW,
+                    CROSSBOW,
+                    MACE,
+                    MACE,
                     FISHING_ROD,
                 ]);
                 let mut plan = vec![Arm(tool)];
@@ -378,6 +384,11 @@ impl Chaos {
                         BOW | TRIDENT | FISHING_ROD => {
                             vec![Use(0.0), Wait, Wait, Wait, Wait, Do(RELEASE)]
                         }
+                        CROSSBOW => {
+                            let load = [[Use(0.0)].as_slice(), &[Wait; 16], &[Do(RELEASE)]];
+                            [load.concat(), vec![Use(10.0), Wait]].concat()
+                        }
+                        MACE => vec![GoTo(creature), Fall, Hit(creature), Wait, Wait, Wait],
                         DIAMOND_SPEAR => vec![GoTo(creature), Wait, Wait, Do(STAB)],
                         DIAMOND_PICKAXE | DIAMOND_SHOVEL => {
                             vec![Dig(START_DIGGING, at), Wait, Wait, Dig(FINISH, at)]
@@ -532,6 +543,7 @@ impl Chaos {
                 };
                 player.inventory.select(0);
                 player.inventory.put(9, Stack::new(ARROW.into(), 16));
+                player.inventory.put(45, Stack::one(TOTEM_OF_UNDYING));
                 let things = [
                     (5, DIAMOND_HELMET),
                     (6, DIAMOND_CHESTPLATE),
@@ -592,6 +604,15 @@ impl Chaos {
                 p.varint(button);
             }),
             Step::Rename(name) => client.write(sb::RENAME_ITEM, |p| p.string(name)),
+            Step::Fall => {
+                let [x, y, z] = player.at;
+                for up in [f64::from(self.random.below(12)), 1.0] {
+                    client.write(sb::MOVE_PLAYER_POS, |p| {
+                        [x, y + up, z].iter().for_each(|&c| p.f64(c));
+                        p.u8(0);
+                    });
+                }
+            }
             Step::GoTo(_) | Step::Run => {
                 if let Some([x, y, z]) = place {
                     player.at = [x + 0.2, y, z];

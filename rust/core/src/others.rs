@@ -9,6 +9,7 @@ use crate::{
     drowned::SHAKES,
     effects,
     experience::{MAX_ORBS, Orb, Orbs},
+    extras::LOADED,
     falling::{Falling, FallingBlocks, MAX_FALLING},
     game::{MAX_PLAYERS, Player, pack},
     generated::ids::{
@@ -79,6 +80,9 @@ struct Known {
     mark: Option<Mark>,
 }
 
+/// The place of a flag in [`Seen::gear`].
+const LOADED_BIT: u32 = 14;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Seen {
     at: [i64; 3],
@@ -94,7 +98,7 @@ struct Seen {
     life: u8,
     /// See [`Player::use_flags`].
     uses: u8,
-    /// The items in the hands, then the armour from the boots up.
+    /// What is in the hands, then the armour from the boots up. See [`Seen::gear`].
     gear: [u16; 6],
 }
 
@@ -120,7 +124,24 @@ impl Seen {
                 HELMET + 1,
                 HELMET,
             ]
-            .map(|place| player.inventory.get(place).item),
+            .map(|place| Self::gear(player.inventory.get(place))),
+        }
+    }
+
+    /// Everything about an item that others see: the number, whether it is a loaded crossbow, and
+    /// whether it is enchanted.
+    fn gear(stack: Stack) -> u16 {
+        const { assert!(crate::generated::blocks::ITEMS.len() <= 1 << LOADED_BIT) };
+        let flags = u16::from(stack.is_loaded()) | u16::from(stack.is_enchanted()) << 1;
+        stack.item | flags << LOADED_BIT
+    }
+
+    /// The item as far as others see it.
+    fn stack(gear: u16) -> Stack {
+        let is_loaded = gear >> LOADED_BIT & 1;
+        Stack {
+            extra: (LOADED * is_loaded) | (gear >> (LOADED_BIT + 1)),
+            ..Stack::new((gear & ((1 << LOADED_BIT) - 1)).into(), 1)
         }
     }
 }
@@ -289,7 +310,7 @@ fn show_gear(id: i32, old: [u16; 6], now: [u16; 6], out: &mut Writer) {
         loop {
             let next = changed.next();
             p.u8(place as u8 | if next.is_some() { MORE } else { 0 });
-            Stack::new(now[place].into(), 1).write(p);
+            Seen::stack(now[place]).write(p);
             let Some(next) = next else { break };
             place = next;
         }
@@ -599,6 +620,7 @@ impl KnownShots {
                     const COLOUR: [u8; 2] = [11, 1];
                     const BURNS: [u8; 2] = [0, 0];
                     const CRITICAL: [u8; 2] = [8, 0];
+                    const PASSES: [u8; 2] = [9, 0];
                     const STUCK: [u8; 2] = [10, 8];
                     p.varint(SET_ENTITY_DATA);
                     p.varint(id);
@@ -610,6 +632,10 @@ impl KnownShots {
                     }
                     p.put(&CRITICAL);
                     p.bool(shot.critical);
+                    if shot.is_bolt {
+                        p.put(&PASSES);
+                        p.u8(shot.passes.saturating_sub(1));
+                    }
                     p.put(&STUCK);
                     p.bool(shot.stuck);
                     p.u8(0xFF); // the end

@@ -3358,6 +3358,7 @@ pub mod registry {
     pub const DAMAGE_IN_FIRE: i32 = 21;
     pub const DAMAGE_IN_WALL: i32 = 22;
     pub const DAMAGE_LAVA: i32 = 24;
+    pub const DAMAGE_MACE_SMASH: i32 = 26;
     pub const DAMAGE_MAGIC: i32 = 27;
     pub const DAMAGE_MOB_ATTACK: i32 = 28;
     pub const DAMAGE_LIGHTNING_BOLT: i32 = 25;
@@ -3386,6 +3387,7 @@ pub mod registry {
     pub const ATTRIBUTE_SNEAKING_SPEED: i32 = 31;
     pub const ATTRIBUTE_SUBMERGED_MINING_SPEED: i32 = 34;
     pub const ATTRIBUTE_WATER_MOVEMENT_EFFICIENCY: i32 = 37;
+    pub const COMPONENT_CHARGED_PROJECTILES: i32 = 51;
     pub const COMPONENT_CUSTOM_NAME: i32 = 6;
     pub const COMPONENT_DAMAGE: i32 = 3;
     pub const COMPONENT_ENCHANTMENTS: i32 = 13;
@@ -3463,6 +3465,7 @@ pub mod registry {
     pub const PARTICLE_ENTITY_EFFECT: i32 = 28;
     pub const PARTICLE_EXPLOSION: i32 = 29;
     pub const PARTICLE_FISHING: i32 = 38;
+    pub const PARTICLE_GUST: i32 = 33;
     pub const PARTICLE_POOF: i32 = 69;
     pub const PARTICLE_SMOKE: i32 = 72;
     pub const PARTICLE_SOUL: i32 = 51;
@@ -3601,6 +3604,7 @@ pub mod registry {
     pub const SOUND_TNT_PRIMED: i32 = 1627;
     pub const SOUND_WITCH_AMBIENT: i32 = 1778;
     pub const SOUND_WITCH_DRINK: i32 = 1781;
+    pub const SOUND_WIND_CHARGE_WIND_BURST: i32 = 1776;
     pub const SOUND_WITCH_THROW: i32 = 1783;
     pub const SOUND_WOLF_AMBIENT: i32 = 1807;
     pub const SOUND_WOLF_GROWL: i32 = 1809;
@@ -3620,6 +3624,14 @@ pub mod registry {
     pub const SOUND_BUCKET_FILL_FISH: i32 = 232;
     pub const SOUND_BUCKET_FILL_LAVA: i32 = 233;
     pub const SOUND_BUCKET_FILL_POWDER_SNOW: i32 = 234;
+    pub const SOUND_CROSSBOW_HIT: i32 = 484;
+    pub const SOUND_CROSSBOW_LOADING_END: i32 = 485;
+    pub const SOUND_CROSSBOW_LOADING_MIDDLE: i32 = 486;
+    pub const SOUND_CROSSBOW_LOADING_START: i32 = 487;
+    pub const SOUND_CROSSBOW_QUICK_CHARGE_1: i32 = 488;
+    pub const SOUND_CROSSBOW_QUICK_CHARGE_2: i32 = 489;
+    pub const SOUND_CROSSBOW_QUICK_CHARGE_3: i32 = 490;
+    pub const SOUND_CROSSBOW_SHOOT: i32 = 491;
     pub const SOUND_DYE_USE: i32 = 575;
     pub const SOUND_FIRECHARGE_USE: i32 = 630;
     pub const SOUND_FLINTANDSTEEL_USE: i32 = 646;
@@ -3627,6 +3639,9 @@ pub mod registry {
     pub const SOUND_HOE_TILL: i32 = 828;
     pub const SOUND_HONEYCOMB_WAX_ON: i32 = 843;
     pub const SOUND_INK_SAC_USE: i32 = 893;
+    pub const SOUND_MACE_SMASH_AIR: i32 = 963;
+    pub const SOUND_MACE_SMASH_GROUND: i32 = 964;
+    pub const SOUND_MACE_SMASH_GROUND_HEAVY: i32 = 965;
     pub const SOUND_SHIELD_BLOCK: i32 = 1459;
     pub const SOUND_SHIELD_BREAK: i32 = 1460;
     pub const SOUND_STONECUTTER_TAKE_RESULT: i32 = 1676;

@@ -228,7 +228,7 @@ impl<F: Flash> Game<'_, F> {
     /// The number of what a bobber hits on some part of its way.
     fn hooked(&self, shot: &Shot, free: f32) -> Option<u16> {
         const MARGIN: f32 = 0.3;
-        if let Some((_, target)) = self.first_in_way(shot, free) {
+        if let Some((_, target)) = self.first_in_way(shot, free, &[]) {
             return self.id_of(target).map(|id| id as u16);
         }
         let way = shot.speed.map(|c| c * free);

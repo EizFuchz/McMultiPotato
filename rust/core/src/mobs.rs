@@ -2003,7 +2003,10 @@ impl<F: Flash> Game<'_, F> {
             | DAMAGE_ON_FIRE
             | DAMAGE_OUT_OF_WORLD
             | DAMAGE_WITHER => amount,
-            _ => soften(amount, armour.points.into(), armour.toughness.into()),
+            _ => {
+                let (points, toughness) = (armour.points.into(), armour.toughness.into());
+                soften(amount, points, toughness, by.map_or(0, |foe| foe.breach))
+            }
         };
         let is_fire = matches!(
             kind,

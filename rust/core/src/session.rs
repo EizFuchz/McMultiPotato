@@ -31,7 +31,7 @@ use crate::{
         ids::{
             COMPRESSION_THRESHOLD, PROTOCOL, VERSION,
             block::{GLOWSTONE, STONE},
-            effect, packet,
+            effect, item, packet,
             registry::{
                 self, ATTRIBUTE_ARMOR, ATTRIBUTE_ATTACK_SPEED, ATTRIBUTE_MINING_EFFICIENCY,
                 ATTRIBUTE_MOVEMENT_EFFICIENCY, ATTRIBUTE_MOVEMENT_SPEED, ATTRIBUTE_SNEAKING_SPEED,
@@ -1136,9 +1136,6 @@ impl Play {
                 let has_turned = core::mem::take(&mut player.has_turned);
                 write_position(player, self.teleports, has_turned, out);
             }
-            if self.book.is_none() {
-                self.feats.send(player.feats, out);
-            }
             self.show_body(player, out);
             self.show_window(player, out);
             self.show_inventory(&mut player.inventory, &mut game.world.edits, out);
@@ -1175,6 +1172,12 @@ impl Play {
                 self.items.send(&player.at, game.pile, out);
                 self.orbs.send(&player.at, game.orbs, out);
             }
+        }
+        // These are long, and everything else is more urgent.
+        if let Some(player) = &game.players[self.slot]
+            && self.book.is_none()
+        {
+            self.feats.send(player.feats, out);
         }
     }
 
@@ -1367,6 +1370,8 @@ impl Play {
         out: &mut Writer,
     ) {
         use packet::play::clientbound::*;
+        /// Much more than one place needs, so that something fits behind them too.
+        const SPACE: usize = 1024;
         let window = inventory.window;
         if core::mem::take(&mut self.new_selection) {
             out.packet(true, |p| {
@@ -1376,6 +1381,10 @@ impl Play {
         }
         let mut new = core::mem::take(&mut inventory.news);
         while new != 0 {
+            if out.space() < SPACE {
+                inventory.news = new; // the rest follows right after this
+                return;
+            }
             let place = new.trailing_zeros() as usize;
             new &= new - 1;
             let stack = inventory.get(place);
@@ -1649,6 +1658,9 @@ fn read_stack(packet: &mut Reader) -> Option<(Stack, Extra)> {
         };
         let most = most_damage(stack.item);
         stack.damage = damage.unwrap_or(0).clamp(0, most.into()) as u16;
+    }
+    if stack.item != item::CROSSBOW {
+        extra.loaded = 0;
     }
     Some((stack, extra))
 }

@@ -386,7 +386,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// How strongly someone feels an explosion: from 0 to 1, or less than 0 if they are too far
     /// away.
-    fn force(&mut self, middle: &Spot, feet: &Spot, size: Size, strength: f32) -> f32 {
+    pub(crate) fn force(&mut self, middle: &Spot, feet: &Spot, size: Size, strength: f32) -> f32 {
         let away = root(middle.square_to(feet)) / (2.0 * strength);
         if away > 1.0 {
             return -1.0;

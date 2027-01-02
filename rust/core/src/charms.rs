@@ -293,12 +293,8 @@ impl<F: Flash> Game<'_, F> {
         let Some((id, harm)) = player.stance.sting.take() else {
             return Ok(());
         };
-        let foe = Foe {
-            id: player.id,
-            who: Who::Player(player.name),
-            at: Spot::new(player.at),
-            disarms: false,
-        };
+        let who = Who::Player(player.name);
+        let foe = Foe::new(player.id, who, Spot::new(player.at));
         let is_it = |target: &Target| self.id_of(*target) == Some(id);
         match Target::all().find(is_it) {
             Some(target) => (self.wound_target(target, harm, &foe, Cause::Thorns)).map(drop),

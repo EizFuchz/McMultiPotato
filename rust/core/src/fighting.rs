@@ -10,7 +10,7 @@ use crate::{
     effects::Effects,
     enchantments::{
         Enchantments,
-        kind::{KNOCKBACK, SWEEPING_EDGE, VANISHING_CURSE},
+        kind::{BREACH, KNOCKBACK, SWEEPING_EDGE, VANISHING_CURSE},
     },
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
     generated::feats::STORY_DEFLECT_ARROW,
@@ -22,6 +22,7 @@ use crate::{
         special::{BLOCKS, DISARMS, FIREPROOF, SWEEPS},
     },
     loose::Loose,
+    maces,
     math::{Turn, root},
     mobs::{MAX_MOBS, Mob},
     spears::Spear,
@@ -69,6 +70,24 @@ pub(crate) struct Foe {
     pub at: Spot,
     /// Whether the weapon knocks shields down.
     pub disarms: bool,
+    /// Whether shields are no help against it.
+    pub pierces: bool,
+    /// The level of the enchantment that makes armour weaker.
+    pub breach: u8,
+}
+
+impl Foe {
+    /// Someone with a usual weapon.
+    pub(crate) fn new(id: i32, who: Who, at: Spot) -> Self {
+        Self {
+            id,
+            who,
+            at,
+            disarms: false,
+            pierces: false,
+            breach: 0,
+        }
+    }
 }
 
 /// Someone who can be hurt: the place of a player or an animal in its list.
@@ -105,6 +124,7 @@ impl Death {
             Cause::Player
                 | Cause::Monster
                 | Cause::Arrow
+                | Cause::Mace
                 | Cause::Spear
                 | Cause::Spell
                 | Cause::Thorns
@@ -257,12 +277,12 @@ pub(crate) fn away_from(from: &Spot, to: &Spot) -> Option<[f32; 2]> {
     (away > 0.003).then_some([x / away, z / away])
 }
 
-/// How much of a blow gets through armour.
-pub(crate) fn soften(amount: f32, armour: f32, toughness: f32) -> f32 {
+/// How much of a blow gets through armour. Each level of the enchantment Breach lets more through.
+pub(crate) fn soften(amount: f32, armour: f32, toughness: f32, breach: u8) -> f32 {
     let held = armour - amount / (2.0 + toughness / 4.0);
     // Not `clamp`: if it could panic, the program would need 20 KB more to print these numbers.
     let held = held.max(armour * 0.2).min(20.0);
-    amount * (1.0 - held / 25.0)
+    amount * (1.0 - (held / 25.0 - 0.15 * f32::from(breach)).max(0.0))
 }
 
 impl<F: Flash> Game<'_, F> {
@@ -363,7 +383,7 @@ impl<F: Flash> Game<'_, F> {
             self.tell_harm(id, cause.number(), by);
         }
         if !cause.ignores_armour() {
-            more = self.absorb(slot, more, cause);
+            more = self.absorb(slot, more, cause, by.map_or(0, |foe| foe.breach));
         }
         if let Some(player) = &mut self.players[slot]
             && more > 0.0
@@ -373,13 +393,18 @@ impl<F: Flash> Game<'_, F> {
                 player.body.exhaust(0.1);
             }
             player.body.health = (player.body.health - more).max(0.0);
-            if player.body.is_dead() {
+            if player.body.is_dead() && !self.cheat_death(slot, cause) {
                 self.die(slot, cause);
             }
         }
         let is_touched = matches!(
             cause,
-            Cause::Arrow | Cause::Monster | Cause::Player | Cause::Spear | Cause::Trident
+            Cause::Arrow
+                | Cause::Mace
+                | Cause::Monster
+                | Cause::Player
+                | Cause::Spear
+                | Cause::Trident
         );
         if let (Some(foe), true, false) = (by, is_touched, is_blocked) {
             self.prick(slot, foe);
@@ -411,7 +436,8 @@ impl<F: Flash> Game<'_, F> {
         let Some(player) = &mut self.players[slot] else {
             return false;
         };
-        let Some(hand) = player.shield_against(&foe.at, ticks) else {
+        let hand = player.shield_against(&foe.at, ticks);
+        let Some(hand) = hand.filter(|_| !foe.pierces) else {
             return false;
         };
         let at = player.at;
@@ -429,7 +455,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Lets a player's armour soften a blow, which wears it out. Returns what is left.
-    fn absorb(&mut self, slot: usize, amount: f32, cause: Cause) -> f32 {
+    fn absorb(&mut self, slot: usize, amount: f32, cause: Cause, breach: u8) -> f32 {
         let Some(player) = &self.players[slot] else {
             return amount;
         };
@@ -446,7 +472,8 @@ impl<F: Flash> Game<'_, F> {
                 self.wear(slot, place, wear_of(amount));
             }
         }
-        soften(amount, armour.points.into(), armour.toughness.into())
+        let (points, toughness) = (armour.points.into(), armour.toughness.into());
+        soften(amount, points, toughness, breach)
     }
 
     #[inline(never)]
@@ -681,12 +708,11 @@ impl<F: Flash> Game<'_, F> {
         }
         player.safe_until = None; // whoever fights doesn't need it
         let weapon = Item::of(item);
-        let foe = Foe {
-            id: player.id,
-            who: Who::Player(player.name),
-            at: Spot::new(player.at),
+        let mut foe = Foe {
             disarms: weapon.has(DISARMS),
+            ..Foe::new(player.id, Who::Player(player.name), Spot::new(player.at))
         };
+        let smashes = player.smashes();
         let is_strong = strength > STRONG;
         let runs = is_strong && player.sprinting;
         let feet = self.world.block(foe.at.cell);
@@ -697,13 +723,15 @@ impl<F: Flash> Game<'_, F> {
         let base = 1.0 + f32::from(weapon.damage) / 10.0;
         let mut amount = (base + player.force()).max(0.0);
         amount *= 0.2 + 0.8 * strength * strength;
-        if is_critical {
-            amount *= 1.5;
-        }
         let (at, way) = (player.at, Turn::degrees(player.yaw).way());
         let survival = player.mode == Mode::Survival;
         let hand = player.inventory.hand(false);
         let magic = self.charms_in(slot, hand);
+        foe.breach = magic.level(BREACH);
+        amount += maces::weight(smashes, &magic);
+        if is_critical {
+            amount *= 1.5;
+        }
         let Some(target) = target else {
             if let Some(boat) = boat {
                 self.hit_boat(boat, amount, !survival);
@@ -718,7 +746,11 @@ impl<F: Flash> Game<'_, F> {
         };
         let health = self.health_of(target);
         let more = strength * self.sharpness(&magic, target);
-        if !self.wound_target(target, amount + more, &foe, Cause::Player)? {
+        let cause = match smashes {
+            Some(_) => Cause::Mace,
+            None => Cause::Player,
+        };
+        if !self.wound_target(target, amount + more, &foe, cause)? {
             self.play(SOUND_PLAYER_ATTACK_NODAMAGE, PLAYERS, at, 1.0, 1.0);
             return Ok(());
         }
@@ -760,6 +792,9 @@ impl<F: Flash> Game<'_, F> {
         }
         if more > 0.0 {
             self.show_magic(id);
+        }
+        if let Some(fall) = smashes {
+            self.has_smashed(slot, target, &place.0, fall, &magic);
         }
         self.curse(&magic, target);
         let lost = health - self.health_of(target);
@@ -866,7 +901,7 @@ mod tests {
             (40.0, 7.0, 0.0, 37.76), // leather, which always holds a fifth
         ];
         for (amount, armour, toughness, expected) in cases {
-            let left = soften(amount, armour, toughness);
+            let left = soften(amount, armour, toughness, 0);
             assert!((left - expected).abs() < 0.001, "{amount}: {left}");
         }
     }

@@ -39,6 +39,8 @@ pub enum Cause {
     Hunger,
     Lava,
     Lightning,
+    /// A blow at the end of a fall.
+    Mace,
     Magic,
     Monster,
     /// The player wanted it.
@@ -75,6 +77,7 @@ impl Cause {
             Self::Hunger => DAMAGE_STARVE,
             Self::Lava => DAMAGE_LAVA,
             Self::Lightning => DAMAGE_LIGHTNING_BOLT,
+            Self::Mace => DAMAGE_MACE_SMASH,
             Self::Magic => DAMAGE_MAGIC,
             Self::Monster => DAMAGE_MOB_ATTACK,
             Self::Own | Self::Void => DAMAGE_OUT_OF_WORLD,
@@ -118,6 +121,7 @@ impl Cause {
             Self::Hunger => "starve",
             Self::Lava => "lava",
             Self::Lightning => "lightningBolt",
+            Self::Mace => "mace_smash",
             Self::Magic => "magic",
             Self::Monster => "mob",
             Self::Own => "genericKill",
@@ -191,6 +195,8 @@ pub struct Body {
     pub fire: u16,
     /// Where the current fall began, or the feet if there is none.
     pub peak: f64,
+    /// Falls don't hurt more than from here, until the player is on the ground again.
+    soft: Option<f64>,
     pub on_ground: bool,
     /// Ticks until everything can hurt the player again, and what they were hurt by last.
     pub guard: u8,
@@ -213,6 +219,7 @@ impl Body {
             gold: 0.0,
             fire: 0,
             peak: y,
+            soft: None,
             on_ground: true,
             guard: 0,
             last_harm: 0.0,
@@ -394,11 +401,23 @@ impl Body {
 
     /// Notes where the player is now. Returns the height of a fall that has just ended.
     pub fn move_to(&mut self, y: f64, on_ground: bool) -> f64 {
-        let height = self.peak - y;
+        let from = self.soft.map_or(self.peak, |soft| soft.min(self.peak));
+        let height = from - y;
         let landed = on_ground && height > 0.0;
+        if on_ground {
+            self.soft = None;
+        }
         self.peak = if on_ground { y } else { self.peak.max(y) };
         self.on_ground = on_ground;
         if landed { height } else { 0.0 }
+    }
+}
+
+impl Body {
+    /// Ends a fall without harm. What follows until the player lands only counts from here.
+    pub(crate) fn land_softly(&mut self, y: f64) {
+        self.peak = y;
+        self.soft = Some(self.soft.map_or(y, |soft| soft.min(y)));
     }
 }
 

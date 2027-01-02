@@ -289,12 +289,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     pub(crate) fn foe(mob: &Mob) -> Foe {
-        Foe {
-            id: mob.id.into(),
-            who: Who::Monster(mob.species),
-            at: mob.motion.spot,
-            disarms: false,
-        }
+        Foe::new(mob.id.into(), Who::Monster(mob.species), mob.motion.spot)
     }
 
     /// Lets a monster or a wolf get angry at someone who hurt it, together with other zombies or

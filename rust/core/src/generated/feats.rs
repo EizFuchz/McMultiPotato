@@ -34,8 +34,10 @@ pub const HUSBANDRY_WAX_ON: usize = 27;
 pub const HUSBANDRY_WAX_OFF: usize = 28;
 pub const STORY_ENCHANT_ITEM: usize = 29;
 pub const ADVENTURE_THROW_TRIDENT: usize = 30;
+pub const ADVENTURE_OL_BETSY: usize = 31;
+pub const ADVENTURE_TOTEM_OF_UNDYING: usize = 32;
 
-pub static FEATS: [Feat; 31] = [
+pub static FEATS: [Feat; 33] = [
     Feat {
         name: "story/root",
         key: "story.root",
@@ -141,7 +143,7 @@ pub static FEATS: [Feat; 31] = [
         parent: None,
         icon: item::MAP,
         frame: Frame::Task,
-        at: [0.0, 3.375],
+        at: [0.0, 4.625],
         points: 0,
     },
     Feat {
@@ -150,7 +152,7 @@ pub static FEATS: [Feat; 31] = [
         parent: Some(11),
         icon: item::IRON_SWORD,
         frame: Frame::Task,
-        at: [1.0, 1.75],
+        at: [1.0, 2.25],
         points: 0,
     },
     Feat {
@@ -195,7 +197,7 @@ pub static FEATS: [Feat; 31] = [
         parent: Some(11),
         icon: item::RED_BED,
         frame: Frame::Task,
-        at: [1.0, 4.0],
+        at: [1.0, 5.0],
         points: 0,
     },
     Feat {
@@ -204,7 +206,7 @@ pub static FEATS: [Feat; 31] = [
         parent: Some(11),
         icon: item::WATER_BUCKET,
         frame: Frame::Task,
-        at: [1.0, 5.0],
+        at: [1.0, 6.0],
         points: 0,
     },
     Feat {
@@ -313,6 +315,24 @@ pub static FEATS: [Feat; 31] = [
         icon: item::TRIDENT,
         frame: Frame::Task,
         at: [2.0, 3.0],
+        points: 0,
+    },
+    Feat {
+        name: "adventure/ol_betsy",
+        key: "adventure.ol_betsy",
+        parent: Some(11),
+        icon: item::CROSSBOW,
+        frame: Frame::Task,
+        at: [1.0, 7.0],
+        points: 0,
+    },
+    Feat {
+        name: "adventure/totem_of_undying",
+        key: "adventure.totem_of_undying",
+        parent: Some(12),
+        icon: item::TOTEM_OF_UNDYING,
+        frame: Frame::Goal,
+        at: [2.0, 4.0],
         points: 0,
     },
 ];

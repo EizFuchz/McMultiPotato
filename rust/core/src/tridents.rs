@@ -272,12 +272,8 @@ impl<F: Flash> Game<'_, F> {
             _ => OTHER_HAND,
         };
         let (way, survival) = (player.pace(ticks), player.mode == Mode::Survival);
-        let foe = Foe {
-            id: player.id,
-            who: Who::Player(player.name),
-            at: Spot::new(player.at),
-            disarms: false,
-        };
+        let who = Who::Player(player.name);
+        let foe = Foe::new(player.id, who, Spot::new(player.at));
         let touches = |target: &Target| {
             const HALF: f32 = 0.3;
             const TALL: f32 = 1.8;

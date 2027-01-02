@@ -240,12 +240,8 @@ impl<F: Flash> Game<'_, F> {
             reach: [nearest, farthest + ahead.max(0.0)],
             slot: Some(slot),
         };
-        let foe = Foe {
-            id: player.id,
-            who: Who::Player(player.name),
-            at: Spot::new(player.at),
-            disarms: false,
-        };
+        let who = Who::Player(player.name);
+        let foe = Foe::new(player.id, who, Spot::new(player.at));
         Some((aim, foe))
     }
 

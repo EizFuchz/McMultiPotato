@@ -15,8 +15,8 @@ use crate::{
         item::{ARROW, SPECTRAL_ARROW, TIPPED_ARROW},
         packet::play::clientbound,
         registry::{
-            DAMAGE_ARROW, DAMAGE_THROWN, SOUND_ARROW_HIT, SOUND_PLAYER_TELEPORT,
-            SOUND_TRIDENT_HIT_GROUND,
+            DAMAGE_ARROW, DAMAGE_THROWN, SOUND_ARROW_HIT, SOUND_CROSSBOW_HIT,
+            SOUND_PLAYER_TELEPORT, SOUND_TRIDENT_HIT_GROUND,
         },
     },
     herds::{Climate, Species},
@@ -114,6 +114,24 @@ impl Tip {
         }
     }
 
+    /// What a crossbow remembers of an arrow in it. This is never 0.
+    pub(crate) fn load(self) -> u8 {
+        match self {
+            Self::Plain | Self::Effect(_) => 1,
+            Self::Spectral => 2,
+            Self::Potion(number) => 3 + number,
+        }
+    }
+
+    /// The opposite.
+    pub(crate) fn loaded(number: u8) -> Self {
+        match number {
+            0 | 1 => Self::Plain,
+            2 => Self::Spectral,
+            _ => Self::Potion(number - 3),
+        }
+    }
+
     /// The arrow as an item.
     pub(crate) fn item(self) -> Stack {
         match self {
@@ -155,6 +173,10 @@ pub struct Shot {
     pub fire: u8,
     /// How much further it throws whoever it hits.
     pub(crate) punch: u8,
+    /// Whether it comes from a crossbow.
+    pub(crate) is_bolt: bool,
+    /// If it goes through those it hits, 2 more than how many there can be until the last one.
+    pub(crate) passes: u8,
     /// Whether it is far enough away from whoever shot it to hit them too.
     pub(crate) has_left: bool,
     /// Ticks since it was shot or got stuck.
@@ -186,6 +208,8 @@ impl Shot {
             tip: Tip::Plain,
             fire: 0,
             punch: 0,
+            is_bolt: false,
+            passes: 0,
             has_left: false,
             age: 0,
             stuck: false,
@@ -301,6 +325,14 @@ pub(crate) fn directions([x, y, z]: [f32; 3]) -> (Turn, Turn) {
 enum Hit {
     Target(Target),
     Block(Pos),
+}
+
+/// What becomes of an arrow or a trident that may hit someone on its way.
+enum Flight {
+    Free,
+    Gone,
+    /// It bounced off after some part of its way.
+    Bounced(f32),
 }
 
 /// The direction in which the side of a block looks that something has just reached.
@@ -448,26 +480,27 @@ impl<F: Flash> Game<'_, F> {
         if shot.kind == Kind::Arrow {
             self.pass_fire(shot, free);
         }
-        let target = match shot.harm > 0.0 {
-            true => self.first_in_way(shot, free),
-            false => None,
-        };
-        if let Some((share, target)) = target {
-            if is_thrown {
+        let mut flight = Flight::Free;
+        if is_thrown {
+            if let Some((_, target)) = self.first_in_way(shot, free, &[]) {
                 self.splash(shot, free, Hit::Target(target))?;
                 return Ok(false);
             }
+        } else if shot.harm > 0.0 {
+            flight = self.meet(shot, free)?;
+        }
+        if let Flight::Gone = flight {
+            return Ok(false);
+        }
+        if let Flight::Bounced(share) = flight {
             // It bounces off, and falls down from there.
             const INTO: f32 = 0.001;
             const BOUNCE: f32 = -0.1;
             const ASIDE: f32 = -0.01;
-            let mut bounce = [BOUNCE; 3];
-            if is_trident {
-                self.impale(shot, target)?;
-                bounce = [ASIDE, BOUNCE, ASIDE];
-            } else if self.pierce(shot, target)? {
-                return Ok(false);
-            }
+            let bounce = match is_trident {
+                true => [ASIDE, BOUNCE, ASIDE],
+                false => [BOUNCE; 3],
+            };
             for (part, way) in shot.spot.part.iter_mut().zip(way) {
                 *part += way * free * share + INTO.copysign(way);
             }
@@ -492,6 +525,7 @@ impl<F: Flash> Game<'_, F> {
             shot.spot.settle();
             shot.speed = [0.0; 3];
             (shot.stuck, shot.age, shot.critical) = (true, 0, false);
+            shot.passes = 0;
             shot.revision = shot.revision.wrapping_add(1);
             self.hear_shot(shot);
             if shot.fire > 0 {
@@ -513,6 +547,35 @@ impl<F: Flash> Game<'_, F> {
             shot.speed[1] -= GRAVITY;
         }
         Ok(shot.spot.cell.y > MIN_Y - 64)
+    }
+
+    /// Lets an arrow or a trident hit those who are in its way.
+    fn meet(&mut self, shot: &mut Shot, free: f32) -> Result<Flight, Failed> {
+        /// So many at most can it go through in one tick.
+        const CROWD: usize = 6;
+        const LAST: u8 = 1;
+        let mut hit = [None; CROWD];
+        for i in 0..CROWD {
+            let Some((share, target)) = self.first_in_way(shot, free, &hit) else {
+                break;
+            };
+            if let Kind::Trident { .. } = shot.kind {
+                self.impale(shot, target)?;
+                return Ok(Flight::Bounced(share));
+            }
+            if shot.passes == LAST {
+                return Ok(Flight::Gone);
+            }
+            if !self.pierce(shot, target)? {
+                return Ok(Flight::Bounced(share));
+            }
+            if shot.passes == 0 {
+                return Ok(Flight::Gone);
+            }
+            shot.passes -= 1;
+            hit[i] = Some(target);
+        }
+        Ok(Flight::Free)
     }
 
     /// Whether something is still around a shot that is stuck.
@@ -540,6 +603,7 @@ impl<F: Flash> Game<'_, F> {
         let at = shot.spot.exact();
         let sound = match shot.kind {
             Kind::Trident { .. } => SOUND_TRIDENT_HIT_GROUND,
+            _ if shot.is_bolt => SOUND_CROSSBOW_HIT,
             _ => SOUND_ARROW_HIT,
         };
         self.play(sound, NEUTRAL, at, 1.0, pitch);
@@ -557,15 +621,22 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// The first one that something hits on some part of its way, and after how much of that
-    /// part. It has to come from outside: what bounced off someone doesn't hit them again.
-    pub(crate) fn first_in_way(&self, shot: &Shot, free: f32) -> Option<(f32, Target)> {
+    /// part. It has to come from outside: what bounced off someone doesn't hit them again. Those in
+    /// `hit` don't count.
+    pub(crate) fn first_in_way(
+        &self,
+        shot: &Shot,
+        free: f32,
+        hit: &[Option<Target>],
+    ) -> Option<(f32, Target)> {
         const NEAR: u32 = 5;
         // At first, it needs a good aim.
         let margin = (f32::from(shot.age) - 2.0).max(0.0) / 20.0;
         let margin = margin.min(0.3);
         let way = shot.speed.map(|speed| speed * free);
         let from = &shot.spot;
-        let hits = Target::all().filter_map(|target| {
+        let others = Target::all().filter(|target| !hit.contains(&Some(*target)));
+        let hits = others.filter_map(|target| {
             let (spot, size) = self.place_of(target)?;
             // Most are far away, and whole numbers are faster.
             if spot.cell.x.abs_diff(from.cell.x) > NEAR || spot.cell.z.abs_diff(from.cell.z) > NEAR
@@ -650,14 +721,18 @@ impl<F: Flash> Game<'_, F> {
         let [x, _, z] = shot.speed;
         let strength = 0.6 * f32::from(shot.punch);
         let share = strength / root(x * x + z * z).max(1e-5);
-        let push = [x * share, UP, z * share];
+        self.shove(target, [x * share, UP, z * share]);
+    }
+
+    /// Makes someone faster. Steady players don't move as far aside.
+    pub(crate) fn shove(&mut self, target: Target, push: [f32; 3]) {
         match target {
             Target::Player(slot) => {
                 let ticks = self.ticks;
                 if let Some(player) = &mut self.players[slot] {
                     let share = player.shaken(1.0);
                     let impact = player.drift_or_impact(ticks);
-                    let more = [push[0] * share, UP, push[2] * share];
+                    let more = [push[0] * share, push[1], push[2] * share];
                     (impact.speed.iter_mut().zip(more)).for_each(|(speed, more)| *speed += more);
                 }
             }
@@ -753,10 +828,8 @@ impl<F: Flash> Game<'_, F> {
             None => Who::Arrow,
         };
         Foe {
-            id: by,
-            who,
-            at: shot.spot,
-            disarms: false,
+            pierces: shot.passes > 0,
+            ..Foe::new(by, who, shot.spot)
         }
     }
 
