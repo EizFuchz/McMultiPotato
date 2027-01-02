@@ -9,6 +9,7 @@ use crate::{
     flowing::{Current, current},
     generated::ids::block::*,
     math::floor as whole,
+    signals::is_plate,
     world::{PILLAR, World},
 };
 
@@ -113,6 +114,8 @@ pub enum Matter {
     Tuft,
     /// A closed door that opens by hand. Some zombies can break it.
     Door,
+    /// A pressure plate.
+    Plate,
 }
 
 impl Footing {
@@ -156,6 +159,7 @@ impl Footing {
             | SWEET_BERRY_BUSH | WITHER_ROSE => Harmful,
             FERN | SHORT_DRY_GRASS | TALL_DRY_GRASS => Tuft,
             _ if height > 0 && block.knows(Property::Hinge) && block.has(flags::SWITCH) => Door,
+            _ if is_plate(block) => Plate,
             _ => Plain,
         };
         Self::new(height.min(Self::FENCE), matter)
@@ -174,6 +178,7 @@ impl Footing {
             4 => Matter::Grass,
             5 => Matter::Tuft,
             6 => Matter::Door,
+            7 => Matter::Plate,
             _ => Matter::Plain,
         }
     }

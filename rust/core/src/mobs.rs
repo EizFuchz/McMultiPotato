@@ -1315,7 +1315,7 @@ pub(crate) type People = [Option<Person>; MAX_PLAYERS];
 
 pub(crate) const EYES: f32 = 1.62;
 /// The space that a player takes.
-const PLAYER: Size = size(0.6, 1.8);
+pub(crate) const PLAYER: Size = size(0.6, 1.8);
 /// This many others in the same place hurt everyone who is there, ...
 const MOST_TOGETHER: usize = 24;
 /// ... by this much, ...
@@ -1483,6 +1483,9 @@ impl<F: Flash> Game<'_, F> {
             self.notice_hop(mob, stood);
         }
         mob.is_safe &= mob.motion.rests();
+        if !mob.is_safe && mob.dying == 0 {
+            self.step_on(&mob.motion.spot, mob.size().half);
+        }
         if let Some(fallen) = fallen {
             self.come_down(mob, fallen)?;
         }

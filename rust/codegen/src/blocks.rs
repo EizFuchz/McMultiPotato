@@ -30,6 +30,7 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Bites", "bites", "0 1 2 3 4 5 6"),
     ("Bottom", "bottom", "true false"),
     ("Distance", "distance", "0 1 2 3 4 5 6 7"),
+    ("Enabled", "enabled", "true false"),
     ("Steps", "distance", "1 2 3 4 5 6 7"),
     ("Facing", "facing", "north south west east"),
     ("Facing", "facing", "down north south west east"),
@@ -55,6 +56,7 @@ const PROPERTIES: &[(&str, &str, &str)] = &[
     ),
     ("Open", "open", "true false"),
     ("Powered", "powered", "true false"),
+    ("Power", "power", "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15"),
     ("Part", "part", "head foot"),
     ("Face", "face", "floor wall ceiling"),
     (
@@ -393,6 +395,15 @@ pub fn blocks(
         flag("GIVES_WAY", gives_way.contains(name) || is_air);
         flag("LOG", logs.contains(name));
         flag("CARRIED", carried.contains(name));
+        let presses = part("_button") || part("_pressure_plate");
+        const SENDS: &str = "lever redstone_block redstone_torch redstone_wall_torch target";
+        flag("SENDS", presses || SENDS.split(' ').any(|n| n == name));
+        const HEARS: &str = "bell hopper note_block redstone_lamp tnt";
+        let is_bulb = has("Lit") && has("Powered");
+        flag(
+            "HEARS",
+            has("Open") && has("Powered") || is_bulb || HEARS.split(' ').any(|n| n == name),
+        );
         const ALL_BUT_BELOW: u64 = 0b11_1110;
         const ALL_BUT_BACK: u64 = 0b11_0111;
         let (sides, holds, washed) = survival.fluids(name)?;

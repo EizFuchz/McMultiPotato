@@ -10,6 +10,7 @@
 //! Then run `cargo run -p codegen` in `rust/`.
 
 mod blocks;
+mod clicks;
 mod discs;
 mod enchantments;
 mod feats;
@@ -86,16 +87,12 @@ const SOUNDS: &[&str] = &[
     "item.spear.lunge_3",
     "particle.soul_escape",
     "block.enchantment_table.use",
-    "block.bamboo_wood_button.click_off",
-    "block.bamboo_wood_button.click_on",
     "block.barrel.close",
     "block.barrel.open",
     "block.bell.use",
     "block.cake.add_candle",
     "block.candle.extinguish",
     "block.cave_vines.pick_berries",
-    "block.cherry_wood_button.click_off",
-    "block.cherry_wood_button.click_on",
     "block.chest.close",
     "block.chest.open",
     "block.chiseled_bookshelf.insert",
@@ -104,6 +101,8 @@ const SOUNDS: &[&str] = &[
     "block.chiseled_bookshelf.pickup.enchanted",
     "block.composter.empty",
     "block.composter.ready",
+    "block.copper_bulb.turn_off",
+    "block.copper_bulb.turn_on",
     "block.copper_chest.close",
     "block.copper_chest.open",
     "block.copper_chest_oxidized.close",
@@ -115,8 +114,9 @@ const SOUNDS: &[&str] = &[
     "block.ender_chest.close",
     "block.ender_chest.open",
     "block.hanging_sign.waxed_interact_fail",
-    "block.nether_wood_button.click_off",
-    "block.nether_wood_button.click_on",
+    "block.iron_door.close",
+    "block.iron_door.open",
+    "block.lever.click",
     "block.note_block.banjo",
     "block.note_block.basedrum",
     "block.note_block.bass",
@@ -145,12 +145,14 @@ const SOUNDS: &[&str] = &[
     "block.note_block.xylophone",
     "block.pumpkin.carve",
     "block.sign.waxed_interact_fail",
-    "block.stone_button.click_off",
     "block.stone_button.click_on",
     "block.straw_bed.break_leave",
     "block.sweet_berry_bush.pick_berries",
     "block.wooden_button.click_off",
     "block.wooden_button.click_on",
+    "block.wooden_door.open",
+    "block.wooden_pressure_plate.click_off",
+    "block.wooden_pressure_plate.click_on",
     "entity.armor_stand.break",
     "entity.armor_stand.fall",
     "entity.armor_stand.place",
@@ -351,6 +353,7 @@ fn main() -> Result<()> {
     fs::write(out.join("enchantments.rs"), enchantments)?;
     let songs = discs::discs(&data, &synchronized, &built_in)?;
     fs::write(out.join("discs.rs"), songs)?;
+    fs::write(out.join("clicks.rs"), clicks::clicks(&blocks, &built_in)?)?;
     let sizes = paintings::paintings(&data, &synchronized)?;
     fs::write(out.join("paintings.rs"), sizes)?;
     let configuration = configuration(&packets, &data, &synchronized, &built_in)?;

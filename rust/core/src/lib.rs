@@ -82,6 +82,7 @@ pub mod session;
 pub mod settings;
 pub mod shots;
 mod sight;
+mod signals;
 pub mod signs;
 pub mod spears;
 pub mod swimming;
@@ -102,6 +103,7 @@ pub mod generated {
     pub use mc_land::ids;
 
     pub mod blocks;
+    pub mod clicks;
     pub mod discs;
     pub mod enchantments;
     pub mod feats;

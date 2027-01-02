@@ -5,7 +5,7 @@
 //! chest. Only the places of hoppers are in RAM, and a list of them is stored too.
 
 use crate::{
-    blocks::{Block, Blocks, Direction, Pos, flags},
+    blocks::{Block, Blocks, Direction, FALSE, Pos, Property, flags},
     containers::{CHEST_SLOTS, ENTRY, FUEL, INPUT, Kind, OUTPUT, POWDER, entry_for, position},
     edits::{Failed, Flash, MAX_NUMBERS, kept},
     game::Game,
@@ -280,6 +280,9 @@ impl<F: Flash> Game<'_, F> {
             self.hoppers.0[place] = None;
             (self.world.edits).clear_number(kept::HOPPERS, place * ENTRY)?;
             return Ok(false);
+        }
+        if Block::of(state).get(state, Property::Enabled) == Some(FALSE) {
+            return Ok(false); // it has a signal
         }
         let mut stacks = [Stack::default(); SLOTS];
         let edits = &mut self.world.edits;

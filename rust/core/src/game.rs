@@ -43,7 +43,7 @@ use crate::{
     hoppers::{Hoppers, is_hopper},
     inventory::{self, ARMOUR, Inventory, OTHER_HAND, RESULT, Stack, Thrown, Window},
     items::{Item, special::BLOCKS},
-    later::Later,
+    later::{Later, Places},
     leads::End,
     leaves::holds_leaves,
     loose::{BATCHES, Loose, Pile},
@@ -55,7 +55,7 @@ use crate::{
     shots::Shots,
     spears::{Recent, Spear},
     terrain::Terrain,
-    tnt, view,
+    view,
     walking::{Ground, Spot},
     weather::Bolt,
     world::World,
@@ -770,8 +770,12 @@ impl<'a, F: Flash> Game<'a, F> {
         if self.ticks.is_multiple_of(EVERY) {
             self.tell_time();
         }
-        if let Some(at) = self.pile.tick(&mut self.world) {
+        let mut landed = Places::new();
+        if let Some(at) = self.pile.tick(&mut self.world, &mut landed) {
             self.sizzle(&at);
+        }
+        while let Some(at) = landed.next() {
+            self.load_plate(at, false);
         }
         self.move_orbs();
         self.move_boats();
@@ -811,6 +815,7 @@ impl<'a, F: Flash> Game<'a, F> {
             self.look_at_tack(slot);
             self.refresh_charms(slot);
             self.walk_on_souls(slot);
+            self.walk_on_plates(slot);
             result = result.and(self.sting(slot)).and(self.whirl(slot));
             let Some(player) = &mut self.players[slot] else {
                 continue;
@@ -1365,20 +1370,14 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Lets blocks around a change fall if they have nothing below them now.
     fn loosen(&mut self, changed: Pos) {
-        let below = changed.next(Direction::Down);
-        if tnt::is_tnt(self.world.block(below)) {
-            self.check_signal(below);
-        }
-        self.send_signal(changed);
+        self.listen(changed.next(Direction::Down));
         let mut has_scaffolding = false;
         let sides = Direction::ALL.into_iter().skip(1); // all but the one below
         for at in [changed]
             .into_iter()
             .chain(sides.map(|side| changed.next(side)))
         {
-            if tnt::is_tnt(self.world.block(at)) {
-                self.check_signal(at);
-            }
+            self.listen(at);
             if self.has_to_fall(at) && !self.falling.add(at) {
                 self.later.look_through((at.x >> 4, at.z >> 4));
             }
@@ -1793,7 +1792,7 @@ impl<'a, F: Flash> Game<'a, F> {
             let was_useful = match Kind::of(self.world.block(at)) {
                 Some(kind) if kind.has_window() => return self.open(slot, at, kind),
                 Some(kind) => self.use_holder(slot, hand, kind, &click)?,
-                None => self.use_block(slot, hand, item, &click)? || self.flip(&click)?,
+                None => self.use_block(slot, hand, item, &click)? || self.flip(slot, &click)?,
             };
             if was_useful {
                 return Ok(());
@@ -1954,9 +1953,12 @@ impl<'a, F: Flash> Game<'a, F> {
             if holds_leaves(old) && !holds_leaves(state) {
                 self.miss_hold(at);
             }
-            let hides = |state| Block::of(state).has(flags::FULL);
-            if hides(old) && !hides(state) {
+            let (before, after) = (Block::of(old), Block::of(state));
+            if before.has(flags::FULL) && !after.has(flags::FULL) {
                 self.reveal_ores(at)?;
+            }
+            if before.has(flags::SENDS) || after.has(flags::SENDS) {
+                self.later.signals.add(at);
             }
         }
         changes.iter().for_each(|(at, _)| self.loosen(at));

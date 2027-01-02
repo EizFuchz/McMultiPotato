@@ -18,16 +18,16 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, advancements, item frames, paintings, armour stands, jukeboxes, chiseled bookshelves, decorated pots, name tags, and leads. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, advancements, item frames, paintings, armour stands, jukeboxes, chiseled bookshelves, decorated pots, name tags, leads, and signals from levers, buttons and pressure plates. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 38 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 33 KB of the firmware's space are left for that.
 
-**Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
+**Better on the ESP32-S31:** redstone circuits, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
 **Optional, and not part of the releases:** the branch `morse-led` uses the blue LED that many boards have. It shows how the server is doing, and what players write in the chat as Morse code. It takes 0.6 KB of memory and 9 KB of the firmware.
 
@@ -217,7 +217,7 @@ On board 1, a witch threw 4 potions at a simulated player and drank in between. 
 - **They collect** what lies on them, and empty the container above them. They fill the one they point at: chests, double chests, barrels, furnaces, brewing stands, composters and other hoppers. What goes where depends on the side, so fuel comes from the side and food from above, as in the original.
 - **Whoever has such a container open** sees each item come and go.
 - **32 of them can work at the same time**, and only within 10 chunks of a player. Whoever opens one more reads that there are too many. Its contents are safe, and it starts to work when another one is gone and somebody opens it again.
-- **Redstone doesn't stop them**, because there is none yet. They don't reach into ender chests, like in the original.
+- **A signal stops them**, such as that of a lever. They don't reach into ender chests, like in the original.
 
 Each item that moves is stored at once, so nearly nothing gets lost when the power goes out. That writes about 1.7 KB per second with 32 hoppers that never rest, or 21 bytes for each item. The storage has 368 blocks of 4 KB that can each be erased about 100,000 times, so it would last for about two years of that, day and night. Hoppers with nothing to do write nothing.
 
@@ -358,6 +358,19 @@ Up to 64 around all players are shown at the same time, the nearest ones first. 
 8 new tests check this, and the random games use all of it now: 160 more of them, 12 hours of playing, ended without a mistake. On board 1, two simulated players hung up frames and a painting, dressed a stand, broke some of it again, and found the rest as they had left it after a restart with another firmware. The original client's own code reads everything that was recorded there. It takes 15 KB of the firmware. Nobody has looked at it with a real client yet.
 
 What is missing: stands don't burn, and they land at once instead of falling visibly.
+
+**Levers, buttons and pressure plates do something** (`rust/core/src/signals.rs`). There are no redstone circuits yet, but their signals reach what is next to them, also through a whole block. Those of redstone torches, blocks of redstone and targets do too.
+
+- **They open and close** doors, trapdoors and fence gates, also those of iron, which no hand can open. They switch redstone lamps and copper bulbs, ring bells, play note blocks, stop hoppers, and light TNT.
+- **Pressure plates feel** players, animals and monsters. Those of wood, gold and iron also feel items and arrows.
+- **Arrows** press wooden buttons for as long as they are stuck there. They set off targets, and they ring bells.
+- **Others hear** when someone opens a door or a gate, and everyone hears levers. Before, they were silent.
+
+14 new tests check this. 112 random games, 8 hours of playing, ended without a mistake. On board 1, two simulated players saw and heard the same, and doors opened 0.03 to 0.06 seconds after a click. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 55 ms, and by 48 ms with the version before, which is no more than chance. It takes 5 KB of the firmware. Nobody has looked at it with a real client yet.
+
+One of the tests found an older mistake: items on the ground treated every block like a whole one, so they floated half a block above slabs and a whole one above pressure plates. Now they lie on what is really there.
+
+What is missing: redstone dust, repeaters, pistons, droppers and everything else that makes a circuit, and torches that go out. If the board restarts while a button is pressed, a door stays open until the next signal.
 
 **Name tags and leads** (`rust/core/src/leads.rs`):
 
@@ -721,11 +734,11 @@ Released on 2026-12-31. Tried with a real client on the board, and tested with s
 - **Ender pearls** take their thrower along, which costs 5 health. The next one has to wait for a second.
 - At most 16 arrows and thrown things are in the world at once (`MAX_SHOTS`). Then the oldest ones disappear, first those that are stuck.
 
-Crossbows, tipped and spectral arrows are still missing, and arrows don't ring bells or press buttons yet.
+Crossbows, tipped and spectral arrows were still missing. They came in v0.8.1, and so did arrows that ring bells and press buttons.
 
 **TNT:**
 
-- **Flint and steel or a fire charge light it.** So do redstone torches, blocks of redstone, levers and buttons next to it, also through a whole block. That is the first thing a signal does here. Redstone dust and pressure plates still do nothing.
+- **Flint and steel or a fire charge light it.** So do redstone torches, blocks of redstone, levers and buttons next to it, also through a whole block. That was the first thing a signal did here. Pressure plates do it too since v0.8.1, but redstone dust still does nothing.
 - **It hops, falls, and explodes after 4 seconds**, also in the water, where it hurts but breaks nothing. All broken blocks leave their items behind, unlike with creepers.
 - **Explosions light more TNT**, throw what burns or flies, and destroy items that lie around. Creepers do that now too.
 - Whoever lit it is to blame, for players and for monsters.
@@ -786,7 +799,7 @@ Released on 2026-12-31. Tried with a real client on the board, and tested with s
 - **Light candles and campfires** with flint and steel or a fire charge. A click with the empty hand puts candles out, a shovel puts out a campfire, and water both.
 - **Cook on campfires:** four things at once, 30 seconds each. The food goes on after a restart. `MAX_CAMPFIRES` limits how many can have food at the same time, 16 here.
 - **Write on signs**, on both sides, also on hanging ones. Dye, ink and glow ink change the text, and honeycomb protects it. Each side holds 178 bytes, which is more than the client lets anyone write in normal letters.
-- **Press buttons, ring bells, tune and play note blocks.** Buttons come out again after a moment, but don't open anything, because there is no redstone. The instrument of a note block depends on what is below, or on a head on top.
+- **Press buttons, ring bells, tune and play note blocks.** Buttons come out again after a moment. They only open doors since v0.8.1. The instrument of a note block depends on what is below, or on a head on top.
 - **Turn plants into bone meal** in a composter, with the original chances of 122 items.
 - **Fill and empty cauldrons** with water, lava and powder snow, and put water into stairs, slabs, fences and the like with a bucket, and out again.
 - **Honeycomb protects copper**, and axes scrape it off again, then the green.
@@ -1437,7 +1450,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,242 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,247 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

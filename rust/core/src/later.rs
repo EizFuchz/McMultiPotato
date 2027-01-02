@@ -17,6 +17,7 @@ const MAX_WAITING: usize = 32;
 const MAX_UNSETTLED: usize = 32;
 const MAX_LEAVES: usize = 16;
 const MAX_CHUNKS: usize = 16;
+const MAX_SIGNALS: usize = 16;
 
 /// Different places, in the order in which they were added.
 pub(crate) struct Places<const MOST: usize = MAX_UNSETTLED> {
@@ -25,7 +26,7 @@ pub(crate) struct Places<const MOST: usize = MAX_UNSETTLED> {
 }
 
 impl<const MOST: usize> Places<MOST> {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             places: [Pos { x: 0, y: 0, z: 0 }; _],
             len: 0,
@@ -37,7 +38,7 @@ impl<const MOST: usize> Places<MOST> {
     }
 
     /// Returns whether there was space for it.
-    fn add(&mut self, at: Pos) -> bool {
+    pub(crate) fn add(&mut self, at: Pos) -> bool {
         if self.places[..self.len].contains(&at) {
             return true;
         }
@@ -65,6 +66,8 @@ pub struct Later {
     pub(crate) unsettled: Places,
     /// The same for scaffolding.
     pub(crate) scaffolding: Places,
+    /// Where a [signal](crate::signals) could have changed, and blocks that may get another one.
+    pub(crate) signals: Places<MAX_SIGNALS>,
     /// Places where leaves could have lost their hold.
     leaves: Places<MAX_LEAVES>,
     /// A tree that is only built in part.
@@ -88,6 +91,7 @@ impl Later {
             waiting: [None; _],
             unsettled: Places::new(),
             scaffolding: Places::new(),
+            signals: Places::new(),
             leaves: Places::new(),
             tree: None,
             withering: None,

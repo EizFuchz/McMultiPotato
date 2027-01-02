@@ -13,7 +13,7 @@ use common::{
     site::look,
 };
 use mc_core::{
-    blocks::{Block, Pos, Property, flags},
+    blocks::{Block, FALSE, Pos, Property, flags},
     bytes::{Put, Reader},
     enchantments::{self, Enchantment},
     extras::Extra,
@@ -407,7 +407,65 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(25) {
+        match self.random.below(26) {
+            25 => {
+                // Something that gives signals, and things around that listen.
+                let (x, y, z) = ground;
+                let source = self.one_of(&[
+                    LEVER,
+                    OAK_BUTTON,
+                    STONE_BUTTON,
+                    OAK_PRESSURE_PLATE,
+                    STONE_PRESSURE_PLATE,
+                    HEAVY_WEIGHTED_PRESSURE_PLATE,
+                    REDSTONE_TORCH,
+                    REDSTONE_BLOCK,
+                    TARGET,
+                ]);
+                let [one, other, more] = [(); 3].map(|()| {
+                    self.one_of(&[
+                        IRON_DOOR,
+                        OAK_DOOR,
+                        OAK_TRAPDOOR,
+                        OAK_FENCE_GATE,
+                        REDSTONE_LAMP,
+                        COPPER_BULB,
+                        BELL,
+                        NOTE_BLOCK,
+                        HOPPER,
+                        TNT,
+                    ])
+                });
+                let at = (x, y + 1, z);
+                let egg = self.one_of(&[COW_SPAWN_EGG, CHICKEN_SPAWN_EGG, ZOMBIE_SPAWN_EGG]);
+                let press = self.one_of(&[
+                    [Hold(0), UseOn(at), Wait],
+                    [Hold(egg), UseOn(at), Wait],
+                    [Hold(SNOWBALL), Use(40.0), Use(60.0)],
+                    [Hold(BOW), Use(50.0), Do(6)],
+                ]);
+                let end = match self.random.below(4) {
+                    0 => [Dig(START_DIGGING, at), Dig(FINISH, at), Wait],
+                    1 => [Hold(TNT), UseOn((x + 1, y, z + 1)), Wait],
+                    2 => [Dig(START_DIGGING, ground), Dig(FINISH, ground), Wait],
+                    _ => [Hold(STONE), UseSide(at, 3), Wait],
+                };
+                [
+                    &[Hold(one), UseOn((x + 1, y, z)), Hold(source), UseOn(ground)][..],
+                    &[
+                        Hold(other),
+                        UseOn((x, y, z + 1)),
+                        Hold(more),
+                        UseOn((x - 1, y, z)),
+                    ],
+                    &press,
+                    &vec![Wait; wait / 2],
+                    &press,
+                    &end,
+                    &vec![Wait; wait],
+                ]
+                .concat()
+            }
             24 => {
                 // Animals on leads, a fence to tie them to, and names for them.
                 let (x, y, z) = ground;
@@ -1277,7 +1335,12 @@ impl Chaos {
                 let seen = (player.client.changes.get(&(x, y, z)).copied())
                     .unwrap_or_else(|| self.game.borrow().world.terrain.block(x, y, z));
                 // Nobody can see how far leaves are from their log, so nobody hears of it.
+                // And what is pressed right now is not stored.
                 let known = |state: u16| match Block::of(state) {
+                    block if block.has(flags::SENDS) && !block.has(flags::SWITCH) => {
+                        let state = block.with(state, Property::Powered, FALSE);
+                        block.with(state, Property::Power, 0)
+                    }
                     block if block.knows(Property::Persistent) => {
                         block.with(state, Property::Steps, 0)
                     }

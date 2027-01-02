@@ -7,7 +7,7 @@ use common::{
     site::{At, Site, above, click, look, put},
 };
 use mc_core::{
-    blocks::Pos,
+    blocks::{Block, Pos, Property},
     generated::ids::{block, item::*},
     inventory::Stack,
     loose::{Loose, MAX_LOOSE},
@@ -207,4 +207,27 @@ fn a_planned_restart_loses_nothing() {
         .into_iter()
         .find(|(stack, _)| stack.item == DIRT);
     assert_eq!(fallen.unwrap().1[1], f64::from(away.1 + 1));
+}
+
+#[test]
+fn items_lie_on_what_is_below() {
+    let mut site = Site::new();
+    let lower = Block::of(block::OAK_SLAB).with(block::OAK_SLAB, Property::Slab, 1);
+    let kinds = [
+        (block::OAK_PRESSURE_PLATE, 0.0),
+        (lower, 0.5),
+        (block::WHITE_CARPET, 1.0 / 16.0),
+        (block::STONE, 1.0),
+    ];
+    for (i, (state, _)) in kinds.into_iter().enumerate() {
+        let at = site.beside(-3 + 2 * i as i32, 1, 3);
+        put(&site.game, at, state);
+        drop(&site, at, Stack::new(APPLE.into(), 1 + i as i32));
+    }
+    site.client.wait(40);
+    let ground = f64::from(site.floor.1 + 1);
+    for ((stack, at), (state, height)) in lies(&site).into_iter().zip(kinds) {
+        let on = at[1] - ground;
+        assert!((on - height).abs() < 0.01, "{stack:?} on {state}: {on}");
+    }
 }

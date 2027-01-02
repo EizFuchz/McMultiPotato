@@ -187,6 +187,11 @@ pub struct Shot {
 }
 
 impl Shot {
+    /// Whether it stays where it hits something.
+    pub(crate) fn is_arrow(&self) -> bool {
+        matches!(self.kind, Kind::Arrow | Kind::Trident { .. })
+    }
+
     pub fn new(kind: Kind, by: u16, spot: Spot, speed: [f32; 3]) -> Self {
         let (yaw, pitch) = directions(speed);
         let harm = match kind {
@@ -336,7 +341,7 @@ enum Flight {
 }
 
 /// The direction in which the side of a block looks that something has just reached.
-fn side_hit(end: &Spot, speed: [f32; 3], block: Pos, height: f32) -> [f32; 3] {
+pub(crate) fn side_hit(end: &Spot, speed: [f32; 3], block: Pos, height: f32) -> [f32; 3] {
     let corner = Spot {
         cell: block,
         part: [0.0; 3],
@@ -514,6 +519,7 @@ impl<F: Flash> Game<'_, F> {
             let state = self.world.block(at);
             self.note_hit(shot, way.map(|c| c * free), state);
             self.shatter(shot, at)?;
+            self.set_off(shot, at, way.map(|c| c * free));
         }
         if self.shoot_down(shot, block)? && !is_trident {
             return Ok(false);
@@ -532,6 +538,7 @@ impl<F: Flash> Game<'_, F> {
             shot.passes = 0;
             shot.revision = shot.revision.wrapping_add(1);
             self.hear_shot(shot);
+            self.press_with(shot);
             if shot.fire > 0 {
                 self.light_with(shot, hit)?;
             }

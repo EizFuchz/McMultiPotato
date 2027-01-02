@@ -31,6 +31,7 @@ use crate::{
     items::{Change, Food, Item, Way},
     loose::Loose,
     mining::Breaker,
+    signals::{is_button, is_plate},
     swimming::holds_water,
     tnt::is_tnt,
     view,
@@ -94,44 +95,6 @@ fn is_candle_cake(block: &Block) -> bool {
     block.knows(Property::Lit) && block.need == Need::Solid
 }
 
-/// The sounds of a button when it goes in and out, and how many ticks that takes.
-fn button(block: &Block) -> Option<([i32; 2], u32)> {
-    let is_button =
-        block.knows(Property::Face) && block.knows(Property::Powered) && !block.has(flags::SWITCH);
-    let (sounds, ticks) = match block.default {
-        STONE_BUTTON | POLISHED_BLACKSTONE_BUTTON => (
-            [SOUND_STONE_BUTTON_CLICK_ON, SOUND_STONE_BUTTON_CLICK_OFF],
-            20,
-        ),
-        CHERRY_BUTTON => (
-            [
-                SOUND_CHERRY_WOOD_BUTTON_CLICK_ON,
-                SOUND_CHERRY_WOOD_BUTTON_CLICK_OFF,
-            ],
-            30,
-        ),
-        BAMBOO_BUTTON => (
-            [
-                SOUND_BAMBOO_WOOD_BUTTON_CLICK_ON,
-                SOUND_BAMBOO_WOOD_BUTTON_CLICK_OFF,
-            ],
-            30,
-        ),
-        CRIMSON_BUTTON | WARPED_BUTTON => (
-            [
-                SOUND_NETHER_WOOD_BUTTON_CLICK_ON,
-                SOUND_NETHER_WOOD_BUTTON_CLICK_OFF,
-            ],
-            30,
-        ),
-        _ => (
-            [SOUND_WOODEN_BUTTON_CLICK_ON, SOUND_WOODEN_BUTTON_CLICK_OFF],
-            30,
-        ),
-    };
-    is_button.then_some((sounds, ticks))
-}
-
 /// What an item turns a block into when it goes into it: a flower pot, or a cake.
 fn combined(item: u16, block: &Block) -> Option<u16> {
     let is_it = |row: &&(u16, u16, u16)| (row.0, row.1) == (item, block.first);
@@ -190,7 +153,7 @@ impl<F: Flash> Game<'_, F> {
                 let left = if left == state { AIR } else { left };
                 return self.eat_cake(slot, at, left);
             }
-            BELL => return Ok(self.ring(click, state)),
+            BELL => return Ok(self.ring(at, click.face, click.cursor[1])),
             NOTE_BLOCK => {
                 const NOTES: u8 = 25;
                 let is_head =
@@ -293,13 +256,8 @@ impl<F: Flash> Game<'_, F> {
                             }
                         });
                     }
-                } else if let Some((sounds, ticks)) = button(block) {
-                    if !self.later.is_waiting(at) && self.later.wait(at, self.ticks + ticks) {
-                        // Nobody has to remember this, so it is not stored.
-                        self.show(at, block.with(state, Property::Powered, TRUE));
-                        self.sound(Some(slot), sounds[0], at, 1.0, 1.0);
-                        self.send_signal(at);
-                    }
+                } else if is_button(block) {
+                    self.press_button(at, slot);
                 } else {
                     return Ok(false);
                 }
@@ -407,10 +365,19 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Opens, closes or flips the clicked block. Returns whether the click had a purpose.
-    pub(crate) fn flip(&mut self, click: &Click) -> Result<bool, Failed> {
+    pub(crate) fn flip(&mut self, slot: usize, click: &Click) -> Result<bool, Failed> {
         let mut has_purpose = false;
         let changes = self.plan(|draft| has_purpose = draft.interact(click));
-        self.carry_out(&changes)?;
+        if self.carry_out(&changes)? {
+            let state = self.world.block(click.at);
+            let block = Block::of(state);
+            let property = match block.knows(Property::Open) {
+                true => Property::Open,
+                false => Property::Powered,
+            };
+            let is_on = block.get(state, property) == Some(TRUE);
+            self.hear(click.at, state, is_on, Some(slot));
+        }
         Ok(has_purpose)
     }
 
@@ -602,26 +569,33 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Rings a bell if the click hits it, and not what holds it.
-    fn ring(&mut self, click: &Click, state: u16) -> bool {
+    /// `face` is the side that was hit, and `height` where, from 0 to 1.
+    pub(crate) fn ring(&mut self, at: Pos, face: Direction, height: f32) -> bool {
         const FLOOR: u8 = 0;
         const CEILING: u8 = 1;
         const TOP: f32 = 0.8124;
-        const RINGS: u8 = 1;
+        let state = self.world.block(at);
         let block = Block::of(state);
         let facing = block.facing(state).map(Direction::axis);
-        let is_along = facing == Some(click.face.axis());
-        let hits = click.face.is_horizontal()
-            && click.cursor[1] <= TOP
+        let is_along = facing == Some(face.axis());
+        let hits = face.is_horizontal()
+            && height <= TOP
             && match block.get(state, Property::Bell) {
                 Some(FLOOR) => is_along,
                 Some(CEILING) => true,
                 _ => !is_along,
             };
         if hits {
-            self.block_event(click.at, state, [RINGS, click.face as u8]);
-            self.sound(None, SOUND_BELL_USE, click.at, 2.0, 1.0);
+            self.swing_bell(at, state, face);
         }
         hits
+    }
+
+    /// Lets a bell swing away from one of its sides.
+    pub(crate) fn swing_bell(&mut self, at: Pos, state: u16, side: Direction) {
+        const RINGS: u8 = 1;
+        self.block_event(at, state, [RINGS, side as u8]);
+        self.sound(None, SOUND_BELL_USE, at, 2.0, 1.0);
     }
 
     /// Plays a note block, if there is one with space above.
@@ -882,14 +856,20 @@ impl<F: Flash> Game<'_, F> {
                 let ready = block.with(state, Property::Level, READY_COMPOSTER);
                 result = result.and(self.change(at, ready));
                 self.sound(None, SOUND_COMPOSTER_READY, at, 1.0, 1.0);
-            } else if let Some((sounds, _)) = button(block) {
-                self.show(at, state);
-                self.sound(None, sounds[1], at, 1.0, 1.0);
+            } else if block.default == REDSTONE_LAMP {
+                result = result.and(self.dim(at, state));
+            } else if is_button(block) || is_plate(block) || block.default == TARGET {
+                self.come_out(at, state);
             } else if is_tnt(state) {
                 result = result.and(self.light_waiting(at));
             } else if block.default == LAVA {
                 result = result.and(self.cool(at));
             }
+        }
+        while self.world.effort().wrapping_sub(begin) < EFFORT
+            && let Some(at) = self.later.signals.next()
+        {
+            result = result.and(self.spread_signal(at));
         }
         result = result.and(self.settle_scaffolding());
         result = result.and(self.look_for_more(EFFORT));

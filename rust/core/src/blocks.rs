@@ -63,6 +63,10 @@ pub mod flags {
     pub const CATCHES: u32 = 2097152;
     /// Endermen take it.
     pub const CARRIED: u32 = 4194304;
+    /// It can give signals to others. See [`signals`](crate::signals).
+    pub const SENDS: u32 = 8388608;
+    /// Signals change something about it.
+    pub const HEARS: u32 = 16777216;
 }
 
 /// How the direction of a new block is found.
@@ -139,6 +143,8 @@ pub enum Property {
     Distance,
     Down,
     East,
+    /// Whether a hopper moves things.
+    Enabled,
     Face,
     Facing,
     Half,
@@ -156,6 +162,8 @@ pub enum Property {
     Part,
     Persistent,
     Pointing,
+    /// The strength of a signal.
+    Power,
     Powered,
     Rails,
     Rotation,
@@ -722,16 +730,21 @@ impl<'a, W: Blocks> Draft<'a, W> {
         {
             state = block.with_facing(state, click.player()); // gates open away from the player
         }
-        self.set(click.at, state);
-        if let Some(half) = block.get(state, Property::Tall) {
-            let other = click.at.next(if half == 0 { Down } else { Up });
-            let other_state = self.block(other);
-            if Block::of(other_state).is(block) {
-                self.set(other, block.with(other_state, property, new));
-            }
-        }
-        self.settle(); // what hangs on a trapdoor, for example
+        self.swing(click.at, state); // and what hangs on a trapdoor, for example
         true
+    }
+
+    /// Changes a block together with the other half of a door.
+    pub fn swing(&mut self, at: Pos, state: u16) {
+        self.set(at, state);
+        let block = Block::of(state);
+        if let Some(way) = other_half(block, state)
+            && Block::of(self.block(at.next(way))).is(block)
+        {
+            let half = u8::from(way == Down); // 0 is the upper one
+            self.set(at.next(way), block.with(state, Property::Tall, half));
+        }
+        self.settle();
     }
 
     /// Places the block that belongs to an item. Leaves no changes if that is not possible.
@@ -1875,6 +1888,11 @@ fn connects(rule: Rule, other: u16, side: Direction) -> bool {
         (_, Rule::Stairs) => block.facing(other) == Some(side.opposite()),
         _ => !block.has(flags::APART) && is_firm(other, side.opposite()),
     }
+}
+
+/// Where the other half of a door or a tall plant is.
+pub(crate) fn other_half(block: &Block, state: u16) -> Option<Direction> {
+    (block.get(state, Property::Tall)).map(|half| if half == 0 { Down } else { Up })
 }
 
 /// Where the other half of a double chest is.

@@ -1,16 +1,13 @@
-//! TNT: what lights it, how it falls, and when it explodes.
-//!
-//! There are no redstone circuits yet, but levers, buttons, redstone torches and blocks of redstone
-//! light the TNT next to them, also through a whole block.
+//! TNT: what lights it, how it falls, and when it explodes. [Signals](crate::signals) do that too.
 
 use crate::{
-    blocks::{Block, Blocks, Direction, Pos, Property, TRUE, flags, support},
+    blocks::Pos,
     edits::{Failed, Flash},
     experience::MAX_ORBS,
     fighting::{Foe, Who},
     game::Game,
     generated::ids::{
-        block::{AIR, REDSTONE_BLOCK, REDSTONE_TORCH, REDSTONE_WALL_TORCH, TNT},
+        block::{AIR, TNT},
         registry::SOUND_TNT_PRIMED,
     },
     loose::MAX_LOOSE,
@@ -39,85 +36,12 @@ pub(crate) fn is_tnt(state: u16) -> bool {
     (TNT - 1..=TNT).contains(&state)
 }
 
-/// Whether a block can light TNT, at least at some of its sides.
-fn gives_signals(state: u16) -> bool {
-    let block = Block::of(state);
-    let is_switch = block.knows(Property::Face) && block.knows(Property::Powered);
-    is_switch
-        || matches!(
-            block.default,
-            REDSTONE_BLOCK | REDSTONE_TORCH | REDSTONE_WALL_TORCH
-        )
-}
-
 impl<F: Flash> Game<'_, F> {
-    /// Whether the block at some place gives a signal to the one on its other side. The strong
-    /// ones go through that block.
-    fn signals(&mut self, from: Pos, to: Direction, is_strong: bool) -> bool {
-        let state = self.world.block(from);
-        if !gives_signals(state) {
-            return false;
-        }
-        let block = Block::of(state);
-        match block.default {
-            REDSTONE_BLOCK => !is_strong,
-            REDSTONE_TORCH | REDSTONE_WALL_TORCH => {
-                let reaches = match is_strong {
-                    true => to == Direction::Up,
-                    false => support(state) != Some(to),
-                };
-                reaches && block.get(state, Property::Lit) == Some(TRUE)
-            }
-            _ => {
-                // Buttons that are pressed are not stored, but they wait for their end.
-                let is_on = block.get(state, Property::Powered) == Some(TRUE)
-                    || self.later.is_waiting(from);
-                is_on && (!is_strong || support(state) == Some(to))
-            }
-        }
-    }
-
-    fn has_signal(&mut self, at: Pos) -> bool {
-        Direction::ALL.into_iter().any(|side| {
-            let beside = at.next(side);
-            let back = side.opposite();
-            if self.signals(beside, back, false) {
-                return true;
-            }
-            let others = Direction::ALL.into_iter().filter(|&other| other != back);
-            let mut others = others.map(|other| (beside.next(other), other.opposite()));
-            Block::of(self.world.block(beside)).has(flags::OPAQUE)
-                && others.any(|(from, to)| self.signals(from, to, true))
-        })
-    }
-
     /// Lights TNT in the next tick if something gives it a signal.
     #[inline(never)]
     pub(crate) fn check_signal(&mut self, tnt: Pos) {
         if !self.later.is_waiting(tnt) && self.has_signal(tnt) {
             self.later.wait(tnt, self.ticks);
-        }
-    }
-
-    /// Lets the TNT around a lever and the like look whether it gets a signal.
-    #[inline(never)]
-    pub(crate) fn send_signal(&mut self, from: Pos) {
-        if !gives_signals(self.world.block(from)) {
-            return;
-        }
-        for beside in Direction::ALL.map(|side| from.next(side)) {
-            let state = self.world.block(beside);
-            if is_tnt(state) {
-                self.check_signal(beside);
-            }
-            if !Block::of(state).has(flags::OPAQUE) {
-                continue;
-            }
-            for at in Direction::ALL.map(|side| beside.next(side)) {
-                if is_tnt(self.world.block(at)) {
-                    self.check_signal(at);
-                }
-            }
         }
     }
 

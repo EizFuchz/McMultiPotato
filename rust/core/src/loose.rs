@@ -6,7 +6,7 @@
 //! Those that lie there for some time are stored, so that they survive a restart.
 
 use crate::{
-    blocks::{Block, Blocks, Pos, flags},
+    blocks::{Block, Blocks, Pos},
     boats::MAX_BOATS,
     containers::{entry_for, position},
     edits::{Edits, Failed, Flash, kept},
@@ -14,9 +14,10 @@ use crate::{
     generated::ids::block::{CACTUS, FIRE, SOUL_FIRE},
     inventory::Stack,
     items::{Item, special::FIREPROOF},
+    later::Places,
     mark::Mark,
     math::floor,
-    walking::{Size, Spot},
+    walking::{Footing, Size, Spot},
 };
 
 /// When there are more, the oldest ones disappear.
@@ -28,6 +29,8 @@ const CORRECTED: u16 = 20;
 const HEIGHT: f32 = 0.25;
 /// Items are stored after this many ticks. Most are picked up before.
 const SETTLED: u16 = 100;
+/// Not more of them press pressure plates in the same tick.
+pub(crate) const MAX_LANDED: usize = 4;
 /// Numbers that are stored about each one.
 const PARTS: usize = 9;
 /// This many are stored together.
@@ -76,16 +79,21 @@ pub(crate) struct Slide {
 /// Moves a small thing for one tick, until something is in the way.
 pub(crate) fn slide(world: &mut impl Blocks, spot: &mut Spot, speed: &mut [f32; 3]) -> Slide {
     let (mut landed, mut bumped, mut touches_cactus) = (false, false, false);
-    // Whether something is in the way at some distance.
-    let mut is_solid = |spot: &Spot, way: [f32; 3]| {
+    // How high the block at some distance is, and how high in it that place.
+    let mut heights = |spot: &Spot, way: [f32; 3]| {
         let mut place = *spot;
         for (part, way) in place.part.iter_mut().zip(way) {
             *part += way;
         }
         place.settle();
-        let block = Block::of(world.block(place.cell));
-        touches_cactus |= block.default == CACTUS;
-        block.has(flags::SOLID)
+        let state = world.block(place.cell);
+        touches_cactus |= Block::of(state).default == CACTUS;
+        let height = Footing::of(state).height().min(Footing::FULL);
+        (f32::from(height) / f32::from(Footing::FULL), place.part[1])
+    };
+    let mut is_solid = |spot: &Spot, way: [f32; 3]| {
+        let (top, height) = heights(spot, way);
+        top > height
     };
     for i in [0, 2] {
         let mut way = [0.0, 0.1, 0.0];
@@ -105,14 +113,16 @@ pub(crate) fn slide(world: &mut impl Blocks, spot: &mut Spot, speed: &mut [f32; 
     let next = height + speed[1];
     if speed[1] <= 0.0 {
         // All the blocks on the way down, in case it is fast.
-        let ground = (floor(next)..=0).rev().map(|y| y as f32).find(|&y| {
-            let middle = y + 0.5 - height;
-            y + 1.0 <= height + 0.001 && is_solid(spot, [0.0, middle, 0.0])
+        let ground = (floor(next)..=0).rev().find_map(|y| {
+            let middle = y as f32 + 0.5 - height;
+            let top = heights(spot, [0.0, middle, 0.0]).0;
+            let ground = y as f32 + top;
+            (top > 0.0 && ground <= height + 0.001).then_some(ground)
         });
-        if let Some(y) = ground
-            && next <= y + 1.0
+        if let Some(ground) = ground
+            && next <= ground
         {
-            spot.part[1] = y + 1.0;
+            spot.part[1] = ground;
             speed[1] = 0.0;
             landed = true;
         }
@@ -382,7 +392,12 @@ impl Pile {
     }
 
     /// Lets one tick pass. Returns where something has burnt in lava.
-    pub fn tick(&mut self, world: &mut impl Blocks) -> Option<Spot> {
+    /// Notes in `landed` where others have come to rest.
+    pub(crate) fn tick(
+        &mut self,
+        world: &mut impl Blocks,
+        landed: &mut Places<MAX_LANDED>,
+    ) -> Option<Spot> {
         let mut burnt = None;
         for i in 0..MAX_LOOSE {
             let Some(item) = &mut self.items[i] else {
@@ -403,6 +418,7 @@ impl Pile {
                     item.is_stored = false;
                     item.speed = [0.0; 3];
                     item.revision = item.revision.wrapping_add(1);
+                    landed.add(item.spot.cell);
                     self.join(i);
                 }
                 Fate::Moves if item.age.is_multiple_of(CORRECTED) => {
