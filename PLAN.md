@@ -25,7 +25,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: drowned with tridents, golems, and more kinds of animals. About 44 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: drowned with tridents, golems, and more kinds of animals. About 100 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -176,6 +176,14 @@ The averages are the same. The rare long delays differ more from run to run than
 - **The area for players, animals and everything else, and the one for making chunks** were full of marks for empty places. The compiler takes a value for them that nothing else uses, often the 2 of a yes-or-no field, which can only be 0 or 1. A field with the single value 1 (`rust/core/src/mark.rs`) makes it take 0 instead. That saved 48 KB, and takes 0.4 KB of memory.
 
 Setting up such an area with code while the server starts looked like an easier way, but the compiler built it on the stack first, which is far too small. That doesn't show in tests: the board ran, and overwrote other memory while starting. Now the build fails if one of the last two areas contains anything but zeros.
+
+**Another 57 KB are gone, because only the work on chunks is still compiled for speed** (`rust/firmware/Cargo.toml`). Two runs of a minute each on board 1 with four players:
+
+| | Everything for speed | Everything for size | Only chunks for speed |
+|---|---|---|---|
+| Size of the firmware | 1,236 KB | 1,142 KB | 1,179 KB |
+| Making a chunk | 4.25 ms | 4.64 ms | 4.25 ms |
+| 99% of ticks are late by at most | 36 and 37 ms | 34 and 41 ms | 38 and 39 ms |
 
 **Endermen come at night** (`rust/core/src/endermen.rs`), one for about 40 other monsters, as in the original.
 

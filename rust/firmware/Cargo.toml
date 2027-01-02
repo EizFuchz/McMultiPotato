@@ -72,7 +72,12 @@ static_cell = "2.1.1"
 opt-level = 2
 
 [profile.release]
-opt-level = 2 # nearly as fast as 3, and about 100 KB smaller
+opt-level = "s" # as small as possible, which takes no measurable time except in what follows
 codegen-units = 1
 lto = "fat"
 debug = 2 # Kept on the PC for readable crash traces; not written to the board.
+
+# Most of this is the work on chunks, which takes 9% longer otherwise. 3 is hardly faster than 2, and
+# larger. The rules of the game are compiled with the firmware, because they depend on its storage.
+[profile.release.package.mc-core]
+opt-level = 2
