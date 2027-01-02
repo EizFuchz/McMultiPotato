@@ -3437,6 +3437,7 @@ pub mod registry {
     pub const ENTITY_PARCHED: i32 = 98;
     pub const ENTITY_PIG: i32 = 101;
     pub const ENTITY_PLAYER: i32 = 159;
+    pub const ENTITY_POLAR_BEAR: i32 = 105;
     pub const ENTITY_RABBIT: i32 = 111;
     pub const ENTITY_SALMON: i32 = 113;
     pub const ENTITY_SHEEP: i32 = 114;
@@ -3587,6 +3588,9 @@ pub mod registry {
     pub const SOUND_PIG_AMBIENT: i32 = 1272;
     pub const SOUND_PIG_EAT: i32 = 1275;
     pub const SOUND_PLAYER_ATTACK_CRIT: i32 = 1306;
+    pub const SOUND_POLAR_BEAR_AMBIENT: i32 = 1327;
+    pub const SOUND_POLAR_BEAR_AMBIENT_BABY: i32 = 1328;
+    pub const SOUND_POLAR_BEAR_WARNING: i32 = 1332;
     pub const SOUND_PLAYER_ATTACK_KNOCKBACK: i32 = 1307;
     pub const SOUND_PLAYER_ATTACK_NODAMAGE: i32 = 1308;
     pub const SOUND_PLAYER_ATTACK_STRONG: i32 = 1309;

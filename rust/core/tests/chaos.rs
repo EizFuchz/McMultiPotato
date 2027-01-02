@@ -388,7 +388,30 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(21) {
+        match self.random.below(22) {
+            21 => {
+                // Bears with their young ones, a fox, and someone to annoy them.
+                let (x, y, z) = ground;
+                let other = self.one_of(&[FOX_SPAWN_EGG, WOLF_SPAWN_EGG, POLAR_BEAR_SPAWN_EGG]);
+                let bear = {
+                    let game = self.game.borrow();
+                    let all = game.mobs.list().iter().flatten();
+                    let bears = all.filter(|mob| mob.species == Species::PolarBear);
+                    bears.map(|mob| mob.id.into()).collect::<Vec<i32>>()
+                };
+                let bear = match bear[..] {
+                    [] => creature,
+                    _ => self.one_of(&bear),
+                };
+                [
+                    &[Hold(POLAR_BEAR_SPAWN_EGG), UseOn(ground)][..],
+                    &[UseOn((x + 3, y, z)), Touch(bear), Hold(other)],
+                    &[UseOn((x, y, z + 4)), Say("gamemode survival")],
+                    &[GoTo(bear), Hit(bear), Wait, Wait, GoTo(bear), Hit(bear)],
+                    &vec![Wait; 4 * wait],
+                ]
+                .concat()
+            }
             20 => {
                 // Goats below a ledge, with someone to ram in front of a log.
                 let (x, y, z) = ground;

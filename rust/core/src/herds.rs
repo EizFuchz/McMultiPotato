@@ -8,6 +8,7 @@
 //! world, where the numbers below are stored as if they were blocks.
 
 use crate::{
+    bears,
     blocks::{Block, Pos, flags},
     edits::{Chunk, Edits, Failed, Flash, MAX_NUMBERS, kept},
     foxes,
@@ -54,6 +55,7 @@ pub enum Species {
     Rabbit,
     Fox,
     Goat,
+    PolarBear,
     Zombie,
     Skeleton,
     Creeper,
@@ -75,7 +77,7 @@ pub enum Species {
 
 impl Species {
     /// Everything that is stored. The order decides about the numbers.
-    pub const ANIMALS: [Self; 12] = [
+    pub const ANIMALS: [Self; 13] = [
         Self::Chicken,
         Self::Cow,
         Self::Pig,
@@ -88,6 +90,7 @@ impl Species {
         Self::Rabbit,
         Self::Fox,
         Self::Goat,
+        Self::PolarBear,
     ];
     pub const MONSTERS: [Self; 10] = [
         Self::Zombie,
@@ -558,6 +561,7 @@ pub fn herd(terrain: &Terrain, chunk: Chunk) -> [Option<Record>; HERD] {
                     *own = *colour.get_or_insert(*own);
                 }
                 foxes::take_place(&mut animal, i);
+                bears::take_place(&mut animal, i);
                 *place = Some(animal);
             }
             // The next one is close to it.
@@ -623,6 +627,7 @@ pub fn size(species: Species, random: &mut Random) -> usize {
         Species::Rabbit => 2 + random.below(2) as usize,
         Species::Fox => 2 + random.below(3) as usize,
         Species::Goat => 1 + random.below(3) as usize,
+        Species::PolarBear => 1 + random.below(2) as usize,
         _ => HERD,
     }
 }
@@ -637,9 +642,14 @@ pub fn species_in(kind: Kind, random: &mut Random) -> Option<Species> {
         Kind::Hills => (0, 5),
         Kind::BirchForest => (0, 0),
         Kind::Taiga => (8, 20),
-        // Rabbits, and now and then camels or polar bears.
+        // Rabbits, and now and then camels.
         Kind::Desert => return (random.below(13) < 12).then_some(Species::Rabbit),
-        Kind::SnowyPlains => return (random.below(11) < 10).then_some(Species::Rabbit),
+        Kind::SnowyPlains => {
+            return Some(match random.below(11) {
+                0..10 => Species::Rabbit,
+                _ => Species::PolarBear,
+            });
+        }
         Kind::Peaks => {
             return Some(match random.below(9) {
                 0..5 => Species::Goat,

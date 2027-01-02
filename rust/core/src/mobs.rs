@@ -295,6 +295,20 @@ static GOAT_TRAITS: Traits = Traits {
     ..ANIMAL
 };
 
+static POLAR_BEAR_TRAITS: Traits = Traits {
+    kind: ENTITY_POLAR_BEAR,
+    health: 30.0,
+    size: size(1.4, 1.4),
+    eyes: 1.19,
+    pace: 0.25,
+    flees: 2.0,
+    follows: 1.25,
+    voice: SOUND_POLAR_BEAR_AMBIENT,
+    harm: 6.0,
+    sight: 20.0,
+    ..ANIMAL
+};
+
 static ZOMBIE_TRAITS: Traits = Traits {
     kind: ENTITY_ZOMBIE,
     pace: 0.23,
@@ -426,6 +440,7 @@ impl Species {
             Self::Rabbit => &RABBIT_TRAITS,
             Self::Fox => &FOX_TRAITS,
             Self::Goat => &GOAT_TRAITS,
+            Self::PolarBear => &POLAR_BEAR_TRAITS,
             Self::Zombie => &ZOMBIE_TRAITS,
             Self::Skeleton => &SKELETON_TRAITS,
             Self::Creeper => &CREEPER_TRAITS,
@@ -457,6 +472,7 @@ impl Species {
             Self::Rabbit => "rabbit",
             Self::Fox => "fox",
             Self::Goat => "goat",
+            Self::PolarBear => "polar_bear",
             Self::Zombie => "zombie",
             Self::Skeleton => "skeleton",
             Self::Creeper => "creeper",
@@ -488,6 +504,7 @@ impl Species {
             Self::Rabbit => RABBIT_SPAWN_EGG,
             Self::Fox => FOX_SPAWN_EGG,
             Self::Goat => GOAT_SPAWN_EGG,
+            Self::PolarBear => POLAR_BEAR_SPAWN_EGG,
             Self::Zombie => ZOMBIE_SPAWN_EGG,
             Self::Skeleton => SKELETON_SPAWN_EGG,
             Self::Creeper => CREEPER_SPAWN_EGG,
@@ -972,7 +989,9 @@ impl Mob {
             Task::Stroll if self.species == Species::Rabbit => 0.6,
             Task::Stroll if self.species == Species::IronGolem => 0.6,
             Task::Stroll if self.species == Species::Horse => 0.7,
-            Task::Hunt(_) if self.species == Species::SnowGolem => 1.25,
+            Task::Hunt(_) if matches!(self.species, Species::SnowGolem | Species::PolarBear) => {
+                1.25
+            }
             Task::Hunt(hunt) if self.species == Species::Fox => match hunt.watched {
                 0 => 1.2,
                 _ => 1.5,
@@ -1058,6 +1077,7 @@ impl Mob {
             flutters: self.species == Species::Chicken,
             climbs: self.species == Species::Spider,
             glides: self.is_flying(),
+            is_sleek: self.species == Species::PolarBear,
             ..Drive::default()
         };
         if let Some(way) = aside {
@@ -1587,6 +1607,7 @@ impl<F: Flash> Game<'_, F> {
             species if species.is_golem() => self.watch(mob),
             Species::Fox => self.mind(mob, people)?,
             Species::Goat => mob.plan.deed != Deed::Nothing,
+            Species::PolarBear => self.guard(mob, people),
             _ => false,
         };
         if !is_busy {
@@ -2301,7 +2322,7 @@ impl<F: Flash> Game<'_, F> {
         let is_monster = mob.species.is_monster();
         let is_wolf = mob.species == Species::Wolf;
         let is_golem = mob.species.is_golem();
-        if !is_monster && !is_golem && !(is_wolf && by.is_some()) {
+        if !is_monster && !is_golem && !(mob.is_brave() && by.is_some()) {
             mob.fright = FRIGHT;
         }
         mob.bond.waits &= !is_wolf;
@@ -2334,7 +2355,8 @@ impl<F: Flash> Game<'_, F> {
                     mob.rear();
                 }
             }
-            if (is_monster || is_wolf || mob.species == Species::IronGolem)
+            let is_bear = mob.species == Species::PolarBear;
+            if (is_monster || is_wolf || is_bear || mob.species == Species::IronGolem)
                 && let Some(foe) = by
             {
                 self.provoke(mob, foe.id);
@@ -2433,6 +2455,13 @@ impl<F: Flash> Game<'_, F> {
             Species::Cat => [(STRING, 0, 2), (0, 0, 0)],
             Species::IronGolem => [(POPPY, 0, 2), (IRON_INGOT, 3, 5)],
             Species::SnowGolem => [(SNOWBALL, 0, 15), (0, 0, 0)],
+            Species::PolarBear => {
+                let fish = match self.random.below(4) {
+                    0..3 => cooked(COD, COOKED_COD),
+                    _ => cooked(SALMON, COOKED_SALMON),
+                };
+                [(fish, 0, 2), (0, 0, 0)]
+            }
             Species::Horse => [(LEATHER, 0, 2), (0, 0, 0)],
             Species::Rabbit => [(RABBIT_HIDE, 0, 1), (cooked(RABBIT, COOKED_RABBIT), 1, 1)],
             Species::Zombie | Species::Husk => {

@@ -107,6 +107,7 @@ impl<F: Flash> Game<'_, F> {
             },
             Species::Fox if mob.poses(pose::SLEEPS) => SOUND_FOX_SLEEP,
             Species::Goat => mob.bleat(mob.species.traits().voice),
+            Species::PolarBear if mob.is_young() => SOUND_POLAR_BEAR_AMBIENT_BABY,
             Species::Cat if !is_tame => SOUND_CAT_STRAY_AMBIENT,
             Species::Cat if mob.is_in_love() => SOUND_CAT_PURR,
             Species::Cat if self.random.below(4) == 0 => SOUND_CAT_PURREOW,
@@ -147,7 +148,10 @@ impl<F: Flash> Game<'_, F> {
     /// whether it did.
     pub(crate) fn scents(&mut self, mob: &mut Mob) -> bool {
         const SELDOM: u32 = 5;
-        let hunts = matches!(mob.species, Species::Wolf | Species::Fox);
+        let hunts = matches!(
+            mob.species,
+            Species::Wolf | Species::Fox | Species::PolarBear
+        );
         if !hunts || mob.idle > 0 || self.random.below(SELDOM) != 0 {
             return false;
         }
@@ -161,6 +165,7 @@ impl<F: Flash> Game<'_, F> {
                 Wolf if is_wild && matches!(other.species, Sheep | Rabbit | Fox) => true,
                 Wolf => other.species.is_archer(),
                 Fox => matches!(other.species, Chicken | Rabbit),
+                PolarBear => other.species == Fox,
                 _ => false,
             };
             is_prey && other.dying == 0
@@ -442,7 +447,8 @@ impl<F: Flash> Game<'_, F> {
         if felt
             && let (Some(own), Some(other)) = (own, self.mobs.get_mut(i))
             && (other.species.is_monster()
-                || matches!(other.species, Species::Wolf | Species::IronGolem))
+                || matches!(other.species, Species::Wolf | Species::IronGolem)
+                || other.species == Species::PolarBear && !other.is_young())
             && other.species != Species::Creeper
             && other.dying == 0
         {

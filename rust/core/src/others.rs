@@ -1125,6 +1125,7 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
             Species::Fox => p.put(&[18, 1, mob.bond.variant, 19, 0, mob.soaked]),
             Species::Rabbit => p.put(&[RABBIT_KIND[0], RABBIT_KIND[1], coat.colour]),
             Species::Goat => write_goat(mob, p),
+            Species::PolarBear => p.put(&[18, 8, mob.is_in(mood::REARS).into()]),
             Species::Zombie | Species::Husk | Species::Drowned => {
                 p.put(&YOUNG);
                 p.bool(mob.is_young());

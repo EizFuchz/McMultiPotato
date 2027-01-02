@@ -18,14 +18,14 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, all kinds of trees, endermen, witches, hoppers, enchantments, and advancements. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, and advancements. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 37 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 25 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -293,7 +293,7 @@ What is missing: donkeys, mules and llamas, leads, and the sound of single steps
 
 **Rabbits** (`rust/core/src/rabbits.rs`):
 
-- **They live in deserts, snowy plains and taigas**, two or three together, also in worlds that exist. Their fur fits the landscape: golden in the desert, white or spotted in the snow. Young ones mostly look like one of their parents.
+- **They live in deserts, snowy plains, taigas and on mountains**, two or three together, also in worlds that exist. Their fur fits the landscape: golden in the desert, white or spotted in the snow. Young ones mostly look like one of their parents.
 - **They hop instead of walking**, and rest in between: half a second, or hardly at all when they are frightened. Everyone hears it. The height and the pauses are the original's.
 - **They run away** from players, wolves and monsters, but come for carrots, golden carrots and dandelions. Players in creative mode don't frighten them. Wild wolves hunt them.
 - **They nibble at ripe carrots** in the fields of players, one stage of growth with each bite. `/gamerule mob_griefing false` protects the fields.
@@ -314,6 +314,27 @@ What is missing: wild cats don't hunt rabbits.
 6 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake, and foxes did all of this in them. On board 1, a fox crouched, jumped at a chicken, took what it left and ate it while two simulated players watched, and two foxes had a young one. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 36 ms. It takes 6.3 KB of the firmware. Nobody has looked at it with a real client yet.
 
 What is missing: foxes don't eat berries from bushes, hunt fish, look for shelter, screech at night or defend the player they trust, and only 15 kinds of things fit into their mouth.
+
+**Goats** (`rust/core/src/goats.rs`):
+
+- **They live on mountains**, up to three together, also in worlds that exist. One in 50 screams.
+- **They jump** up to nine blocks high, but only to places that they can't walk to. The way through the air follows the original's formula. They fall ten blocks farther than others without being hurt.
+- **They ram** whoever stands still, players as well as animals and monsters: they take a run-up of four to seven blocks, lower their head, and run. That costs one heart and throws others far away. `/gamerule mob_griefing false` leaves only players in danger.
+- **They lose a horn** when they hit logs, stone or ores instead. Players can blow all eight kinds of horns, and everyone within 256 blocks hears it.
+- **They give milk**, and have young ones after wheat.
+
+6 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake, and goats did all of this in them. Before that, the random games had found a counter that overflowed while a goat waited for its way. On board 1, goats jumped onto a ledge, rammed a simulated player, gave milk and had young ones, and another player heard the horn. The original client's own code reads everything that was recorded there. It takes 9.5 KB of the firmware. Nobody has looked at it with a real client yet.
+
+What is missing: goats think about 12 places at most before each jump, and they can't ride in boats.
+
+**Polar bears** (`rust/core/src/bears.rs`):
+
+- **They live in snowy plains**, alone or with a young one, also in worlds that exist. They are rare, as in the original.
+- **They leave players alone** unless one comes closer than ten blocks while a young one is around, or hurts them. Young ones run away and call the grown-up ones.
+- **They warn first:** they stand up and roar before they hit for three hearts.
+- **They hunt foxes**, swim fast, and leave cod or salmon.
+
+4 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake. On board 1, a bear stood up, roared and hit a simulated player who came too close to its young one, and it killed a fox. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 48 ms. It takes 2 KB of the firmware. Nobody has looked at it with a real client yet.
 
 **Nearly all trees grow** (`rust/core/src/trees.rs`):
 

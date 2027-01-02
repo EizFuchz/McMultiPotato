@@ -64,7 +64,7 @@ pub mod mood {
     pub const SWIMS: u8 = 16;
     /// It eats grass. This one and the next ones are only for horses.
     pub const GRAZES: u8 = 32;
-    /// It stands on its hind legs.
+    /// It stands on its hind legs. Bears do that too.
     pub const REARS: u8 = 64;
     /// It chews something that a player gave it.
     pub const CHEWS: u8 = 128;
@@ -166,6 +166,10 @@ impl Mob {
     /// Whether it does something that belongs to an attack, or swims.
     pub fn is_in(&self, mood: u8) -> bool {
         self.mood & mood != 0
+    }
+
+    pub fn is_hunting(&self) -> bool {
+        matches!(self.task, Task::Hunt(_))
     }
 
     pub fn give_up(&mut self) {
@@ -342,6 +346,9 @@ impl<F: Flash> Game<'_, F> {
         let Some(slot) = slot else {
             return;
         };
+        if mob.species == Species::PolarBear && mob.is_young() {
+            return self.call_bears(mob, slot);
+        }
         mob.start_hunting(slot, Hunt::ANGER);
         if !mob.species.is_zombie() && !is_wolf {
             return;
@@ -532,6 +539,7 @@ impl<F: Flash> Game<'_, F> {
                     return Ok(None);
                 }
             }
+            Species::PolarBear => self.maul(mob, &mut hunt, &person)?,
             Species::Creeper => self.swell(mob, &mut hunt, &person)?,
             Species::Skeleton | Species::Stray | Species::Parched => {
                 aside = self.aim(mob, &mut hunt, &person)

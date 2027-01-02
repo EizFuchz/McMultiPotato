@@ -365,6 +365,8 @@ pub struct Drive {
     pub climbs: bool,
     /// The air doesn't slow it down.
     pub glides: bool,
+    /// The water hardly slows it down.
+    pub is_sleek: bool,
 }
 
 /// Where a creature is and how it moves.
@@ -442,7 +444,17 @@ impl Motion {
             }
             self.push(FORCE * push, drive.way);
             let blocked = self.travel(world, size, true);
-            self.speed = self.speed.map(|speed| speed * drag);
+            const SLEEK: f32 = 0.98;
+            let along = if drive.is_sleek && !fluid.is_lava {
+                SLEEK
+            } else {
+                drag
+            };
+            self.speed = [
+                self.speed[0] * along,
+                self.speed[1] * drag,
+                self.speed[2] * along,
+            ];
             self.speed[1] -= if fluid.is_lava {
                 GRAVITY / 4.0
             } else {

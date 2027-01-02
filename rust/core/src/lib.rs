@@ -11,6 +11,7 @@
 #[cfg(test)]
 extern crate std;
 
+mod bears;
 pub mod beds;
 pub mod blasts;
 pub mod blocks;
