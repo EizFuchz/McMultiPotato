@@ -36,8 +36,9 @@ pub const STORY_ENCHANT_ITEM: usize = 29;
 pub const ADVENTURE_THROW_TRIDENT: usize = 30;
 pub const ADVENTURE_OL_BETSY: usize = 31;
 pub const ADVENTURE_TOTEM_OF_UNDYING: usize = 32;
+pub const ADVENTURE_SUMMON_IRON_GOLEM: usize = 33;
 
-pub static FEATS: [Feat; 33] = [
+pub static FEATS: [Feat; 34] = [
     Feat {
         name: "story/root",
         key: "story.root",
@@ -143,7 +144,7 @@ pub static FEATS: [Feat; 33] = [
         parent: None,
         icon: item::MAP,
         frame: Frame::Task,
-        at: [0.0, 4.625],
+        at: [0.0, 5.125],
         points: 0,
     },
     Feat {
@@ -333,6 +334,15 @@ pub static FEATS: [Feat; 33] = [
         icon: item::TOTEM_OF_UNDYING,
         frame: Frame::Goal,
         at: [2.0, 4.0],
+        points: 0,
+    },
+    Feat {
+        name: "adventure/summon_iron_golem",
+        key: "adventure.summon_iron_golem",
+        parent: Some(11),
+        icon: item::CARVED_PUMPKIN,
+        frame: Frame::Goal,
+        at: [1.0, 8.0],
         points: 0,
     },
 ];

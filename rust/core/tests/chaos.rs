@@ -122,6 +122,10 @@ const BUSY: &[u16] = &[
     WITCH_SPAWN_EGG,
     HOPPER,
     STRAY_SPAWN_EGG,
+    IRON_GOLEM_SPAWN_EGG,
+    SNOW_GOLEM_SPAWN_EGG,
+    CARVED_PUMPKIN,
+    IRON_INGOT,
     ENCHANTING_TABLE,
     BOOKSHELF,
     LAPIS_LAZULI,
@@ -192,6 +196,8 @@ enum Step {
     /// Uses the item while looking up or down.
     Use(f32),
     UseOn(At),
+    /// The same on a side of a block.
+    UseSide(At, i32),
     /// One of the other actions, such as letting go of a bow.
     Do(i32),
     Run,
@@ -358,7 +364,19 @@ impl Chaos {
             [Hold(food)].into_iter().chain(feed.flatten()).collect()
         };
         let wait = self.random.below(60) as usize;
-        match self.random.below(15) {
+        match self.random.below(16) {
+            15 => {
+                // A golem.
+                let (x, y, z) = ground;
+                let (feet, body) = ((x, y + 1, z), (x, y + 2, z));
+                let head = self.one_of(&[CARVED_PUMPKIN, JACK_O_LANTERN]);
+                let (block, arms) = match self.random.below(2) {
+                    0 => (SNOW_BLOCK, vec![]),
+                    _ => (IRON_BLOCK, vec![UseSide(body, 4), UseSide(body, 5)]),
+                };
+                let begin = vec![Hold(block), UseOn(ground), UseOn(feet)];
+                [begin, arms, vec![Hold(head), UseOn(body), Wait, Wait]].concat()
+            }
             12.. => {
                 let tool = self.one_of(&[
                     DIAMOND_SWORD,
@@ -440,6 +458,7 @@ impl Chaos {
             1 => [
                 &feed[..],
                 &[Hold(SHEARS), Touch(creature), Hold(0), Touch(creature)],
+                &[Hold(IRON_INGOT), Touch(creature)],
             ]
             .concat(),
             2 => {
@@ -626,6 +645,7 @@ impl Chaos {
             Step::Hit(entity) => client.write(sb::ATTACK, |p| p.varint(entity)),
             Step::Use(pitch) => client.use_item(random, pitch),
             Step::UseOn(at) => _ = client.click(at, 1, [0.5, 1.0, 0.5]),
+            Step::UseSide(at, face) => _ = client.click(at, face, [0.5; 3]),
             Step::Do(kind) => client.act(kind, (0, 0, 0)),
             Step::Steer => {
                 player.at = [player.at[0] + 0.2, player.at[1], player.at[2] + 0.1];

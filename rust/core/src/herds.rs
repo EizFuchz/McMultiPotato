@@ -44,6 +44,8 @@ pub enum Species {
     Sheep,
     Wolf,
     Cat,
+    IronGolem,
+    SnowGolem,
     Zombie,
     Skeleton,
     Creeper,
@@ -64,14 +66,16 @@ pub enum Species {
 }
 
 impl Species {
-    /// The order decides about the numbers that are stored.
-    pub const ANIMALS: [Self; 6] = [
+    /// Everything that is stored. The order decides about the numbers.
+    pub const ANIMALS: [Self; 8] = [
         Self::Chicken,
         Self::Cow,
         Self::Pig,
         Self::Sheep,
         Self::Wolf,
         Self::Cat,
+        Self::IronGolem,
+        Self::SnowGolem,
     ];
     pub const MONSTERS: [Self; 10] = [
         Self::Zombie,
@@ -142,8 +146,10 @@ impl Climate {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Coat {
     pub climate: Climate,
-    /// Of the wool of a sheep or the collar of a pet. The numbers are the same as for dyes.
+    /// Of the wool of a sheep or the collar of a pet. The numbers are the same as for dyes. For
+    /// golems, whether a player has built them.
     pub colour: u8,
+    /// Whether a sheep has no wool, or a snow golem no head.
     pub sheared: bool,
 }
 
@@ -207,6 +213,11 @@ pub struct Record {
 }
 
 impl Record {
+    /// Whether it belongs to someone, so that it has to be there.
+    pub(crate) fn is_kept(&self) -> bool {
+        self.bond.owner != 0 || self.species.is_golem()
+    }
+
     /// Makes a new-born animal of a copy of its parent.
     pub(crate) fn become_young(&mut self) {
         (self.age, self.coat.sheared, self.bond.waits) = (NEW_BORN, false, false);
@@ -225,7 +236,18 @@ const HEALTH: f32 = 4.0;
 /// Pets can have more, and their owner takes the space of their age. So both are less exact, and
 /// the direction too. This many ticks are one step.
 const PET_HEALTH: f32 = 2.0;
+/// The same for golems, because iron ones have a lot.
+const GOLEM_HEALTH: f32 = 1.0;
 const PET_AGE: u16 = 128;
+
+/// How exactly the health of everything but pets is stored.
+fn steps(species: Species) -> f32 {
+    if species.is_golem() {
+        GOLEM_HEALTH
+    } else {
+        HEALTH
+    }
+}
 
 impl Record {
     /// Everything about it in numbers of 15 bits, because bigger ones can't be stored.
@@ -246,7 +268,7 @@ impl Record {
         } else {
             (
                 self.coat.number(),
-                health(HEALTH) | (self.yaw.0 >> 8) << 7,
+                health(steps(self.species)) | (self.yaw.0 >> 8) << 7,
                 age,
             )
         };
@@ -283,7 +305,7 @@ impl Record {
             (coat, bond, yaw, PET_HEALTH, (state >> 7) * PET_AGE)
         } else {
             let (coat, yaw) = (Coat::from_number(looks), (state >> 7) << 8);
-            (coat, Bond::default(), yaw, HEALTH, last)
+            (coat, Bond::default(), yaw, steps(species), last)
         };
         Some(Self {
             species,
@@ -475,6 +497,9 @@ pub fn new_animal(species: Species, land: Kind, spot: Spot, random: &mut Random)
     let mut coat = Coat::new(Climate::of(land), random);
     if species.is_pet() {
         coat.colour = colour::RED;
+    }
+    if species.is_golem() {
+        coat.colour = 0;
     }
     Record {
         species,
@@ -684,7 +709,10 @@ mod tests {
                     part: [0, 1, 2].map(|_| below(1024) as f32 / 1024.0),
                 },
                 yaw: Turn(below(1 << 16) as u16),
-                health: (1 + below(if pet { 80 } else { 40 })) as f32 / 2.0,
+                health: match species {
+                    _ if species.is_golem() => (1 + below(100)) as f32,
+                    _ => (1 + below(if pet { 80 } else { 40 })) as f32 / 2.0,
+                },
                 age: below(30_001) as i16 + NEW_BORN,
             };
             let numbers = old.numbers();

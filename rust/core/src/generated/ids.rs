@@ -3446,6 +3446,8 @@ pub mod registry {
     pub const ENTITY_TRIDENT: i32 = 139;
     pub const ENTITY_WITCH: i32 = 148;
     pub const ENTITY_WOLF: i32 = 152;
+    pub const ENTITY_IRON_GOLEM: i32 = 71;
+    pub const ENTITY_SNOW_GOLEM: i32 = 124;
     pub const ENTITY_ZOMBIE: i32 = 154;
     pub const MENU_ANVIL: i32 = 8;
     pub const MENU_GRINDSTONE: i32 = 15;
@@ -3591,6 +3593,12 @@ pub mod registry {
     pub const SOUND_SHEEP_AMBIENT: i32 = 1442;
     pub const SOUND_SHEEP_SHEAR: i32 = 1445;
     pub const SOUND_HUSK_AMBIENT: i32 = 881;
+    pub const SOUND_IRON_GOLEM_ATTACK: i32 = 901;
+    pub const SOUND_IRON_GOLEM_DAMAGE: i32 = 902;
+    pub const SOUND_IRON_GOLEM_REPAIR: i32 = 905;
+    pub const SOUND_SNOW_GOLEM_AMBIENT: i32 = 1574;
+    pub const SOUND_SNOW_GOLEM_SHEAR: i32 = 1578;
+    pub const SOUND_SNOW_GOLEM_SHOOT: i32 = 1577;
     pub const SOUND_PARCHED_AMBIENT: i32 = 1209;
     pub const SOUND_SKELETON_AMBIENT: i32 = 1483;
     pub const SOUND_SPLASH_POTION_THROW: i32 = 1587;

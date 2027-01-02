@@ -270,7 +270,8 @@ impl<F: Flash> Game<'_, F> {
         }
         mob.carries = AIR;
         mob.change_looks();
-        self.apply(&changes)
+        self.apply(&changes)?;
+        self.assemble(at)
     }
 
     /// Whether a player, an animal or a monster is where a block would be.

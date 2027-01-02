@@ -821,6 +821,7 @@ impl<F: Flash> Game<'_, F> {
             None if shot.keep == Keep::Nobody => Who::Monster(match shot.tip {
                 _ if matches!(shot.kind, Kind::Potion(_)) => Species::Witch,
                 _ if matches!(shot.kind, Kind::Trident { .. }) => Species::Drowned,
+                _ if shot.kind == Kind::Snowball => Species::SnowGolem,
                 Tip::Effect(SLOWNESS) => Species::Stray,
                 Tip::Effect(WEAKNESS) => Species::Parched,
                 _ => Species::Skeleton,

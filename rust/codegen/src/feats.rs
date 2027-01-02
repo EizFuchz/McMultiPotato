@@ -39,6 +39,7 @@ const POSSIBLE: &[&str] = &[
     "adventure/throw_trident",
     "adventure/ol_betsy",
     "adventure/totem_of_undying",
+    "adventure/summon_iron_golem",
 ];
 
 /// The source code of `feats.rs`.

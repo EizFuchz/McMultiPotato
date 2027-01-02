@@ -377,7 +377,7 @@ fn kelp_and_vines_grow() {
     };
     site.turns(20);
     let young = count(&site, kelp, 1, KELP_PLANT);
-    assert!((1..8).contains(&young), "{young}");
+    assert!((1..DEEP - 1).contains(&young), "{young}");
     site.turns(400);
     let (long, top) = (count(&site, kelp, 1, KELP_PLANT), kelp.1 + DEEP - 1);
     assert_eq!(long, DEEP - 1, "up to the surface");

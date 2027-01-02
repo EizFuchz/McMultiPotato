@@ -396,6 +396,9 @@ impl<F: Flash> Game<'_, F> {
                 player.has_placed(state);
             }
             self.consume(slot, hand, Item::of(item).leftover);
+            if let Some((at, _)) = changes.iter().next() {
+                self.assemble(at)?;
+            }
         }
         Ok(())
     }
@@ -590,7 +593,7 @@ impl<F: Flash> Game<'_, F> {
         let id = self.new_id();
         self.pile.add(Loose::new(id, seeds, place, speed, DELAY));
         self.wear_held(slot, hand);
-        Ok(())
+        self.assemble(at)
     }
 
     /// Rings a bell if the click hits it, and not what holds it.

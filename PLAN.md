@@ -25,7 +25,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: golems and more kinds of animals. About 84 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 76 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -127,9 +127,9 @@ What is missing: cats that sit on chests, lie on beds and bring gifts, armour fo
 
 On board 1, a wolf and a cat were tamed, coloured, and followed a simulated player, and the wolf helped to kill a zombie within 7 seconds. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 45 to 48 ms instead of 34 to 38 ms, and a chunk took 3% longer. Nobody has looked at it with a real client yet. It takes 240 bytes of memory and 11 KB of the firmware, which leaves 25 KB.
 
-**Players can make 33 advancements** (`rust/core/src/feats.rs`), all that are possible here and need one thing only. A click on the button in the pause menu or the key `L` shows them, and everyone reads in the chat who has made one.
+**Players can make 34 advancements** (`rust/core/src/feats.rs`), all that are possible here and need one thing only. A click on the button in the pause menu or the key `L` shows them, and everyone reads in the chat who has made one.
 
-- **They belong to three tabs:** 12 about the way from the first cobblestone to enchanted things, 11 about adventures such as killing a monster, a shot into the middle of a target or a fall from the top of the world to its bottom, and 10 about plants, animals, fishing, signs and copper.
+- **They belong to three tabs:** 12 about the way from the first cobblestone to enchanted things, 12 about adventures such as killing a monster, a shot into the middle of a target or a fall from the top of the world to its bottom, and 10 about plants, animals, fishing, signs and copper.
 - **As in the original**, clients see what someone has done and the next two after that, three hard ones give 50 or 100 experience, and the first one of each tab comes without a message.
 - **Only one bit for each of them is stored**, with the player. Clients get the names, pictures and places when they can see them, 0.2 KB each. A program makes the table out of the original's data.
 - **Two things are simpler:** the advancement for a kill goes to the last player who has hit the animal or monster within 5 seconds, and there is no game rule that turns off the messages.
@@ -262,6 +262,19 @@ Maces and totems only exist in creative mode, because the places where players f
 18 new tests check this, and the original client's own code reads everything that two simulated players were told on board 1 while they tried all of it. With four players, 99% of ticks were late by at most 34 ms. It takes 8 KB of the firmware. Nobody has looked at it with a real client yet.
 
 What is missing: crossbows don't shoot fireworks, and wind doesn't open doors.
+
+**Golems** (`rust/core/src/golems.rs`):
+
+- **Players build them** out of two blocks of snow or four of iron, with a carved pumpkin or a jack o'lantern added last. That also works upside down or lying on the ground, and by carving a pumpkin that is already there.
+- **Iron golems** fight all monsters except creepers, and throw them up. Zombies, skeletons and spiders fight them too, as long as no player is near. They show cracks, and iron ingots repair them. One that a player has built never hits players.
+- **Snow golems** throw snowballs. These don't hurt, but make monsters angry. They leave a trail of snow, unless `mob_griefing` is off, and melt in the rain and in deserts. Shears take the pumpkin off.
+- **They are stored like animals.** If there are already 32 animals, the one that is furthest away goes until there is space again, as long as that is more than 32 blocks. Spawn eggs and young animals now get their place in the same way.
+
+Monsters now also fight back when another monster hits them, for example with an arrow.
+
+16 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake, and golems were built in them. On board 1, a simulated player built both, and they fought a zombie, a spider and a creeper. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 36 ms. It takes 8 KB of the firmware. Nobody has looked at it with a real client yet.
+
+What is missing: copper golems, and the villages that iron golems protect.
 
 **The random players found a mistake that would have disconnected someone.** What a client is told at once has to fit into 4 KB. But 13 advancements and the things in an inventory were longer together, and so was a large chest full of things with names and enchantments. Now the rest follows right after, and the advancements come last. No release has this mistake. 320 more games, 35 hours of playing, ended without any.
 

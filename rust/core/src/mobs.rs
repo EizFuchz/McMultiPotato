@@ -214,6 +214,27 @@ static CAT_TRAITS: Traits = Traits {
     ..ANIMAL
 };
 
+static IRON_GOLEM_TRAITS: Traits = Traits {
+    kind: ENTITY_IRON_GOLEM,
+    health: 100.0,
+    size: size(1.4, 2.7),
+    eyes: 2.295,
+    harm: 15.0,
+    sight: 16.0,
+    ..ANIMAL
+};
+
+static SNOW_GOLEM_TRAITS: Traits = Traits {
+    kind: ENTITY_SNOW_GOLEM,
+    health: 4.0,
+    size: size(0.7, 1.9),
+    eyes: 1.7,
+    pace: 0.2,
+    voice: SOUND_SNOW_GOLEM_AMBIENT,
+    sight: 16.0,
+    ..ANIMAL
+};
+
 static ZOMBIE_TRAITS: Traits = Traits {
     kind: ENTITY_ZOMBIE,
     pace: 0.23,
@@ -339,6 +360,8 @@ impl Species {
             Self::Sheep => &SHEEP_TRAITS,
             Self::Wolf => &WOLF_TRAITS,
             Self::Cat => &CAT_TRAITS,
+            Self::IronGolem => &IRON_GOLEM_TRAITS,
+            Self::SnowGolem => &SNOW_GOLEM_TRAITS,
             Self::Zombie => &ZOMBIE_TRAITS,
             Self::Skeleton => &SKELETON_TRAITS,
             Self::Creeper => &CREEPER_TRAITS,
@@ -364,6 +387,8 @@ impl Species {
             Self::Sheep => "sheep",
             Self::Wolf => "wolf",
             Self::Cat => "cat",
+            Self::IronGolem => "iron_golem",
+            Self::SnowGolem => "snow_golem",
             Self::Zombie => "zombie",
             Self::Skeleton => "skeleton",
             Self::Creeper => "creeper",
@@ -389,6 +414,8 @@ impl Species {
             Self::Sheep => SHEEP_SPAWN_EGG,
             Self::Wolf => WOLF_SPAWN_EGG,
             Self::Cat => CAT_SPAWN_EGG,
+            Self::IronGolem => IRON_GOLEM_SPAWN_EGG,
+            Self::SnowGolem => SNOW_GOLEM_SPAWN_EGG,
             Self::Zombie => ZOMBIE_SPAWN_EGG,
             Self::Skeleton => SKELETON_SPAWN_EGG,
             Self::Creeper => CREEPER_SPAWN_EGG,
@@ -787,6 +814,13 @@ impl Mob {
         Some(at)
     }
 
+    /// Lets a blow throw it back. Iron golems are too heavy.
+    pub(crate) fn knock(&mut self, strength: f32, way: [f32; 2]) {
+        if self.species != Species::IronGolem {
+            self.motion.knock(strength, way);
+        }
+    }
+
     /// The direction that its body points in.
     pub(crate) fn facing(&self) -> [f32; 2] {
         self.yaw.way()
@@ -822,6 +856,8 @@ impl Mob {
             Task::Come { .. } => traits.comes,
             Task::Follow { .. } => traits.follows,
             Task::Stroll | Task::Court { .. } if self.species == Species::Cat => 0.8,
+            Task::Stroll if self.species == Species::IronGolem => 0.6,
+            Task::Hunt(_) if self.species == Species::SnowGolem => 1.25,
             _ => 1.0,
         }
     }
@@ -1207,6 +1243,7 @@ impl<F: Flash> Game<'_, F> {
             match mob.species {
                 Species::Enderman => self.haunt(mob, people)?,
                 Species::Witch => self.sip(mob, people),
+                Species::SnowGolem => self.thaw(mob)?,
                 _ => {}
             }
             if is_monster || matches!(mob.task, Task::Hunt(_)) {
@@ -1234,15 +1271,14 @@ impl<F: Flash> Game<'_, F> {
             self.dive(mob, people);
             None
         } else {
-            let paddles = self.random.below(10) < 8;
+            let paddles = self.random.below(10) < 8 && !mob.species.is_golem();
             mob.travel(&mut self.world, paddles, aside)
         };
         mob.is_safe &= mob.motion.rests();
         const SAFE: f32 = 3.0;
-        if let Some(fallen) = fallen
-            && !matches!(mob.species, Species::Chicken | Species::Cat)
-        {
-            if fallen >= SAFE + 1.0 {
+        if let Some(fallen) = fallen {
+            let is_light = matches!(mob.species, Species::Chicken | Species::Cat);
+            if fallen >= SAFE + 1.0 && !is_light && !mob.species.is_golem() {
                 self.harm(mob, (fallen - SAFE) as i32 as f32, DAMAGE_FALL)?;
             }
             // Only big ones damage farmland.
@@ -1373,7 +1409,12 @@ impl<F: Flash> Game<'_, F> {
     /// Decides what to do next. This happens in every second tick.
     #[inline(never)]
     fn think(&mut self, mob: &mut Mob, people: &People) -> Result<(), Failed> {
-        if !mob.species.is_pet() || !(self.sits(mob, people) || self.scents(mob)) {
+        let is_busy = match mob.species {
+            species if species.is_pet() => self.sits(mob, people) || self.scents(mob),
+            species if species.is_golem() => self.watch(mob),
+            _ => false,
+        };
+        if !is_busy {
             self.decide(mob, people)?;
         }
 
@@ -1778,8 +1819,13 @@ impl<F: Flash> Game<'_, F> {
         self.settle(&child).map(|_| ())
     }
 
-    /// Adds a new animal, which is remembered from now on. Returns whether there was space.
-    fn settle(&mut self, record: &Record) -> Result<bool, Failed> {
+    /// Adds a new animal, which is remembered from now on. Returns whether there was space. If
+    /// necessary, one that nobody sees goes away until there is space again.
+    pub(crate) fn settle(&mut self, record: &Record) -> Result<bool, Failed> {
+        const UNSEEN: f32 = 32.0;
+        if self.mobs.free().is_none() {
+            self.make_room(&self.people(), UNSEEN, |_| true)?;
+        }
         let Some(place) = self.mobs.free() else {
             return Ok(false);
         };
@@ -2040,7 +2086,8 @@ impl<F: Flash> Game<'_, F> {
         mob.love = 0;
         let is_monster = mob.species.is_monster();
         let is_wolf = mob.species == Species::Wolf;
-        if !is_monster && !(is_wolf && by.is_some()) {
+        let is_golem = mob.species.is_golem();
+        if !is_monster && !is_golem && !(is_wolf && by.is_some()) {
             mob.fright = FRIGHT;
         }
         mob.bond.waits &= !is_wolf;
@@ -2057,14 +2104,17 @@ impl<F: Flash> Game<'_, F> {
             if !matches!(kind, DAMAGE_PLAYER_EXPLOSION | DAMAGE_SPEAR)
                 && let Some(away) = by.and_then(|foe| away_from(&foe.at, &mob.motion.spot))
             {
-                mob.motion.knock(KNOCK, away);
+                mob.knock(KNOCK, away);
             }
         }
         if mob.friends > 0 && self.clock.difficulty == Difficulty::Hard {
             self.call_friend(mob, by)?;
         }
         if mob.health > 0.0 {
-            if (is_monster || is_wolf)
+            if mob.species == Species::IronGolem {
+                self.crack(mob, more);
+            }
+            if (is_monster || is_wolf || mob.species == Species::IronGolem)
                 && let Some(foe) = by
             {
                 self.provoke(mob, foe.id);
@@ -2122,6 +2172,7 @@ impl<F: Flash> Game<'_, F> {
         let mut points = match mob.species {
             species if species.is_zombie() && mob.is_young() => YOUNG_ZOMBIE,
             species if species.is_monster() => MONSTER,
+            species if species.is_golem() => 0,
             _ if mob.is_young() => 0,
             _ => 1 + self.random.below(3),
         };
@@ -2157,6 +2208,8 @@ impl<F: Flash> Game<'_, F> {
             ],
             Species::Wolf => [(0, 0, 0); 2],
             Species::Cat => [(STRING, 0, 2), (0, 0, 0)],
+            Species::IronGolem => [(POPPY, 0, 2), (IRON_INGOT, 3, 5)],
+            Species::SnowGolem => [(SNOWBALL, 0, 15), (0, 0, 0)],
             Species::Zombie | Species::Husk => {
                 // 2.5 % of all leave one of these, or 3.5 % and one more for each further level.
                 let all = [120, 86, 67, 55][looting.min(3) as usize];
@@ -2223,6 +2276,7 @@ impl<F: Flash> Game<'_, F> {
         // What there is more of with the enchantment Looting.
         let has_more = match mob.species {
             Species::Cat | Species::Cod | Species::Salmon | Species::Wolf => [false; 2],
+            Species::IronGolem | Species::SnowGolem => [false; 2],
             Species::Chicken | Species::Cow | Species::Spider => [true; 2],
             species => [true, species.is_archer()],
         };
@@ -2297,6 +2351,9 @@ impl<F: Flash> Game<'_, F> {
         }
         if mob.species.is_pet() && self.command(slot, other_hand, mob)? {
             return Ok(());
+        }
+        if mob.species.is_golem() {
+            return self.tend(slot, hand, mob);
         }
         if item == BUCKET && mob.species == Species::Cow && !mob.is_young() {
             self.play(SOUND_COW_MILK, PLAYERS, at, 1.0, 1.0);
@@ -2489,35 +2546,46 @@ impl<F: Flash> Game<'_, F> {
         if self.mobs.animals().any(|mob| mob.home == home) {
             return Ok(true);
         }
-        // Pets always get a place, and never lose it to others.
-        let is_pet = record.bond.owner != 0;
+        // Pets and golems always get a place, and never lose it to others.
+        let is_pet = record.is_kept();
         let is_full = self.herd_of(people, owner) >= self.mobs.limit / self.online().max(1);
         if is_full && !is_pet {
             return Ok(false);
         }
         if self.mobs.free().is_none() {
-            // Someone else has more than their share. The furthest one goes.
-            let away = |mob: &Mob| {
-                let away = people.iter().flatten();
-                let away = away.map(|person| person.spot.square_to(&mob.motion.spot));
-                away.fold(f32::MAX, f32::min)
-            };
-            let mobs = (0..).zip(&self.mobs.list[..MAX_ANIMALS]);
-            let mobs = mobs.filter_map(|(i, mob)| Some((i, mob.as_ref()?)));
-            let others = mobs.filter(|(_, mob)| {
-                let is_other = is_pet || self::owner(people, &mob.motion.spot) != owner;
-                mob.bond.owner == 0 && is_other
-            });
-            let furthest = others.max_by(|a, b| away(a.1).total_cmp(&away(b.1)));
-            if let Some(i) = furthest.map(|(i, _)| i) {
-                self.let_go(i)?;
-            }
+            // Someone else has more than their share.
+            self.make_room(people, 0.0, |mob| {
+                is_pet || self::owner(people, &mob.motion.spot) != owner
+            })?;
         }
         let Some(place) = self.mobs.free() else {
             return Ok(false);
         };
         self.add(place, record, home);
         Ok(true)
+    }
+
+    /// Lets the animal go that is furthest away from all players, if it is at least this far away.
+    fn make_room(
+        &mut self,
+        people: &People,
+        least: f32,
+        may_go: impl Fn(&Mob) -> bool,
+    ) -> Result<(), Failed> {
+        let away = |mob: &Mob| {
+            let away = people.iter().flatten();
+            let away = away.map(|person| person.spot.square_to(&mob.motion.spot));
+            away.fold(f32::MAX, f32::min)
+        };
+        let mobs = (0..).zip(&self.mobs.list[..MAX_ANIMALS]);
+        let mobs = mobs.filter_map(|(i, mob)| Some((i, mob.as_ref()?)));
+        let others = mobs.filter(|(_, mob)| !mob.record().is_kept() && may_go(mob));
+        let others = others.map(|(i, mob)| (away(mob), i));
+        let furthest = others.max_by(|a, b| a.0.total_cmp(&b.0));
+        match furthest.filter(|(away, _)| *away >= least * least) {
+            Some((_, i)) => self.let_go(i),
+            None => Ok(()),
+        }
     }
 
     /// How many animals a player has around them.
@@ -2568,7 +2636,7 @@ impl<F: Flash> Game<'_, F> {
         let Some(person) = people[self.random.below(MAX_PLAYERS as u32) as usize] else {
             return Ok(());
         };
-        if self.herd_of(people, Some(person.slot)) >= FEW {
+        if self.herd_of(people, Some(person.slot)) >= FEW || self.mobs.free().is_none() {
             return Ok(());
         }
         let mut side = || self.random.below(2 * REACH) as i32 - REACH as i32;

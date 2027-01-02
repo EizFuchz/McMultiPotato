@@ -96,6 +96,12 @@ impl Hunt {
     /// The longest that fits.
     pub(crate) const MOST: u32 = u8::MAX as u32 * Self::LOOKS;
 
+    /// Whether it hunts a golem just because that is near. Players are more interesting.
+    fn is_idle(&self) -> bool {
+        usize::from(self.slot) >= MAX_PLAYERS
+            && u32::from(self.patience) * Self::LOOKS <= Self::MEMORY
+    }
+
     fn new(slot: usize, memory: u32) -> Self {
         Self {
             slot: slot as u8,
@@ -193,7 +199,7 @@ impl<F: Flash> Game<'_, F> {
         eyes.rise(mob.eyes());
         let cares = mob.species.fears_sun() || mob.species == Species::Spider;
         let in_sun = cares && self.clock.is_sunny() && self.world.sees_sky(eyes.cell)?;
-        let hunts = matches!(mob.task, Task::Hunt(_));
+        let hunts = matches!(mob.task, Task::Hunt(hunt) if !hunt.is_idle());
         if in_sun && mob.species == Species::Spider {
             // Spiders are peaceful in the light, but take a while to remember that.
             if hunts && self.random.below(10) == 0 {
@@ -235,6 +241,8 @@ impl<F: Flash> Game<'_, F> {
             && self.sees(mob, &person)
         {
             mob.start_hunting(person.slot, Hunt::MEMORY);
+        } else if let Some(golem) = self.golem_for(mob) {
+            mob.start_hunting(golem, Hunt::MEMORY);
         } else if in_sun && mob.burns() && mob.species.is_archer() && !mob.is_going() {
             self.seek_shade(mob)?;
         }
@@ -280,7 +288,7 @@ impl<F: Flash> Game<'_, F> {
         is_free && self.world.footing(at.next(Direction::Down)).height() > 0
     }
 
-    fn sees(&mut self, mob: &Mob, person: &Person) -> bool {
+    pub(crate) fn sees(&mut self, mob: &Mob, person: &Person) -> bool {
         let (mut eyes, mut other) = (mob.motion.spot, person.spot);
         eyes.rise(mob.eyes());
         other.rise(person.size.height * 0.9);
@@ -306,10 +314,11 @@ impl<F: Flash> Game<'_, F> {
             Some(slot) => {
                 let player = self.players[slot].as_ref();
                 let is_own = |player: &Player| mark(&player.name) == mob.bond.owner;
-                (!is_wolf || !player.is_some_and(is_own)).then_some(slot)
+                let is_friend = is_wolf && player.is_some_and(is_own)
+                    || mob.species == Species::IronGolem && mob.is_built();
+                (!is_friend).then_some(slot)
             }
-            None if is_wolf => self.mobs.index(by as u16).map(|place| MAX_PLAYERS + place),
-            None => None,
+            None => self.mobs.index(by as u16).map(|place| MAX_PLAYERS + place),
         };
         let Some(slot) = slot else {
             return;
@@ -503,7 +512,7 @@ impl<F: Flash> Game<'_, F> {
             Species::Skeleton | Species::Stray | Species::Parched => {
                 aside = self.aim(mob, &mut hunt, &person)
             }
-            Species::Witch => self.pelt(mob, &mut hunt, &person),
+            Species::Witch | Species::SnowGolem => self.pelt(mob, &mut hunt, &person),
             _ if mob.gear.tool == Tool::Spear => self.joust(mob, &mut hunt, &person)?,
             _ if mob.gear.tool == Tool::Trident => self.lob(mob, &mut hunt, &person),
             _ => self.pounce(mob, &mut hunt, &person)?,
@@ -542,7 +551,7 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// How zombies, spiders and wolves attack.
+    /// How zombies, spiders, wolves and iron golems attack.
     fn pounce(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) -> Result<(), Failed> {
         const REACH: f32 = 0.828;
         const PAUSE: u8 = 20;
@@ -551,7 +560,10 @@ impl<F: Flash> Game<'_, F> {
         let size = mob.size();
         let reach = size.half + REACH + person.size.half;
         let touches = x.abs().max(z.abs()) < reach && y < size.height && -y < person.size.height;
-        if touches && hunt.sees && hunt.pause == 0 {
+        if touches && hunt.sees && hunt.pause == 0 && mob.species == Species::IronGolem {
+            hunt.pause = PAUSE;
+            self.smite(mob, person)?;
+        } else if touches && hunt.sees && hunt.pause == 0 {
             hunt.pause = PAUSE;
             self.swing(mob.id.into(), None);
             let harm = (mob.species.traits().harm + mob.gear.harm() + mob.force()).max(0.0);

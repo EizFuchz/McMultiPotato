@@ -984,6 +984,7 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
     const STARED: [u8; 2] = [18, 8];
     const DRINKS: [u8; 2] = [17, 8];
     const SOAKED: [u8; 2] = [18, 8];
+    const GOLEM: [u8; 2] = [16, 0];
     out.packet(true, |p| {
         p.varint(SET_ENTITY_DATA);
         p.varint(mob.id.into());
@@ -997,7 +998,7 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
             p.u8(mob.is_in(mood::DRAWS).into());
             p.put(&MOOD);
             p.u8(if mob.is_in(mood::ATTACKS) { 4 } else { 0 });
-        } else {
+        } else if !mob.species.is_golem() {
             p.put(&YOUNG);
             p.bool(mob.is_young());
         }
@@ -1012,6 +1013,17 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
                 p.u8(coat.colour | if coat.sheared { SHEARED } else { 0 });
             }
             Species::Wolf | Species::Cat => write_pet(mob, viewer, p),
+            Species::IronGolem => {
+                // Clients draw the cracks.
+                p.put(&HEALTH);
+                p.f32(mob.health);
+                p.put(&[GOLEM[0], GOLEM[1], mob.is_built().into()]);
+            }
+            Species::SnowGolem => {
+                const HEAD: u8 = 16;
+                let head = if coat.sheared { 0 } else { HEAD };
+                p.put(&[GOLEM[0], GOLEM[1], head]);
+            }
             Species::Zombie | Species::Husk | Species::Drowned => {
                 p.put(&YOUNG);
                 p.bool(mob.is_young());
@@ -1043,6 +1055,9 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
     });
 }
 
+/// The health of someone, as a number with a point.
+const HEALTH: [u8; 2] = [9, 3];
+
 /// Everything that only wolves and cats have.
 fn write_pet(mob: &Mob, viewer: &Viewer, p: &mut Writer) {
     const STATE: [u8; 2] = [18, 0];
@@ -1053,7 +1068,6 @@ fn write_pet(mob: &Mob, viewer: &Viewer, p: &mut Writer) {
     const WOLF_KIND: [u8; 2] = [23, 25];
     const CAT_KIND: [u8; 2] = [20, 21];
     const CAT_COLLAR: [u8; 2] = [23, 1];
-    const HEALTH: [u8; 2] = [9, 3];
     let bond = &mob.bond;
     let (is_tame, colour) = (bond.owner != 0, mob.coat.colour);
     p.put(&STATE);

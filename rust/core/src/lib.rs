@@ -49,6 +49,7 @@ pub mod fishing;
 pub mod flowing;
 pub mod game;
 pub mod gear;
+pub mod golems;
 pub mod growing;
 pub mod herds;
 pub mod hoppers;

@@ -403,7 +403,8 @@ impl<F: Flash> Game<'_, F> {
         let felt = self.wound_target(Target::Mob(i), harm, &foe, Cause::Monster)?;
         if felt
             && let (Some(own), Some(other)) = (own, self.mobs.get_mut(i))
-            && (other.species.is_monster() || other.species == Species::Wolf)
+            && (other.species.is_monster()
+                || matches!(other.species, Species::Wolf | Species::IronGolem))
             && other.species != Species::Creeper
             && other.dying == 0
         {

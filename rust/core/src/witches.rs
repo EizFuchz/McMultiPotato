@@ -104,10 +104,9 @@ impl<F: Flash> Game<'_, F> {
         self.play(sound, HOSTILE, mob.motion.spot.exact(), 1.0, pitch);
     }
 
-    /// How witches attack.
+    /// How witches and snow golems attack.
     #[inline(never)]
     pub(crate) fn pelt(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) {
-        const PAUSE: u8 = 60;
         const NEAR: f32 = 10.0 * 10.0;
         /// For how long it has to see a player before it stops, in ticks.
         const ENOUGH: i8 = 5;
@@ -121,13 +120,17 @@ impl<F: Flash> Game<'_, F> {
         } else {
             mob.stop();
         }
+        let is_golem = mob.species == Species::SnowGolem;
         if hunt.draws == 0 {
-            hunt.draws = PAUSE;
+            hunt.draws = if is_golem { 20 } else { 60 };
         }
         hunt.draws -= 1;
         // It can't drink and throw.
         if hunt.draws == 0 && hunt.sees && mob.swell == 0 {
-            self.throw_potion(mob, person);
+            match is_golem {
+                true => self.throw_snowball(mob, person),
+                false => self.throw_potion(mob, person),
+            }
         }
     }
 

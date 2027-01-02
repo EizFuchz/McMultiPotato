@@ -682,7 +682,7 @@ impl<F: Flash> Game<'_, F> {
                 knock(&mut impact.speed, player.body.on_ground, strength, way);
             }
             Target::Mob(i) => {
-                self.with_mob(i, |_, mob| mob.motion.knock(strength, way));
+                self.with_mob(i, |_, mob| mob.knock(strength, way));
             }
         }
     }
