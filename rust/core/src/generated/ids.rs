@@ -3427,6 +3427,7 @@ pub mod registry {
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
     pub const ENTITY_FIREWORK_ROCKET: i32 = 54;
     pub const ENTITY_FISHING_BOBBER: i32 = 160;
+    pub const ENTITY_FOX: i32 = 55;
     pub const ENTITY_HORSE: i32 = 67;
     pub const ENTITY_HUSK: i32 = 68;
     pub const ENTITY_ITEM: i32 = 72;
@@ -3596,6 +3597,10 @@ pub mod registry {
     pub const SOUND_SALMON_FLOP: i32 = 1398;
     pub const SOUND_SHEEP_AMBIENT: i32 = 1442;
     pub const SOUND_SHEEP_SHEAR: i32 = 1445;
+    pub const SOUND_FOX_AMBIENT: i32 = 653;
+    pub const SOUND_FOX_BITE: i32 = 654;
+    pub const SOUND_FOX_EAT: i32 = 656;
+    pub const SOUND_FOX_SLEEP: i32 = 659;
     pub const SOUND_HORSE_AMBIENT: i32 = 853;
     pub const SOUND_HORSE_ANGRY: i32 = 855;
     pub const SOUND_HORSE_ARMOR: i32 = 857;

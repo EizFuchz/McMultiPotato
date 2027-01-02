@@ -10,6 +10,7 @@
 use crate::{
     blocks::{Block, Pos, flags},
     edits::{Chunk, Edits, Failed, Flash, MAX_NUMBERS, kept},
+    foxes,
     game::MAX_PLAYERS,
     generated::ids::block::{GRASS_BLOCK, SAND, SNOW_BLOCK, SNOWY_GRASS_BLOCK},
     horses::{self, Build},
@@ -50,6 +51,7 @@ pub enum Species {
     SnowGolem,
     Horse,
     Rabbit,
+    Fox,
     Zombie,
     Skeleton,
     Creeper,
@@ -71,7 +73,7 @@ pub enum Species {
 
 impl Species {
     /// Everything that is stored. The order decides about the numbers.
-    pub const ANIMALS: [Self; 10] = [
+    pub const ANIMALS: [Self; 11] = [
         Self::Chicken,
         Self::Cow,
         Self::Pig,
@@ -82,6 +84,7 @@ impl Species {
         Self::SnowGolem,
         Self::Horse,
         Self::Rabbit,
+        Self::Fox,
     ];
     pub const MONSTERS: [Self; 10] = [
         Self::Zombie,
@@ -104,6 +107,11 @@ impl Species {
     /// Whether it can belong to a player.
     pub fn is_pet(self) -> bool {
         matches!(self, Self::Wolf | Self::Cat)
+    }
+
+    /// Whether it remembers a player: its owner, or whom it trusts.
+    fn knows_someone(self) -> bool {
+        self.is_pet() || self == Self::Fox
     }
 
     pub fn is_zombie(self) -> bool {
@@ -153,7 +161,8 @@ impl Climate {
 pub struct Coat {
     pub climate: Climate,
     /// Of the wool of a sheep or the collar of a pet. The numbers are the same as for dyes. For
-    /// golems, whether a player has built them. Horses and rabbits have colours of their own.
+    /// golems, whether a player has built them. Horses and rabbits have colours of their own. For
+    /// foxes, what is in their mouth.
     pub colour: u8,
     /// Whether a sheep has no wool, or a snow golem no head.
     pub sheared: bool,
@@ -233,6 +242,9 @@ impl Record {
             // It has to be tamed on its own.
             (self.bond.owner, self.build.has_saddle, self.build.armour) = (0, false, 0);
         }
+        if self.species == Species::Fox {
+            (self.bond.owner, self.coat.colour) = (0, 0);
+        }
         self.health = pets::most_health(self.species, &self.bond, &self.build);
     }
 }
@@ -286,7 +298,7 @@ impl Record {
                 | u16::from(build.jump & Build::MOST) << 7
                 | u16::from(build.health & Build::MOST) << 11;
             (looks, state, last)
-        } else if self.species.is_pet() {
+        } else if self.species.knows_someone() {
             let looks = u16::from(self.bond.variant & 15)
                 | u16::from(self.coat.colour) << 4
                 | u16::from(self.bond.waits) << 8
@@ -343,7 +355,7 @@ impl Record {
             };
             let yaw = (state >> 12) << 13;
             (coat, bond, yaw, HEALTH, (last & 127) * HORSE_AGE)
-        } else if species.is_pet() {
+        } else if species.knows_someone() {
             let coat = Coat {
                 climate: Climate::Temperate,
                 colour: (looks >> 4 & 15) as u8,
@@ -525,15 +537,21 @@ pub fn herd(terrain: &Terrain, chunk: Chunk) -> [Option<Record>; HERD] {
     let first = [random.below(16) as i32, random.below(16) as i32];
     let mut at = first;
     let mut colour = None;
-    for place in herd.iter_mut().take(size(species, random)) {
+    for (i, place) in herd.iter_mut().take(size(species, random)).enumerate() {
         for _ in 0..4 {
             let found = meadow(terrain, species, corner.0 + at[0], corner.1 + at[1]);
             if let Some((cell, kind)) = found {
                 let mut animal = new_animal(species, kind, Spot::on(cell), random);
-                if matches!(species, Species::Horse | Species::Rabbit) {
-                    // All of them have the same colour, but horses not the same markings.
-                    animal.coat.colour = *colour.get_or_insert(animal.coat.colour);
+                // All of them have the same colour, but horses not the same markings.
+                let own = match species {
+                    Species::Horse | Species::Rabbit => Some(&mut animal.coat.colour),
+                    Species::Fox => Some(&mut animal.bond.variant),
+                    _ => None,
+                };
+                if let Some(own) = own {
+                    *own = *colour.get_or_insert(*own);
                 }
+                foxes::take_place(&mut animal, i);
                 *place = Some(animal);
             }
             // The next one is close to it.
@@ -571,6 +589,9 @@ pub fn new_animal(species: Species, land: Kind, spot: Spot, random: &mut Random)
     if species == Species::Rabbit {
         coat.colour = rabbits::new_looks(land, random);
     }
+    if species == Species::Fox {
+        [coat.colour, bond.variant] = foxes::new_looks(land, random);
+    }
     Record {
         species,
         coat,
@@ -587,6 +608,7 @@ pub fn new_animal(species: Species, land: Kind, spot: Spot, random: &mut Random)
 pub fn size(species: Species, random: &mut Random) -> usize {
     match species {
         Species::Rabbit => 2 + random.below(2) as usize,
+        Species::Fox => 2 + random.below(3) as usize,
         _ => HERD,
     }
 }
@@ -616,6 +638,7 @@ pub fn species_in(kind: Kind, random: &mut Random) -> Option<Species> {
             _ => Species::Wolf,
         }),
         48..52 if kind == Kind::Taiga => Some(Species::Rabbit),
+        52.. if kind == Kind::Taiga => Some(Species::Fox),
         _ => None,
     }
 }
@@ -773,7 +796,7 @@ mod tests {
         for i in 0..20_000 {
             let species = Species::ANIMALS[i % Species::ANIMALS.len()];
             let mut below = |n: u32| random.below(n);
-            let pet = species.is_pet();
+            let pet = species.knows_someone();
             let cell = Pos {
                 x: region.0 * REGION + below(REGION as u32) as i32,
                 y: below(384) as i32 + MIN_Y,

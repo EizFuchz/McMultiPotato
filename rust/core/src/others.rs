@@ -1105,6 +1105,7 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
                 p.put(&[GOLEM[0], GOLEM[1], head]);
             }
             Species::Horse => write_horse(mob, p),
+            Species::Fox => p.put(&[18, 1, mob.bond.variant, 19, 0, mob.soaked]),
             Species::Rabbit => p.put(&[RABBIT_KIND[0], RABBIT_KIND[1], coat.colour]),
             Species::Zombie | Species::Husk | Species::Drowned => {
                 p.put(&YOUNG);
@@ -1137,6 +1138,14 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
     });
     if mob.species == Species::Horse {
         show_tack(mob, out);
+    }
+    if mob.species == Species::Fox {
+        out.packet(true, |p| {
+            p.varint(SET_EQUIPMENT);
+            p.varint(mob.id.into());
+            p.u8(0); // the main hand
+            Seen::stack(mob.mouthful()).write(p);
+        });
     }
 }
 

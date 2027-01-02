@@ -8,6 +8,7 @@ use crate::{
     crafting::{Grid, craft},
     edits::{Failed, Flash},
     fighting::{Foe, Target, Who},
+    foxes::pose,
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
     generated::{
         feats::HUSBANDRY_TAME_AN_ANIMAL,
@@ -104,6 +105,7 @@ impl<F: Flash> Game<'_, F> {
                 true => SOUND_WOLF_WHINE,
                 false => SOUND_WOLF_PANT,
             },
+            Species::Fox if mob.poses(pose::SLEEPS) => SOUND_FOX_SLEEP,
             Species::Cat if !is_tame => SOUND_CAT_STRAY_AMBIENT,
             Species::Cat if mob.is_in_love() => SOUND_CAT_PURR,
             Species::Cat if self.random.below(4) == 0 => SOUND_CAT_PURREOW,
@@ -144,7 +146,8 @@ impl<F: Flash> Game<'_, F> {
     /// whether it did.
     pub(crate) fn scents(&mut self, mob: &mut Mob) -> bool {
         const SELDOM: u32 = 5;
-        if mob.species != Species::Wolf || mob.idle > 0 || self.random.below(SELDOM) != 0 {
+        let hunts = matches!(mob.species, Species::Wolf | Species::Fox);
+        if !hunts || mob.idle > 0 || self.random.below(SELDOM) != 0 {
             return false;
         }
         let sight = mob.species.traits().sight;
@@ -152,8 +155,13 @@ impl<F: Flash> Game<'_, F> {
         let others = (MAX_PLAYERS..).zip(self.mobs.list());
         let others = others.filter_map(|(slot, other)| Some((slot, other.as_ref()?)));
         let prey = others.filter(|(_, other)| {
-            let is_prey = other.species.is_archer()
-                || is_wild && matches!(other.species, Species::Sheep | Species::Rabbit);
+            use Species::*;
+            let is_prey = match mob.species {
+                Wolf if is_wild && matches!(other.species, Sheep | Rabbit | Fox) => true,
+                Wolf => other.species.is_archer(),
+                Fox => matches!(other.species, Chicken | Rabbit),
+                _ => false,
+            };
             is_prey && other.dying == 0
         });
         let away = prey.map(|(slot, other)| (mob.motion.spot.square_to(&other.motion.spot), slot));
@@ -235,18 +243,18 @@ impl<F: Flash> Game<'_, F> {
         let shy = match mob.species {
             Species::Cat if mob.bond.owner == 0 => 16.0,
             Species::Rabbit => 8.0,
+            Species::Fox => 16.0,
             Species::Creeper => 0.0,
             species if species.is_archer() => 0.0,
             _ => return None,
         };
-        let person = nearest(mob, people, shy, |person| {
-            person.is_prey && !holds_food(mob, person)
-        });
+        let person = nearest(mob, people, shy, |person| mob.fears(person));
         if let Some(person) = person {
             return Some(person.spot);
         }
         // And others.
-        let far = |other: Species| match (mob.species, other) {
+        let far = |other: &Mob| match (mob.species, other.species) {
+            (Species::Fox, Species::Wolf) if other.bond.owner == 0 => 8.0,
             (Species::Creeper, Species::Cat) => 6.0,
             (Species::Rabbit, Species::Wolf) => 10.0,
             (Species::Rabbit, other) if other.is_monster() => 4.0,
@@ -255,7 +263,7 @@ impl<F: Flash> Game<'_, F> {
         };
         let others = self.mobs.list().iter().flatten();
         let near = others.filter_map(|other| {
-            let (spot, far) = (other.motion.spot, far(other.species));
+            let (spot, far) = (other.motion.spot, far(other));
             let away = mob.motion.spot.square_to(&spot);
             (away < far * far).then_some((away, spot))
         });
@@ -402,6 +410,9 @@ impl<F: Flash> Game<'_, F> {
 
     /// Tells a player that one of their pets has died.
     pub(crate) fn mourn(&mut self, mob: &Mob) {
+        if !mob.species.is_pet() {
+            return;
+        }
         let is_owner = |player: &&mut Player| mark(&player.name) == mob.bond.owner;
         if let Some(player) = self.players.iter_mut().flatten().find(is_owner) {
             player.hint = Some(match mob.species {
@@ -418,7 +429,8 @@ impl<F: Flash> Game<'_, F> {
         let Some(i) = person.slot.checked_sub(MAX_PLAYERS) else {
             return Ok(self.hurt(person.slot, Cause::Monster, harm, Some(&foe)));
         };
-        if mob.bond.owner != 0
+        if mob.species.is_pet()
+            && mob.bond.owner != 0
             && let Some(other) = self.mobs.get_mut(i)
         {
             // As if the owner had done it.

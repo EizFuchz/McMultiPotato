@@ -126,6 +126,8 @@ const BUSY: &[u16] = &[
     SNOW_GOLEM_SPAWN_EGG,
     HORSE_SPAWN_EGG,
     RABBIT_SPAWN_EGG,
+    FOX_SPAWN_EGG,
+    SWEET_BERRIES,
     CARROT,
     SADDLE,
     GOLDEN_HORSE_ARMOR,
@@ -227,6 +229,8 @@ enum Step {
     Press(i32),
     /// Types a name at an anvil.
     Rename(&'static str),
+    /// Types a command.
+    Say(&'static str),
     Wait,
 }
 
@@ -364,6 +368,7 @@ impl Chaos {
             (Species::Pig, CARROT),
             (Species::Chicken, WHEAT_SEEDS),
             (Species::Rabbit, CARROT),
+            (Species::Fox, SWEET_BERRIES),
         ]);
         let feed: Vec<Step> = {
             let game = self.game.borrow();
@@ -379,7 +384,29 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(19) {
+        match self.random.below(20) {
+            19 => {
+                // Foxes with something to hunt, something to eat, or a roof to sleep under.
+                let (x, y, z) = ground;
+                let prey = self.one_of(&[CHICKEN_SPAWN_EGG, RABBIT_SPAWN_EGG, SWEET_BERRIES]);
+                let time = self.one_of(&["time set noon", "time set midnight"]);
+                let roof = [-1, 0, 1].map(|dx| [UseOn((x + dx, y + 3, z)), Wait]);
+                let pole = [
+                    Hold(STONE),
+                    UseOn(ground),
+                    UseOn((x, y + 1, z)),
+                    UseOn((x, y + 2, z)),
+                ];
+                [
+                    &pole[..],
+                    &roof.concat(),
+                    &[Hold(FOX_SPAWN_EGG), UseOn(ground), UseOn(ground)],
+                    &[Hold(prey), UseOn((x + 2, y, z)), Say(time), Hold(0)],
+                    &vec![Wait; 4 * wait],
+                    &[Say("gamemode survival"), GoTo(creature), Wait, Wait],
+                ]
+                .concat()
+            }
             18 => {
                 // Ripe carrots, and rabbits.
                 let (x, y, z) = ground;
@@ -713,6 +740,7 @@ impl Chaos {
                 p.varint(button);
             }),
             Step::Rename(name) => client.write(sb::RENAME_ITEM, |p| p.string(name)),
+            Step::Say(command) => client.command(command),
             Step::Fall => {
                 let [x, y, z] = player.at;
                 for up in [f64::from(self.random.below(12)), 1.0] {

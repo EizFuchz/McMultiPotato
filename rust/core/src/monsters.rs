@@ -80,12 +80,13 @@ pub(crate) struct Hunt {
     missed: u8,
     patience: u8,
     /// Ticks until the next blow or shot.
-    pause: u8,
+    pub(crate) pause: u8,
     /// Ticks until it may look for the way again.
     rest: u8,
     /// Ticks since it began to draw its bow or to hold its spear out, or 0.
     pub(crate) draws: u8,
-    /// For how many ticks it has seen the player, or not seen them if it is below zero.
+    /// For how many ticks it has seen the player, or not seen them if it is below zero. For a fox,
+    /// whether it is still sneaking up.
     pub(crate) watched: i8,
     /// Ticks since it chose a side to step to, or since it lowered its spear. Below zero, it
     /// didn't.
@@ -526,6 +527,11 @@ impl<F: Flash> Game<'_, F> {
         let waits = mob.is_enderman() && !self.stalk(mob, &person);
         match mob.species {
             _ if waits => {}
+            Species::Fox => {
+                if !self.sneak_up(mob, &mut hunt, &person, people)? {
+                    return Ok(None);
+                }
+            }
             Species::Creeper => self.swell(mob, &mut hunt, &person)?,
             Species::Skeleton | Species::Stray | Species::Parched => {
                 aside = self.aim(mob, &mut hunt, &person)

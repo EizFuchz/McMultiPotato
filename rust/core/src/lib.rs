@@ -47,6 +47,7 @@ pub mod fighting;
 pub mod fire;
 pub mod fishing;
 pub mod flowing;
+pub mod foxes;
 pub mod game;
 pub mod gear;
 pub mod golems;

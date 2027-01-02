@@ -5,7 +5,7 @@
 //! [`crate::herds`] knows where they live, and [`crate::monsters`] has the rest about monsters.
 
 use crate::{
-    blocks::{Blocks, Direction, Pos, item_for},
+    blocks::{Block, Blocks, Direction, Pos, item_for},
     body::{Cause, is_wall},
     bytes::Put,
     charms::Spoils,
@@ -14,6 +14,7 @@ use crate::{
     edits::{Failed, Flash},
     effects::{Effects, MOST_OF_MOB},
     fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, Who, away_from, soften},
+    foxes::{self, pose},
     game::{Game, MAX_PLAYERS, Mode, write_sound},
     gear::{self, Gear},
     generated::ids::{
@@ -265,6 +266,20 @@ static RABBIT_TRAITS: Traits = Traits {
     ..ANIMAL
 };
 
+static FOX_TRAITS: Traits = Traits {
+    kind: ENTITY_FOX,
+    size: size(0.6, 0.7),
+    eyes: 0.4,
+    pace: 0.3,
+    flees: 2.2,
+    follows: 1.25,
+    food: &[SWEET_BERRIES, GLOW_BERRIES],
+    voice: SOUND_FOX_AMBIENT,
+    harm: 2.0,
+    sight: 32.0,
+    ..ANIMAL
+};
+
 static ZOMBIE_TRAITS: Traits = Traits {
     kind: ENTITY_ZOMBIE,
     pace: 0.23,
@@ -394,6 +409,7 @@ impl Species {
             Self::SnowGolem => &SNOW_GOLEM_TRAITS,
             Self::Horse => &HORSE_TRAITS,
             Self::Rabbit => &RABBIT_TRAITS,
+            Self::Fox => &FOX_TRAITS,
             Self::Zombie => &ZOMBIE_TRAITS,
             Self::Skeleton => &SKELETON_TRAITS,
             Self::Creeper => &CREEPER_TRAITS,
@@ -423,6 +439,7 @@ impl Species {
             Self::SnowGolem => "snow_golem",
             Self::Horse => "horse",
             Self::Rabbit => "rabbit",
+            Self::Fox => "fox",
             Self::Zombie => "zombie",
             Self::Skeleton => "skeleton",
             Self::Creeper => "creeper",
@@ -452,6 +469,7 @@ impl Species {
             Self::SnowGolem => SNOW_GOLEM_SPAWN_EGG,
             Self::Horse => HORSE_SPAWN_EGG,
             Self::Rabbit => RABBIT_SPAWN_EGG,
+            Self::Fox => FOX_SPAWN_EGG,
             Self::Zombie => ZOMBIE_SPAWN_EGG,
             Self::Skeleton => SKELETON_SPAWN_EGG,
             Self::Creeper => CREEPER_SPAWN_EGG,
@@ -619,7 +637,8 @@ pub struct Mob {
     /// How close a creeper is to exploding, in ticks, and [`LIT`](crate::monsters::LIT) if a player
     /// lit it. For a zombie, for how many ticks it has hit a door. For an enderman, for how many
     /// ticks someone has looked at it, or its prey has been far away. For a witch, for how many
-    /// more ticks it drinks. For a horse, how much it likes players.
+    /// more ticks it drinks. For a horse, how much it likes players. For a fox, half the ticks
+    /// until it wakes up, gets up or may fall asleep.
     pub swell: u8,
     /// Whether lightning has hit a creeper. It explodes twice as strongly then.
     pub is_charged: bool,
@@ -631,7 +650,8 @@ pub struct Mob {
     /// How likely it is that a zombie gets help when it is hurt, in half percents.
     pub friends: u8,
     /// How far a zombie is on its way to become a drowned. See [`Game::drown`]. For a horse, for how
-    /// many more ticks it does what its mood says.
+    /// many more ticks it does what its mood says. For a fox, what it does, see
+    /// [`pose`](crate::foxes::pose).
     pub soaked: u8,
     pub health: f32,
     /// In ticks. See [`Record::age`].
@@ -654,7 +674,8 @@ pub struct Mob {
     love: u16,
     /// Ticks until a chicken lays the next egg, or until a fish on land has no breath left. For a
     /// monster, how much the sun has worn out its helmet. For an enderman, ticks until daylight
-    /// makes it forget its prey. For a horse, how far it has galloped.
+    /// makes it forget its prey. For a horse, how far it has galloped. For a fox, ticks since it has
+    /// taken something into its mouth.
     pub(crate) pause: u16,
     /// How long no player has been near, in ticks.
     pub(crate) idle: u16,
@@ -774,6 +795,7 @@ impl Mob {
         match self.is_young() {
             true if self.species.is_zombie() => self::size(0.49, 0.98),
             true if self.species == Species::Rabbit => self::size(0.24, 0.4),
+            true if self.species == Species::Fox => self::size(0.36, 0.42),
             true => Size {
                 half: size.half / 2.0,
                 height: size.height / 2.0,
@@ -890,6 +912,8 @@ impl Mob {
                 (Species::Cat, false) => 0.8,
                 (Species::Cat, true) => 1.33,
                 (Species::Rabbit, _) => Self::RABBIT_RUSH,
+                (Species::Fox, false) => 1.6,
+                (Species::Fox, true) => 1.4,
                 (_, false) => 1.0,
                 (_, true) => 1.2,
             };
@@ -916,6 +940,10 @@ impl Mob {
             Task::Stroll if self.species == Species::IronGolem => 0.6,
             Task::Stroll if self.species == Species::Horse => 0.7,
             Task::Hunt(_) if self.species == Species::SnowGolem => 1.25,
+            Task::Hunt(hunt) if self.species == Species::Fox => match hunt.watched {
+                0 => 1.2,
+                _ => 1.5,
+            },
             _ => 1.0,
         }
     }
@@ -1200,6 +1228,7 @@ pub(crate) struct Person {
     pub seen: f32,
     /// What they wear on their head.
     pub head: u16,
+    pub sneaks: bool,
     /// The boat or horse that they sit on, or 0.
     pub rides: u16,
 }
@@ -1247,6 +1276,7 @@ impl<F: Flash> Game<'_, F> {
                     is_prey: player.is_prey(self.ticks),
                     seen: player.is_seen(),
                     head: player.inventory.get(HELMET).item,
+                    sneaks: player.sneaking,
                     rides: player.seat.map_or(0, |seat| seat.id),
                 }
             });
@@ -1271,6 +1301,7 @@ impl<F: Flash> Game<'_, F> {
             is_prey: true,
             seen: 1.0,
             head: 0,
+            sneaks: false,
             rides: 0,
         })
     }
@@ -1332,6 +1363,7 @@ impl<F: Flash> Game<'_, F> {
                 Species::Witch => self.sip(mob, people),
                 Species::SnowGolem => self.thaw(mob)?,
                 Species::Horse => self.be_a_horse(mob, people)?,
+                Species::Fox => self.be_a_fox(mob)?,
                 _ => {}
             }
             if is_monster || matches!(mob.task, Task::Hunt(_)) {
@@ -1401,12 +1433,16 @@ impl<F: Flash> Game<'_, F> {
 
     /// What happens when an animal or a monster has fallen this far.
     pub(crate) fn come_down(&mut self, mob: &mut Mob, fallen: f32) -> Result<(), Failed> {
-        const SAFE: f32 = 3.0;
+        let safe = if mob.species == Species::Fox {
+            5.0
+        } else {
+            3.0
+        };
         let is_light = matches!(mob.species, Species::Chicken | Species::Cat);
         if mob.species == Species::Horse {
             self.land_horse(mob, fallen)?;
-        } else if fallen >= SAFE + 1.0 && !is_light && !mob.species.is_golem() {
-            self.harm(mob, (fallen - SAFE) as i32 as f32, DAMAGE_FALL)?;
+        } else if fallen >= safe + 1.0 && !is_light && !mob.species.is_golem() {
+            self.harm(mob, (fallen - safe) as i32 as f32, DAMAGE_FALL)?;
         }
         // Only big ones damage farmland.
         const BIG: f32 = 0.512;
@@ -1514,6 +1550,7 @@ impl<F: Flash> Game<'_, F> {
         let is_busy = match mob.species {
             species if species.is_pet() => self.sits(mob, people) || self.scents(mob),
             species if species.is_golem() => self.watch(mob),
+            Species::Fox => self.mind(mob, people)?,
             _ => false,
         };
         if !is_busy {
@@ -1616,7 +1653,8 @@ impl<F: Flash> Game<'_, F> {
         {
             return Some(Task::Court { partner, time: 0 });
         }
-        let is_tempted = !is_pet || mob.species == Species::Cat && mob.bond.owner == 0;
+        let is_fox = mob.species == Species::Fox;
+        let is_tempted = !is_pet && !is_fox || mob.species == Species::Cat && mob.bond.owner == 0;
         if can(&Task::Come { slot: 0 }) && is_tempted {
             if mob.calm > 0 {
                 mob.calm -= 1;
@@ -1629,7 +1667,10 @@ impl<F: Flash> Game<'_, F> {
         }
         let avoid = Task::Avoid { hurries: true };
         let is_rabbit = mob.species == Species::Rabbit;
-        if is_rabbit && can(&Task::Follow { parent: 0 }) && self.scare(mob, people).is_some() {
+        if (is_rabbit || is_fox)
+            && can(&Task::Follow { parent: 0 })
+            && self.scare(mob, people).is_some()
+        {
             return Some(avoid);
         }
         if mob.is_young()
@@ -1769,6 +1810,9 @@ impl<F: Flash> Game<'_, F> {
     }
 
     fn look(&mut self, mob: &mut Mob, people: &People) {
+        if mob.poses(pose::SLEEPS | pose::STUCK | pose::POUNCES) {
+            return;
+        }
         const FAST: f32 = 95.0;
         const QUICK: f32 = 30.0;
         const NORMAL: f32 = 10.0;
@@ -1933,6 +1977,9 @@ impl<F: Flash> Game<'_, F> {
             ([child.coat.colour, child.bond.variant], child.build) = mixed;
         }
         child.become_young();
+        if mob.species == Species::Fox {
+            child.bond.owner = mob.fan;
+        }
         self.tell(mob.id, event::HEARTS);
         let value = 1 + self.random.below(7) as u16;
         self.add_orb(mob.motion.spot, [0.0; 3], value);
@@ -1965,6 +2012,7 @@ impl<F: Flash> Game<'_, F> {
             species if species.is_swimmer() => BREATH,
             Species::Horse => 0,
             species if species.is_monster() => 0,
+            Species::Fox => 0,
             _ => self.next_egg(),
         };
         self.mobs.list[place] = Some(mob);
@@ -2093,7 +2141,11 @@ impl<F: Flash> Game<'_, F> {
         }
         let mut worst = None;
         if let Some(at) = mob.motion.harmful_near(&mut self.world, mob.size()) {
-            worst = Cause::of_block(self.world.block(at));
+            let state = self.world.block(at);
+            let is_bush = Block::of(state).default == block::SWEET_BERRY_BUSH;
+            if !is_bush || mob.species != Species::Fox {
+                worst = Cause::of_block(state);
+            }
         }
         if let Some((cause, amount, fire)) = worst {
             mob.set_fire(fire);
@@ -2313,6 +2365,9 @@ impl<F: Flash> Game<'_, F> {
     /// Lets everything drop that a dead animal leaves.
     fn leave_things(&mut self, mob: &Mob, spoils: Spoils) {
         let looting = u32::from(spoils.looting);
+        if mob.mouthful() != 0 {
+            self.toss(&mob.motion.spot, Stack::one(mob.mouthful()));
+        }
         if mob.is_young() && !mob.species.is_monster() {
             return;
         }
@@ -2333,7 +2388,7 @@ impl<F: Flash> Game<'_, F> {
                 (cooked(MUTTON, COOKED_MUTTON), 1, 2),
                 (wool, 1, i32::from(!mob.coat.sheared)),
             ],
-            Species::Wolf => [(0, 0, 0); 2],
+            Species::Wolf | Species::Fox => [(0, 0, 0); 2],
             Species::Cat => [(STRING, 0, 2), (0, 0, 0)],
             Species::IronGolem => [(POPPY, 0, 2), (IRON_INGOT, 3, 5)],
             Species::SnowGolem => [(SNOWBALL, 0, 15), (0, 0, 0)],
@@ -2538,6 +2593,9 @@ impl<F: Flash> Game<'_, F> {
                 ([child.coat.colour, child.bond.variant], child.build) = mixed;
             }
             child.become_young();
+            if mob.species == Species::Fox {
+                child.bond.owner = fan;
+            }
             if !self.settle_for(slot, &child)? {
                 return Ok(());
             }
@@ -2551,8 +2609,10 @@ impl<F: Flash> Game<'_, F> {
                 mob.fall_in_love(fan);
                 self.tell(mob.id, event::HEARTS);
             }
-            if mob.species == Species::Pig {
-                self.play(SOUND_PIG_EAT, NEUTRAL, at, EATING, 1.0);
+            match mob.species {
+                Species::Pig => self.play(SOUND_PIG_EAT, NEUTRAL, at, EATING, 1.0),
+                Species::Fox => self.play(SOUND_FOX_EAT, NEUTRAL, at, 1.0, 1.0),
+                _ => {}
             }
         } else {
             return Ok(());
@@ -2796,7 +2856,7 @@ impl<F: Flash> Game<'_, F> {
             y: i32::from(column.ground) + 1,
             z,
         };
-        for _ in 0..herds::size(species, &mut self.random) {
+        for i in 0..herds::size(species, &mut self.random) {
             let Some(at) = self.random_place(middle, 5, 2) else {
                 continue;
             };
@@ -2807,7 +2867,8 @@ impl<F: Flash> Game<'_, F> {
                 .all(|p| p.spot.square_to(&spot) > NEAREST);
             let is_home = lives_on(species, self.world.block(at.next(Direction::Down)));
             if is_far && is_home && self.world.is_lit(at, LIGHT)? {
-                let animal = new_animal(species, column.kind, spot, &mut self.random);
+                let mut animal = new_animal(species, column.kind, spot, &mut self.random);
+                foxes::take_place(&mut animal, i);
                 if !self.settle(&animal)? {
                     break;
                 }

@@ -155,6 +155,7 @@ fn herds_live_where_they_like_it() {
         let count = kinds[species as usize];
         match species {
             Cat | IronGolem | SnowGolem => assert_eq!(count, 0, "nobody finds {species:?}"),
+            Fox => assert!(count > 0), // there is hardly any taiga here
             _ => assert!(count > 100, "{species:?}: {count}"),
         }
     }
