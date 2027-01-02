@@ -125,6 +125,8 @@ const BUSY: &[u16] = &[
     IRON_GOLEM_SPAWN_EGG,
     SNOW_GOLEM_SPAWN_EGG,
     HORSE_SPAWN_EGG,
+    RABBIT_SPAWN_EGG,
+    CARROT,
     SADDLE,
     GOLDEN_HORSE_ARMOR,
     SUGAR,
@@ -361,6 +363,7 @@ impl Chaos {
             (Species::Sheep, WHEAT),
             (Species::Pig, CARROT),
             (Species::Chicken, WHEAT_SEEDS),
+            (Species::Rabbit, CARROT),
         ]);
         let feed: Vec<Step> = {
             let game = self.game.borrow();
@@ -376,7 +379,22 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(18) {
+        match self.random.below(19) {
+            18 => {
+                // Ripe carrots, and rabbits.
+                let (x, y, z) = ground;
+                let (field, plant) = ((x, y + 1, z), (x, y + 2, z));
+                let eggs = [Hold(RABBIT_SPAWN_EGG), UseOn((x + 1, y, z))];
+                [
+                    &[Hold(FARMLAND), UseOn(ground), Hold(CARROT), UseOn(field)][..],
+                    &[Hold(BONE_MEAL)],
+                    &[UseOn(plant); 5],
+                    &eggs.repeat(2),
+                    &[Hold(0)],
+                    &vec![Wait; 4 * wait],
+                ]
+                .concat()
+            }
             17 => {
                 // Ground, one or four plants on it, and bone meal until a tree grows.
                 let plant = self.one_of(&[

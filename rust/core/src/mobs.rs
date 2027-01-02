@@ -14,7 +14,7 @@ use crate::{
     edits::{Failed, Flash},
     effects::{Effects, MOST_OF_MOB},
     fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, Who, away_from, soften},
-    game::{Game, MAX_PLAYERS, Mode, pack, write_sound},
+    game::{Game, MAX_PLAYERS, Mode, write_sound},
     gear::{self, Gear},
     generated::ids::{
         block,
@@ -24,8 +24,8 @@ use crate::{
         registry::*,
     },
     herds::{
-        self, Climate, HERD, Home, NEW_BORN, Near, Record, Region, Species, new_animal, region_of,
-        species_in,
+        self, Climate, Home, NEW_BORN, Near, Record, Region, Species, lives_on, new_animal,
+        region_of, species_in,
     },
     horses::{Build, is_led},
     inventory::{HELMET, Stack},
@@ -57,7 +57,7 @@ pub struct Traits {
     /// Where the eyes are.
     eyes: f32,
     /// The original's number for how fast it is.
-    pace: f32,
+    pub(crate) pace: f32,
     /// How much faster it flees, comes closer for food, and follows its parents.
     flees: f32,
     comes: f32,
@@ -252,6 +252,19 @@ static HORSE_TRAITS: Traits = Traits {
     ..ANIMAL
 };
 
+static RABBIT_TRAITS: Traits = Traits {
+    kind: ENTITY_RABBIT,
+    health: 3.0,
+    size: size(0.49, 0.6),
+    eyes: 0.59,
+    pace: 0.3,
+    flees: Mob::RABBIT_RUSH,
+    comes: 1.0,
+    food: &[CARROT, GOLDEN_CARROT, DANDELION],
+    voice: SOUND_RABBIT_AMBIENT,
+    ..ANIMAL
+};
+
 static ZOMBIE_TRAITS: Traits = Traits {
     kind: ENTITY_ZOMBIE,
     pace: 0.23,
@@ -380,6 +393,7 @@ impl Species {
             Self::IronGolem => &IRON_GOLEM_TRAITS,
             Self::SnowGolem => &SNOW_GOLEM_TRAITS,
             Self::Horse => &HORSE_TRAITS,
+            Self::Rabbit => &RABBIT_TRAITS,
             Self::Zombie => &ZOMBIE_TRAITS,
             Self::Skeleton => &SKELETON_TRAITS,
             Self::Creeper => &CREEPER_TRAITS,
@@ -408,6 +422,7 @@ impl Species {
             Self::IronGolem => "iron_golem",
             Self::SnowGolem => "snow_golem",
             Self::Horse => "horse",
+            Self::Rabbit => "rabbit",
             Self::Zombie => "zombie",
             Self::Skeleton => "skeleton",
             Self::Creeper => "creeper",
@@ -436,6 +451,7 @@ impl Species {
             Self::IronGolem => IRON_GOLEM_SPAWN_EGG,
             Self::SnowGolem => SNOW_GOLEM_SPAWN_EGG,
             Self::Horse => HORSE_SPAWN_EGG,
+            Self::Rabbit => RABBIT_SPAWN_EGG,
             Self::Zombie => ZOMBIE_SPAWN_EGG,
             Self::Skeleton => SKELETON_SPAWN_EGG,
             Self::Creeper => CREEPER_SPAWN_EGG,
@@ -657,7 +673,9 @@ pub struct Mob {
     route: Route,
     pub(crate) next: Nearby,
     pub(crate) tried: u8,
-    jump_pause: u8,
+    pub(crate) jump_pause: u8,
+    /// How many walks a rabbit still takes to get to the carrots that it has seen.
+    pub(crate) hunger: u8,
 }
 
 impl Mob {
@@ -708,6 +726,7 @@ impl Mob {
             next: Nearby::NONE,
             tried: 0,
             jump_pause: 0,
+            hunger: 0,
         };
         mob.shown.at = steps(&record.spot);
         mob.show();
@@ -750,10 +769,11 @@ impl Mob {
         }
     }
 
-    pub(crate) fn size(&self) -> Size {
+    pub fn size(&self) -> Size {
         let size = self.species.traits().size;
         match self.is_young() {
             true if self.species.is_zombie() => self::size(0.49, 0.98),
+            true if self.species == Species::Rabbit => self::size(0.24, 0.4),
             true => Size {
                 half: size.half / 2.0,
                 height: size.height / 2.0,
@@ -863,12 +883,13 @@ impl Mob {
     }
 
     /// How much faster than normal it goes.
-    fn hurry(&self) -> f32 {
+    pub(crate) fn hurry(&self) -> f32 {
         let traits = self.species.traits();
         if let Task::Avoid { hurries } = self.task {
             return match (self.species, hurries) {
                 (Species::Cat, false) => 0.8,
                 (Species::Cat, true) => 1.33,
+                (Species::Rabbit, _) => Self::RABBIT_RUSH,
                 (_, false) => 1.0,
                 (_, true) => 1.2,
             };
@@ -889,6 +910,9 @@ impl Mob {
             Task::Come { .. } => traits.comes,
             Task::Follow { .. } => traits.follows,
             Task::Stroll | Task::Court { .. } if self.species == Species::Cat => 0.8,
+            Task::Court { .. } if self.species == Species::Rabbit => 0.8,
+            Task::Stroll if self.species == Species::Rabbit && self.hunger > 0 => 0.7,
+            Task::Stroll if self.species == Species::Rabbit => 0.6,
             Task::Stroll if self.species == Species::IronGolem => 0.6,
             Task::Stroll if self.species == Species::Horse => 0.7,
             Task::Hunt(_) if self.species == Species::SnowGolem => 1.25,
@@ -1006,6 +1030,10 @@ impl Mob {
                 false => self.yaw.way(),
             };
             drive.speed = self.walking_pace();
+            if self.species == Species::Rabbit {
+                self.hop(&mut drive, y);
+                break;
+            }
             const CLIMBS: f32 = 0.6;
             let is_close = away < (2.0 * size.half).max(1.0);
             if y > CLIMBS && is_close && self.jump_pause == 0 {
@@ -1324,6 +1352,7 @@ impl<F: Flash> Game<'_, F> {
             const HEARD: f32 = 20.0 * 20.0;
             self.speak(mob, nearest < HEARD);
         }
+        let stood = mob.motion.on_ground;
         let fallen = if is_led {
             None
         } else if is_swimmer {
@@ -1336,6 +1365,9 @@ impl<F: Flash> Game<'_, F> {
             let paddles = self.random.below(10) < 8 && !mob.species.is_golem();
             mob.travel(&mut self.world, paddles, aside)
         };
+        if mob.species == Species::Rabbit {
+            self.notice_hop(mob, stood);
+        }
         mob.is_safe &= mob.motion.rests();
         if let Some(fallen) = fallen {
             self.come_down(mob, fallen)?;
@@ -1595,9 +1627,15 @@ impl<F: Flash> Game<'_, F> {
                 return Some(Task::Come { slot });
             }
         }
+        let avoid = Task::Avoid { hurries: true };
+        let is_rabbit = mob.species == Species::Rabbit;
+        if is_rabbit && can(&Task::Follow { parent: 0 }) && self.scare(mob, people).is_some() {
+            return Some(avoid);
+        }
         if mob.is_young()
             && !mob.species.is_monster()
             && !is_pet
+            && !is_rabbit
             && can(&Task::Follow { parent: 0 })
             && let Some(parent) = self.parent_for(mob)
         {
@@ -1616,7 +1654,9 @@ impl<F: Flash> Game<'_, F> {
                 return Some(graze);
             }
         }
-        if can(&Task::Stroll) && (self.random.below(60) == 0 || self.is_out_of_place(mob)) {
+        if can(&Task::Stroll)
+            && (mob.hunger > 0 || self.random.below(60) == 0 || self.is_out_of_place(mob))
+        {
             return Some(Task::Stroll);
         }
         let way = Turn(0);
@@ -1642,8 +1682,10 @@ impl<F: Flash> Game<'_, F> {
             }
             Task::Stroll => {
                 let reach = if mob.motion.depth > 0.0 { 15 } else { 10 };
-                let goal = match mob.species {
+                let species = mob.species;
+                let goal = match species {
                     Species::Drowned => self.place_for_drowned(mob),
+                    Species::Rabbit if let Some(at) = self.find_garden(mob)? => Some(at),
                     _ => self.random_place(cell, reach, 7),
                 };
                 if let Some(goal) = goal {
@@ -1703,6 +1745,7 @@ impl<F: Flash> Game<'_, F> {
                 }
             }
             Task::LookAround { time, .. } => *time = time.saturating_sub(1),
+            Task::Stroll if mob.hunger > 0 => return self.raid(mob),
             Task::Heel => self.heel(mob, people),
             Task::Avoid { .. } => {
                 const NEAR: f32 = 7.0 * 7.0;
@@ -1875,7 +1918,11 @@ impl<F: Flash> Game<'_, F> {
         }
         let mut child = mob.record();
         let (other, kind, build) = (other.coat, other.bond.variant, other.build);
-        child.coat.colour = self.mix([mob.coat.colour, other.colour]);
+        let colours = [mob.coat.colour, other.colour];
+        child.coat.colour = match mob.species {
+            Species::Rabbit => self.looks_of_kitten(colours, &mob.motion.spot),
+            _ => self.mix(colours),
+        };
         if self.random.below(2) == 1 {
             child.coat.climate = other.climate;
             child.bond.variant = kind;
@@ -1959,14 +2006,8 @@ impl<F: Flash> Game<'_, F> {
         };
         if self.clock.mob_griefing {
             let old = self.world.block(at);
-            self.news.publish(None, |p| {
-                const BLOCK_BREAKS: i32 = 2001;
-                p.varint(clientbound::LEVEL_EVENT);
-                p.i32(BLOCK_BREAKS);
-                p.i64(pack(at));
-                p.i32(old.into());
-                p.bool(false); // only for those who are near
-            });
+            const BLOCK_BREAKS: i32 = 2001;
+            self.event(None, BLOCK_BREAKS, at, old.into());
             self.change(at, if is_ground { block::DIRT } else { block::AIR })?;
         }
         mob.grow(60);
@@ -2297,6 +2338,7 @@ impl<F: Flash> Game<'_, F> {
             Species::IronGolem => [(POPPY, 0, 2), (IRON_INGOT, 3, 5)],
             Species::SnowGolem => [(SNOWBALL, 0, 15), (0, 0, 0)],
             Species::Horse => [(LEATHER, 0, 2), (0, 0, 0)],
+            Species::Rabbit => [(RABBIT_HIDE, 0, 1), (cooked(RABBIT, COOKED_RABBIT), 1, 1)],
             Species::Zombie | Species::Husk => {
                 // 2.5 % of all leave one of these, or 3.5 % and one more for each further level.
                 let all = [120, 86, 67, 55][looting.min(3) as usize];
@@ -2352,6 +2394,13 @@ impl<F: Flash> Game<'_, F> {
         for item in mob.build.items().into_iter().filter(|&item| item != 0) {
             self.toss(&mob.motion.spot, Stack::one(item));
         }
+        let chance = match mob.species {
+            Species::Rabbit if mob.credit > 0 => 10 + 3 * looting,
+            _ => 0,
+        };
+        if chance > 0 && self.random.below(100) < chance {
+            self.toss(&mob.motion.spot, Stack::one(RABBIT_FOOT));
+        }
         let tipped = match mob.species {
             Species::Stray => potions::SLOWNESS,
             Species::Parched => potions::WEAKNESS,
@@ -2367,7 +2416,7 @@ impl<F: Flash> Game<'_, F> {
         let has_more = match mob.species {
             Species::Cat | Species::Cod | Species::Salmon | Species::Wolf => [false; 2],
             Species::IronGolem | Species::SnowGolem => [false; 2],
-            Species::Chicken | Species::Cow | Species::Spider => [true; 2],
+            Species::Chicken | Species::Cow | Species::Rabbit | Species::Spider => [true; 2],
             species => [true, species.is_archer()],
         };
         for ((item, least, most), has_more) in things.into_iter().zip(has_more) {
@@ -2747,7 +2796,7 @@ impl<F: Flash> Game<'_, F> {
             y: i32::from(column.ground) + 1,
             z,
         };
-        for _ in 0..HERD {
+        for _ in 0..herds::size(species, &mut self.random) {
             let Some(at) = self.random_place(middle, 5, 2) else {
                 continue;
             };
@@ -2756,8 +2805,8 @@ impl<F: Flash> Game<'_, F> {
                 .iter()
                 .flatten()
                 .all(|p| p.spot.square_to(&spot) > NEAREST);
-            let is_grass = self.world.footing(at.next(Direction::Down)).matter() == Matter::Grass;
-            if is_far && is_grass && self.world.is_lit(at, LIGHT)? {
+            let is_home = lives_on(species, self.world.block(at.next(Direction::Down)));
+            if is_far && is_home && self.world.is_lit(at, LIGHT)? {
                 let animal = new_animal(species, column.kind, spot, &mut self.random);
                 if !self.settle(&animal)? {
                     break;

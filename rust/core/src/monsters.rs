@@ -167,7 +167,7 @@ impl Mob {
         self.mood & mood != 0
     }
 
-    pub(crate) fn give_up(&mut self) {
+    pub fn give_up(&mut self) {
         self.task = Task::Nothing;
         self.stop();
         self.set_mood(0);

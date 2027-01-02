@@ -109,7 +109,7 @@ fn events(packets: &[Packet], mob: &Mob) -> Vec<u8> {
 }
 
 #[test]
-fn herds_live_on_grass() {
+fn herds_live_where_they_like_it() {
     let game = start_with_animals(&Ram::new());
     let mut game = game.borrow_mut();
     let (mut herds, mut kinds) = (0, [0; Species::ANIMALS.len()]);
@@ -121,7 +121,9 @@ fn herds_live_on_grass() {
             let members: Vec<_> = herd.into_iter().flatten().collect();
             herds += usize::from(!members.is_empty());
             let looks = |animal: &herds::Record| (animal.species, animal.coat.colour);
-            if let Some(first) = members.first().filter(|a| a.species == Species::Horse) {
+            let has_same_looks =
+                |a: &&herds::Record| matches!(a.species, Species::Horse | Species::Rabbit);
+            if let Some(first) = members.first().filter(has_same_looks) {
                 assert!(members.iter().all(|other| looks(other) == looks(first)));
                 assert_eq!(first.bond.owner, 0);
             }
@@ -134,10 +136,14 @@ fn herds_live_on_grass() {
                     y: y - 1,
                     z: az,
                 });
-                assert!(
-                    matches!(below, block::GRASS_BLOCK | block::SNOWY_GRASS_BLOCK),
-                    "{below}"
-                );
+                let is_home = match animal.species {
+                    Species::Rabbit => matches!(
+                        below,
+                        block::SAND | block::GRASS_BLOCK | block::SNOWY_GRASS_BLOCK
+                    ),
+                    _ => matches!(below, block::GRASS_BLOCK | block::SNOWY_GRASS_BLOCK),
+                };
+                assert!(is_home, "{:?} on {below}", animal.species);
             }
         }
     }

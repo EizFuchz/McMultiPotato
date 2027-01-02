@@ -152,7 +152,8 @@ impl<F: Flash> Game<'_, F> {
         let others = (MAX_PLAYERS..).zip(self.mobs.list());
         let others = others.filter_map(|(slot, other)| Some((slot, other.as_ref()?)));
         let prey = others.filter(|(_, other)| {
-            let is_prey = other.species.is_archer() || is_wild && other.species == Species::Sheep;
+            let is_prey = other.species.is_archer()
+                || is_wild && matches!(other.species, Species::Sheep | Species::Rabbit);
             is_prey && other.dying == 0
         });
         let away = prey.map(|(slot, other)| (mob.motion.spot.square_to(&other.motion.spot), slot));
@@ -230,23 +231,34 @@ impl<F: Flash> Game<'_, F> {
 
     /// Where something is that this one runs away from.
     pub(crate) fn scare(&self, mob: &Mob, people: &People) -> Option<Spot> {
-        const SHY: f32 = 16.0;
-        const NEAR: f32 = 6.0 * 6.0;
-        let scary = match mob.species {
-            Species::Cat if mob.bond.owner == 0 => {
-                let person = nearest(mob, people, SHY, |person| {
-                    person.is_prey && !holds_food(mob, person)
-                });
-                return person.map(|person| person.spot);
-            }
-            Species::Creeper => Species::Cat,
-            species if species.is_archer() => Species::Wolf,
+        // How close players may come.
+        let shy = match mob.species {
+            Species::Cat if mob.bond.owner == 0 => 16.0,
+            Species::Rabbit => 8.0,
+            Species::Creeper => 0.0,
+            species if species.is_archer() => 0.0,
             _ => return None,
         };
-        let others = self.mobs.animals().filter(|other| other.species == scary);
-        let spots = others.map(|other| other.motion.spot);
-        let away = spots.map(|spot| (mob.motion.spot.square_to(&spot), spot));
-        let near = away.filter(|(away, _)| *away < NEAR);
+        let person = nearest(mob, people, shy, |person| {
+            person.is_prey && !holds_food(mob, person)
+        });
+        if let Some(person) = person {
+            return Some(person.spot);
+        }
+        // And others.
+        let far = |other: Species| match (mob.species, other) {
+            (Species::Creeper, Species::Cat) => 6.0,
+            (Species::Rabbit, Species::Wolf) => 10.0,
+            (Species::Rabbit, other) if other.is_monster() => 4.0,
+            (own, Species::Wolf) if own.is_archer() => 6.0,
+            _ => 0.0,
+        };
+        let others = self.mobs.list().iter().flatten();
+        let near = others.filter_map(|other| {
+            let (spot, far) = (other.motion.spot, far(other.species));
+            let away = mob.motion.spot.square_to(&spot);
+            (away < far * far).then_some((away, spot))
+        });
         near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|near| near.1)
     }
 

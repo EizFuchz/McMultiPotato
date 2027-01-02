@@ -1064,6 +1064,7 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
     const DRINKS: [u8; 2] = [17, 8];
     const SOAKED: [u8; 2] = [18, 8];
     const GOLEM: [u8; 2] = [16, 0];
+    const RABBIT_KIND: [u8; 2] = [18, 1];
     out.packet(true, |p| {
         p.varint(SET_ENTITY_DATA);
         p.varint(mob.id.into());
@@ -1104,6 +1105,7 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
                 p.put(&[GOLEM[0], GOLEM[1], head]);
             }
             Species::Horse => write_horse(mob, p),
+            Species::Rabbit => p.put(&[RABBIT_KIND[0], RABBIT_KIND[1], coat.colour]),
             Species::Zombie | Species::Husk | Species::Drowned => {
                 p.put(&YOUNG);
                 p.bool(mob.is_young());

@@ -11,11 +11,12 @@ use crate::{
     blocks::{Block, Pos, flags},
     edits::{Chunk, Edits, Failed, Flash, MAX_NUMBERS, kept},
     game::MAX_PLAYERS,
-    generated::ids::block::{GRASS_BLOCK, SNOWY_GRASS_BLOCK},
+    generated::ids::block::{GRASS_BLOCK, SAND, SNOW_BLOCK, SNOWY_GRASS_BLOCK},
     horses::{self, Build},
     math::Turn,
     mining::Random,
     pets::{self, Bond},
+    rabbits,
     terrain::{Kind, MIN_Y, Salt, Terrain, WATER_Y},
     walking::Spot,
 };
@@ -48,6 +49,7 @@ pub enum Species {
     IronGolem,
     SnowGolem,
     Horse,
+    Rabbit,
     Zombie,
     Skeleton,
     Creeper,
@@ -69,7 +71,7 @@ pub enum Species {
 
 impl Species {
     /// Everything that is stored. The order decides about the numbers.
-    pub const ANIMALS: [Self; 9] = [
+    pub const ANIMALS: [Self; 10] = [
         Self::Chicken,
         Self::Cow,
         Self::Pig,
@@ -79,6 +81,7 @@ impl Species {
         Self::IronGolem,
         Self::SnowGolem,
         Self::Horse,
+        Self::Rabbit,
     ];
     pub const MONSTERS: [Self; 10] = [
         Self::Zombie,
@@ -150,7 +153,7 @@ impl Climate {
 pub struct Coat {
     pub climate: Climate,
     /// Of the wool of a sheep or the collar of a pet. The numbers are the same as for dyes. For
-    /// golems, whether a player has built them. Horses have colours of their own.
+    /// golems, whether a player has built them. Horses and rabbits have colours of their own.
     pub colour: u8,
     /// Whether a sheep has no wool, or a snow golem no head.
     pub sheared: bool,
@@ -522,13 +525,13 @@ pub fn herd(terrain: &Terrain, chunk: Chunk) -> [Option<Record>; HERD] {
     let first = [random.below(16) as i32, random.below(16) as i32];
     let mut at = first;
     let mut colour = None;
-    for place in &mut herd {
+    for place in herd.iter_mut().take(size(species, random)) {
         for _ in 0..4 {
-            let found = meadow(terrain, corner.0 + at[0], corner.1 + at[1]);
+            let found = meadow(terrain, species, corner.0 + at[0], corner.1 + at[1]);
             if let Some((cell, kind)) = found {
                 let mut animal = new_animal(species, kind, Spot::on(cell), random);
-                if species == Species::Horse {
-                    // All of them have the same colour, but not the same markings.
+                if matches!(species, Species::Horse | Species::Rabbit) {
+                    // All of them have the same colour, but horses not the same markings.
                     animal.coat.colour = *colour.get_or_insert(animal.coat.colour);
                 }
                 *place = Some(animal);
@@ -565,6 +568,9 @@ pub fn new_animal(species: Species, land: Kind, spot: Spot, random: &mut Random)
         [coat.colour, bond.variant] = horses::new_looks(random);
         build = Build::new(random);
     }
+    if species == Species::Rabbit {
+        coat.colour = rabbits::new_looks(land, random);
+    }
     Record {
         species,
         coat,
@@ -574,6 +580,14 @@ pub fn new_animal(species: Species, land: Kind, spot: Spot, random: &mut Random)
         yaw: Turn(random.below(1 << 16) as u16),
         health: pets::most_health(species, &bond, &build),
         age: if random.below(20) == 0 { NEW_BORN } else { 0 },
+    }
+}
+
+/// How many of a species come together.
+pub fn size(species: Species, random: &mut Random) -> usize {
+    match species {
+        Species::Rabbit => 2 + random.below(2) as usize,
+        _ => HERD,
     }
 }
 
@@ -587,6 +601,9 @@ pub fn species_in(kind: Kind, random: &mut Random) -> Option<Species> {
         Kind::Hills => (0, 5),
         Kind::BirchForest => (0, 0),
         Kind::Taiga => (8, 20),
+        // Rabbits, and now and then camels or polar bears.
+        Kind::Desert => return (random.below(13) < 12).then_some(Species::Rabbit),
+        Kind::SnowyPlains => return (random.below(11) < 10).then_some(Species::Rabbit),
         _ => return None,
     };
     match random.below(40 + others) {
@@ -598,19 +615,29 @@ pub fn species_in(kind: Kind, random: &mut Random) -> Option<Species> {
             Kind::Plains => Species::Horse,
             _ => Species::Wolf,
         }),
+        48..52 if kind == Kind::Taiga => Some(Species::Rabbit),
         _ => None,
     }
 }
 
-/// The place above the grass in a column of the generated world, if animals can stand there.
-fn meadow(terrain: &Terrain, x: i32, z: i32) -> Option<(Pos, Kind)> {
+/// Whether a species comes to such ground.
+pub fn lives_on(species: Species, ground: u16) -> bool {
+    match ground {
+        GRASS_BLOCK | SNOWY_GRASS_BLOCK => true,
+        SAND | SNOW_BLOCK => species == Species::Rabbit,
+        _ => false,
+    }
+}
+
+/// The place above the ground in a column of the generated world, if such animals live there.
+fn meadow(terrain: &Terrain, species: Species, x: i32, z: i32) -> Option<(Pos, Kind)> {
     let pillar = terrain.pillar(x, z);
     let kind = pillar.column.kind;
     let ground = i32::from(pillar.column.ground);
-    let is_grass = matches!(kind.look().top, GRASS_BLOCK | SNOWY_GRASS_BLOCK);
+    let is_home = lives_on(species, kind.look().top);
     let is_free = |y| !Block::of(pillar.block(y)).has(flags::SOLID);
     let y = ground + 1;
-    let fits = is_grass && ground >= WATER_Y && is_free(y) && is_free(y + 1);
+    let fits = is_home && ground >= WATER_Y && is_free(y) && is_free(y + 1);
     fits.then_some((Pos { x, y, z }, kind))
 }
 

@@ -355,6 +355,8 @@ pub struct Drive {
     pub speed: f32,
     pub way: [f32; 2],
     pub jumps: bool,
+    /// How far and how high, for creatures that jump in their own way.
+    pub leap: Option<(f32, f32)>,
     /// It moves its legs in the water so that it stays at the surface.
     pub swims: bool,
     /// It falls slowly.
@@ -451,7 +453,9 @@ impl Motion {
             return None;
         }
         if drive.jumps && self.on_ground {
-            self.speed[1] = JUMP;
+            let (ahead, up) = drive.leap.unwrap_or((0.0, JUMP));
+            self.speed[1] = up;
+            self.push(ahead, drive.way);
         }
         const AIR_FORCE: f32 = 0.02;
         let force = if self.on_ground {

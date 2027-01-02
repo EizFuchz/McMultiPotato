@@ -3434,6 +3434,7 @@ pub mod registry {
     pub const ENTITY_PARCHED: i32 = 98;
     pub const ENTITY_PIG: i32 = 101;
     pub const ENTITY_PLAYER: i32 = 159;
+    pub const ENTITY_RABBIT: i32 = 111;
     pub const ENTITY_SALMON: i32 = 113;
     pub const ENTITY_SHEEP: i32 = 114;
     pub const ENTITY_SKELETON: i32 = 118;
@@ -3612,6 +3613,8 @@ pub mod registry {
     pub const SOUND_SNOW_GOLEM_SHEAR: i32 = 1578;
     pub const SOUND_SNOW_GOLEM_SHOOT: i32 = 1577;
     pub const SOUND_PARCHED_AMBIENT: i32 = 1209;
+    pub const SOUND_RABBIT_AMBIENT: i32 = 1353;
+    pub const SOUND_RABBIT_JUMP: i32 = 1357;
     pub const SOUND_SKELETON_AMBIENT: i32 = 1483;
     pub const SOUND_SPLASH_POTION_THROW: i32 = 1587;
     pub const SOUND_LINGERING_POTION_THROW: i32 = 942;

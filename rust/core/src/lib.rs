@@ -73,6 +73,7 @@ mod others;
 pub mod pets;
 pub mod places;
 pub mod potions;
+mod rabbits;
 mod scaffolds;
 pub mod session;
 pub mod settings;

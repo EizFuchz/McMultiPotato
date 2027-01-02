@@ -18,14 +18,14 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, all kinds of trees, endermen, witches, hoppers, enchantments, and advancements. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, all kinds of trees, endermen, witches, hoppers, enchantments, and advancements. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 46 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 43 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -290,6 +290,18 @@ Before, a grown-up wolf or cat was a young one for 3 seconds after it was loaded
 22 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake, and the random players tamed, saddled and rode horses in them. On board 1, a simulated player tamed two, rode one of them with jumps while another player watched, took its armour off in the window, and got a foal. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 33 ms. It takes 15 KB of the firmware. Nobody has looked at it with a real client yet.
 
 What is missing: donkeys, mules and llamas, leads, and the sound of single steps.
+
+**Rabbits** (`rust/core/src/rabbits.rs`):
+
+- **They live in deserts, snowy plains and taigas**, two or three together, also in worlds that exist. Their fur fits the landscape: golden in the desert, white or spotted in the snow. Young ones mostly look like one of their parents.
+- **They hop instead of walking**, and rest in between: half a second, or hardly at all when they are frightened. Everyone hears it. The height and the pauses are the original's.
+- **They run away** from players, wolves and monsters, but come for carrots, golden carrots and dandelions. Players in creative mode don't frighten them. Wild wolves hunt them.
+- **They nibble at ripe carrots** in the fields of players, one stage of growth with each bite. `/gamerule mob_griefing false` protects the fields.
+- **They leave** meat, hides and sometimes a rabbit's foot, which is needed for potions of leaping.
+
+6 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake, and rabbits hopped, fled, ate and had young ones in them. On board 1, two rabbits came to a simulated player, had a young one, ate its carrots and fled when it changed to survival mode. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 37 ms. It takes 2.4 KB of the firmware. Nobody has looked at it with a real client yet.
+
+What is missing: wild cats don't hunt rabbits.
 
 **Nearly all trees grow** (`rust/core/src/trees.rs`):
 
