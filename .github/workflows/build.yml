@@ -57,6 +57,29 @@ jobs:
           path: ${{ runner.temp }}/files/*
           if-no-files-found: error
 
+  # Apart from the installer, because both take long.
+  tests:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    env:
+      RUSTFLAGS: -Ctarget-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup update stable --no-self-update && rustup target add ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo test --locked --target ${{ matrix.target }} --workspace
+
   installer:
     strategy:
       matrix:
@@ -82,7 +105,6 @@ jobs:
       - run: rustup update stable --no-self-update && rustup target add ${{ matrix.target }}
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo test --locked --target ${{ matrix.target }} --workspace
       - run: cargo build --locked --release --target ${{ matrix.target }} -p multipotato-setup
       - if: runner.os == 'Linux'
         uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
@@ -107,7 +129,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [firmware, installer]
+    needs: [firmware, tests, installer]
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/milestone-') || startsWith(github.ref, 'refs/heads/mc-')
     runs-on: ubuntu-latest
     permissions:

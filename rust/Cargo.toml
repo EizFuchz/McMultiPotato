@@ -7,3 +7,5 @@ resolver = "3"
 # The tests decode a lot of chunks, which is slow without optimisation.
 [profile.dev]
 opt-level = 2
+# Enough to say in which line something went wrong. All of it takes a quarter longer to build.
+debug = "line-tables-only"
