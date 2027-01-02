@@ -133,7 +133,7 @@ pub struct Player {
     /// Whether the player has to be told that this is their home now, or that it is gone.
     pub has_new_home: bool,
     pub has_lost_home: bool,
-    /// The player's seat, if they are in a boat.
+    /// The player's seat, if they are in a boat or on a horse.
     pub seat: Option<Seat>,
     /// Whether the client doesn't know yet that the server has moved its player.
     pub has_moved: bool,
@@ -147,6 +147,8 @@ pub struct Player {
     pub life: u8,
     /// The block that is open, and whether the client doesn't know that yet.
     pub opened: Option<Opened>,
+    /// The horse whose saddle and armour the player sees in a window.
+    pub grooms: Option<u16>,
     /// What the player had open, until it is stored.
     closed: Option<Opened>,
     /// The anvil that the player has just worn out.
@@ -208,7 +210,7 @@ impl Player {
         places::save(edits, &self.name, &place, &self.inventory, &condition)
     }
 
-    /// Puts the player somewhere, without a fall. They don't sit in a boat any more.
+    /// Puts the player somewhere, without a fall. They don't sit on anything any more.
     pub(crate) fn put_at(&mut self, at: [f64; 3]) {
         self.at = at;
         self.seat = None;
@@ -542,6 +544,7 @@ impl<'a, F: Flash> Game<'a, F> {
             gone: false,
             life: 0,
             opened: None,
+            grooms: None,
             closed: None,
             dents: None,
             has_new_window: false,
@@ -766,7 +769,8 @@ impl<'a, F: Flash> Game<'a, F> {
         // First the explosion that is going on. The next one hurts everyone in the same tick, and
         // only looks at the blocks in the one after that, because both take long.
         result = result.and(self.go_on_exploding());
-        result = result.and(self.live_on()).and(self.fly_shots());
+        result = result.and(self.live_on()).and(self.ride());
+        result = result.and(self.fly_shots());
         for slot in 0..MAX_PLAYERS {
             let Some(player) = &mut self.players[slot] else {
                 continue;
@@ -779,6 +783,7 @@ impl<'a, F: Flash> Game<'a, F> {
             if player.opened.is_some() {
                 result = result.and(self.look_into(slot));
             }
+            self.look_at_tack(slot);
             self.refresh_charms(slot);
             self.walk_on_souls(slot);
             result = result.and(self.sting(slot)).and(self.whirl(slot));
@@ -919,8 +924,11 @@ impl<'a, F: Flash> Game<'a, F> {
     /// lot of the stack, and this can happen deep inside of other work.
     pub(crate) fn shut(&mut self, slot: usize) {
         self.with_inventory(slot, |inventory, thrown| inventory.close(thrown));
-        let player = self.players[slot].as_mut();
-        let Some(opened) = player.and_then(|player| player.opened.take()) else {
+        let Some(player) = &mut self.players[slot] else {
+            return;
+        };
+        player.grooms = None;
+        let Some(opened) = player.opened.take() else {
             return;
         };
         if opened.kind.is_table() {
@@ -1019,6 +1027,12 @@ impl<'a, F: Flash> Game<'a, F> {
         target: Option<usize>,
         click: inventory::Click,
     ) -> Result<(), Failed> {
+        let grooms = |game: &Self| game.players[slot].as_ref().and_then(|p| p.grooms);
+        let horse = grooms(self);
+        self.look_at_tack(slot);
+        if grooms(self) != horse {
+            return Ok(()); // the window has closed
+        }
         if let (Some(target), Some(player)) = (target, &self.players[slot])
             && player.inventory.window.place(target) == Some(RESULT)
         {
@@ -1027,7 +1041,7 @@ impl<'a, F: Flash> Game<'a, F> {
         self.rearrange(slot, &mut |inventory, creative, thrown| {
             inventory.click(target, click, creative, thrown);
         });
-        Ok(())
+        self.change_tack(slot)
     }
 
     /// Brings the ingredients of a recipe to where they belong, and as many as possible with `all`.

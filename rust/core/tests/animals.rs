@@ -112,7 +112,7 @@ fn events(packets: &[Packet], mob: &Mob) -> Vec<u8> {
 fn herds_live_on_grass() {
     let game = start_with_animals(&Ram::new());
     let mut game = game.borrow_mut();
-    let (mut herds, mut kinds) = (0, [0; 6]);
+    let (mut herds, mut kinds) = (0, [0; Species::ANIMALS.len()]);
     const CHUNKS: i32 = 60;
     for x in -CHUNKS..CHUNKS {
         for z in -CHUNKS..CHUNKS {
@@ -120,6 +120,11 @@ fn herds_live_on_grass() {
             assert_eq!(herd, herds::herd(&game.world.terrain, (x, z)));
             let members: Vec<_> = herd.into_iter().flatten().collect();
             herds += usize::from(!members.is_empty());
+            let looks = |animal: &herds::Record| (animal.species, animal.coat.colour);
+            if let Some(first) = members.first().filter(|a| a.species == Species::Horse) {
+                assert!(members.iter().all(|other| looks(other) == looks(first)));
+                assert_eq!(first.bond.owner, 0);
+            }
             for animal in members {
                 kinds[animal.species as usize] += 1;
                 let Pos { x: ax, y, z: az } = animal.spot.cell;
@@ -139,9 +144,14 @@ fn herds_live_on_grass() {
     let chunks = (4 * CHUNKS * CHUNKS) as usize;
     println!("{herds} herds in {chunks} chunks, {kinds:?}");
     assert!(herds > chunks / 50 && herds < chunks / 10);
-    let (cats, others) = (kinds[Species::Cat as usize], &kinds[..5]);
-    assert!(others.iter().all(|&kind| kind > 100));
-    assert_eq!(cats, 0, "they only come out of eggs");
+    for species in Species::ANIMALS {
+        use Species::*;
+        let count = kinds[species as usize];
+        match species {
+            Cat | IronGolem | SnowGolem => assert_eq!(count, 0, "nobody finds {species:?}"),
+            _ => assert!(count > 100, "{species:?}: {count}"),
+        }
+    }
 }
 
 /// Follows a way and returns where it ends.

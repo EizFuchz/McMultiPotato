@@ -13,6 +13,7 @@ use crate::{
         blocks::ITEMS,
         ids::item::{BLAZE_POWDER, BUCKET, LAPIS_LAZULI},
     },
+    horses,
     items::Item,
     potions::{fits_stand, is_added, is_bottle, most_damage},
     tables::Work,
@@ -141,6 +142,8 @@ pub enum Window {
     Grindstone,
     /// Places for an item and for lapis lazuli. There is no result, because the item changes.
     Enchanting,
+    /// Places for the saddle and the armour of a horse.
+    Horse,
 }
 
 impl Window {
@@ -154,6 +157,7 @@ impl Window {
             Self::Stonecutter | Self::Enchanting => 2,
             Self::Smithing => 4,
             Self::Anvil | Self::Grindstone => 3,
+            Self::Horse => horses::TACK,
         }
     }
 
@@ -164,7 +168,7 @@ impl Window {
             Self::Stonecutter => Some(1),
             Self::Smithing => Some(3),
             Self::Anvil | Self::Grindstone => Some(2),
-            Self::Chest { .. } | Self::Furnace(_) | Self::Enchanting => None,
+            Self::Chest { .. } | Self::Furnace(_) | Self::Enchanting | Self::Horse => None,
         }
     }
 
@@ -182,7 +186,7 @@ impl Window {
             return None;
         }
         Some(match self {
-            Self::Chest { .. } | Self::Furnace(_) if slot < own => SHELF + slot,
+            Self::Chest { .. } | Self::Furnace(_) | Self::Horse if slot < own => SHELF + slot,
             _ if self.result() == Some(slot) => RESULT,
             Self::Own if slot <= 2 => GRID + slot - 1,
             Self::Own if slot < own => GRID + slot,
@@ -196,7 +200,7 @@ impl Window {
     /// The window's slot that shows a place.
     pub fn slot(self, place: usize) -> Option<usize> {
         let own = self.own_slots();
-        let is_shelf = matches!(self, Self::Chest { .. } | Self::Furnace(_));
+        let is_shelf = matches!(self, Self::Chest { .. } | Self::Furnace(_) | Self::Horse);
         match place {
             RESULT => self.result(),
             1..SLOTS if self == Self::Own => Some(place),
@@ -210,7 +214,7 @@ impl Window {
     fn grid(self) -> core::ops::Range<usize> {
         match self {
             Self::Own | Self::CraftingTable => 1..self.own_slots(),
-            Self::Chest { .. } | Self::Furnace(_) => 0..0,
+            Self::Chest { .. } | Self::Furnace(_) | Self::Horse => 0..0,
             Self::Enchanting => 0..2,
             _ => 0..self.own_slots() - 1,
         }
@@ -809,6 +813,9 @@ impl Inventory {
             place if self.window == Window::Enchanting && place == GRID + 1 => {
                 stack.item == LAPIS_LAZULI
             }
+            _ if self.window == Window::Horse && place >= SHELF => {
+                horses::fits(place - SHELF, stack)
+            }
             _ => match self.furnace_slot(place) {
                 Some(slot) if self.window == STAND => fits_stand(slot, stack.item),
                 Some(OUTPUT) => false,
@@ -823,6 +830,7 @@ impl Inventory {
         match place {
             HELMET..MAIN => 1,
             GRID if self.window == Window::Enchanting => 1,
+            _ if self.window == Window::Horse && place >= SHELF => 1,
             _ => match self.furnace_slot(place) {
                 Some(..BOTTLES) if self.window == STAND => 1,
                 Some(FUEL) if stack.item == BUCKET => 1,
@@ -1069,6 +1077,15 @@ impl Inventory {
                 self.spread(&mut stack, FUEL..FUEL + 1, false);
             } else {
                 self.spread(&mut stack, other_part, false);
+            }
+        } else if self.window == Window::Horse {
+            if own.contains(&slot) {
+                self.spread(&mut stack, storage, true);
+            } else {
+                self.spread(&mut stack, own, false);
+                if stack == first {
+                    self.spread(&mut stack, other_part, false);
+                }
             }
         } else if place == RESULT {
             self.spread(&mut stack, storage, true);

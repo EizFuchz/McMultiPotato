@@ -3381,6 +3381,8 @@ pub mod registry {
     pub const WOLF_WOODS: i32 = 8;
     pub const ATTRIBUTE_ARMOR: i32 = 1;
     pub const ATTRIBUTE_ATTACK_SPEED: i32 = 5;
+    pub const ATTRIBUTE_JUMP_STRENGTH: i32 = 19;
+    pub const ATTRIBUTE_MAX_HEALTH: i32 = 23;
     pub const ATTRIBUTE_MOVEMENT_SPEED: i32 = 26;
     pub const ATTRIBUTE_MINING_EFFICIENCY: i32 = 24;
     pub const ATTRIBUTE_MOVEMENT_EFFICIENCY: i32 = 25;
@@ -3425,6 +3427,7 @@ pub mod registry {
     pub const ENTITY_FALLING_BLOCK: i32 = 52;
     pub const ENTITY_FIREWORK_ROCKET: i32 = 54;
     pub const ENTITY_FISHING_BOBBER: i32 = 160;
+    pub const ENTITY_HORSE: i32 = 67;
     pub const ENTITY_HUSK: i32 = 68;
     pub const ENTITY_ITEM: i32 = 72;
     pub const ENTITY_LIGHTNING_BOLT: i32 = 78;
@@ -3592,6 +3595,15 @@ pub mod registry {
     pub const SOUND_SALMON_FLOP: i32 = 1398;
     pub const SOUND_SHEEP_AMBIENT: i32 = 1442;
     pub const SOUND_SHEEP_SHEAR: i32 = 1445;
+    pub const SOUND_HORSE_AMBIENT: i32 = 853;
+    pub const SOUND_HORSE_ANGRY: i32 = 855;
+    pub const SOUND_HORSE_ARMOR: i32 = 857;
+    pub const SOUND_HORSE_BREATHE: i32 = 859;
+    pub const SOUND_HORSE_EAT: i32 = 863;
+    pub const SOUND_HORSE_GALLOP: i32 = 865;
+    pub const SOUND_HORSE_JUMP: i32 = 868;
+    pub const SOUND_HORSE_LAND: i32 = 869;
+    pub const SOUND_HORSE_SADDLE: i32 = 871;
     pub const SOUND_HUSK_AMBIENT: i32 = 881;
     pub const SOUND_IRON_GOLEM_ATTACK: i32 = 901;
     pub const SOUND_IRON_GOLEM_DAMAGE: i32 = 902;

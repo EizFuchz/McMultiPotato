@@ -53,6 +53,7 @@ pub mod golems;
 pub mod growing;
 pub mod herds;
 pub mod hoppers;
+pub mod horses;
 pub mod inventory;
 pub mod items;
 pub mod later;

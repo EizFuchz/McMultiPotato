@@ -14,6 +14,7 @@ use crate::{
         ids::{item::*, registry::*},
     },
     herds::Species,
+    horses::Build,
     inventory::Stack,
     items::Item,
     mining::Random,
@@ -29,7 +30,8 @@ use crate::{
 pub struct Bond {
     /// The [`mark`] of the player it belongs to, or 0.
     pub owner: u16,
-    /// Which of the wolves or cats it looks like, as in the registries of the game.
+    /// Which of the wolves or cats it looks like, as in the registries of the game. For a horse, its
+    /// markings.
     pub variant: u8,
     /// Whether its owner wants it to sit.
     pub waits: bool,
@@ -37,6 +39,12 @@ pub struct Bond {
     pub sits: bool,
     /// Whether it tilts its head because a player holds something good.
     pub begs: bool,
+}
+
+impl Bond {
+    /// The owner of everything that belongs to all players, such as tame horses. No player has
+    /// this [`mark`].
+    pub const SOMEONE: u16 = 1 << 15;
 }
 
 /// The number that stands for a player as an owner.
@@ -59,11 +67,13 @@ pub(crate) fn new_bond(species: Species, land: Land, random: &mut Random) -> Bon
     }
 }
 
-/// How healthy an animal can be. Wolves get stronger when they have an owner.
-pub(crate) fn most_health(species: Species, bond: &Bond) -> f32 {
+/// How healthy an animal can be. Wolves get stronger when they have an owner, and no two horses are
+/// the same.
+pub(crate) fn most_health(species: Species, bond: &Bond, build: &Build) -> f32 {
     const TAME_WOLF: f32 = 40.0;
     match species {
         Species::Wolf if bond.owner != 0 => TAME_WOLF,
+        Species::Horse => build.most_health(),
         _ => species.traits().health,
     }
 }
@@ -76,7 +86,10 @@ pub(crate) fn owner_of<'a>(mob: &Mob, people: &'a People) -> Option<&'a Person> 
 
 /// Whether two animals can have a young one, apart from being in the mood for it.
 pub(crate) fn fit_together(mob: &Mob, other: &Mob) -> bool {
-    let is_ready = |mob: &Mob| !mob.species.is_pet() || mob.bond.owner != 0;
+    let is_ready = |mob: &Mob| match mob.species {
+        Species::Horse => mob.bond.owner != 0 && mob.health >= mob.build.most_health(),
+        species => !species.is_pet() || mob.bond.owner != 0,
+    };
     mob.species == other.species && is_ready(mob) && is_ready(other) && !other.bond.sits
 }
 
@@ -258,7 +271,7 @@ impl<F: Flash> Game<'_, F> {
         let is_wolf = mob.species == Species::Wolf;
         let is_food = mob.eats(item);
         let food = Item::of(item).food.as_ref();
-        let most = most_health(mob.species, &mob.bond);
+        let most = most_health(mob.species, &mob.bond, &mob.build);
         let dye = item.checked_sub(WHITE_DYE).filter(|dye| *dye < 16);
         if mob.bond.owner == 0 {
             let is_angry = matches!(mob.task, Task::Hunt(_));
@@ -268,7 +281,7 @@ impl<F: Flash> Game<'_, F> {
             let works = self.random.below(3) == 0;
             if works {
                 (mob.bond.owner, mob.bond.waits) = (own, true);
-                mob.health = most_health(mob.species, &mob.bond).max(mob.health);
+                mob.health = most_health(mob.species, &mob.bond, &mob.build).max(mob.health);
                 mob.give_up();
                 self.achieve(slot, HUSBANDRY_TAME_AN_ANIMAL);
             }
@@ -335,8 +348,8 @@ impl<F: Flash> Game<'_, F> {
     #[inline(never)]
     pub(crate) fn join_in(&mut self, by: &Name, mob: &Mob) {
         let owner = mark(by);
-        let is_pet =
-            mob.bond.owner != 0 && (mob.bond.owner == owner || mob.species == Species::Cat);
+        let is_pet = mob.bond.owner != 0
+            && (mob.bond.owner == owner || matches!(mob.species, Species::Cat | Species::Horse));
         if let Some(place) = self.mobs.away
             && mob.species != Species::Creeper
             && !is_pet

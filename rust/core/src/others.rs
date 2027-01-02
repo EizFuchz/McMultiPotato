@@ -17,6 +17,7 @@ use crate::{
         item::{BLUE_EGG, BROWN_EGG, LINGERING_POTION, SPLASH_POTION},
         packet::play::clientbound::*,
         registry::{
+            ATTRIBUTE_JUMP_STRENGTH, ATTRIBUTE_MAX_HEALTH, ATTRIBUTE_MOVEMENT_SPEED,
             ENTITY_AREA_EFFECT_CLOUD, ENTITY_ARROW, ENTITY_EGG, ENTITY_ENDER_PEARL,
             ENTITY_EXPERIENCE_BOTTLE, ENTITY_EXPERIENCE_ORB, ENTITY_FALLING_BLOCK,
             ENTITY_FISHING_BOBBER, ENTITY_ITEM, ENTITY_LINGERING_POTION, ENTITY_PLAYER,
@@ -868,13 +869,91 @@ pub struct Viewer {
 pub struct KnownMobs {
     /// The number of the entity, or 0, and the last revisions of its place and looks.
     known: [(u16, u8, u8); MAX_MOBS],
+    /// For each player, the horse that they sit on, and their own number.
+    riders: [(u16, u16); MAX_PLAYERS],
+    /// How fast the client's own horse is.
+    pace: f32,
 }
 
 impl KnownMobs {
     pub const fn new() -> Self {
         Self {
             known: [(0, 0, 0); MAX_MOBS],
+            riders: [(0, 0); MAX_PLAYERS],
+            pace: 0.0,
         }
+    }
+
+    fn knows(&self, mob: u16) -> bool {
+        mob != 0 && self.known.iter().any(|known| known.0 == mob)
+    }
+
+    /// Tells the client who sits on which horse now. Returns whether there was enough space.
+    pub fn send_riders(
+        &mut self,
+        own_slot: usize,
+        players: &[Option<Player>; MAX_PLAYERS],
+        others: &Others,
+        mobs: &Mobs,
+        out: &mut Writer,
+    ) -> bool {
+        const SPACE: usize = 200;
+        let now = core::array::from_fn(|slot| {
+            let rider = players[slot]
+                .as_ref()
+                .filter(|player| player.death.is_none());
+            let horse = rider.and_then(|player| Some((player.seat?.id, player.id)));
+            let horse = horse
+                .filter(|&(horse, id)| self.knows(horse) && (slot == own_slot || others.sees(id)));
+            horse.map_or((0, 0), |(horse, id)| (horse, id as u16))
+        });
+        let own = mobs.get(now[own_slot].0);
+        let pace = own.map_or(0.0, |mob| mob.build.pace() * mob.pace());
+        if now == self.riders && pace == self.pace {
+            return true;
+        }
+        if out.space() < SPACE {
+            return false;
+        }
+        let mut tell = |horse: u16, riders: &[u16]| {
+            out.packet(true, |p| {
+                p.varint(SET_PASSENGERS);
+                p.varint(horse.into());
+                p.varint(riders.len() as i32);
+                riders.iter().for_each(|&id| p.varint(id.into()));
+            });
+        };
+        // First those who got off, because someone else may sit there now.
+        for (old, now) in self.riders.iter().zip(&now) {
+            if old != now && self.knows(old.0) {
+                tell(old.0, &[]);
+            }
+        }
+        for (old, now) in self.riders.iter().zip(&now) {
+            if old != now && now.0 != 0 {
+                tell(now.0, &[now.1]);
+            }
+        }
+        if let Some(mob) = own {
+            out.packet(true, |p| {
+                let build = &mob.build;
+                let all = [
+                    (ATTRIBUTE_MOVEMENT_SPEED, pace),
+                    (ATTRIBUTE_JUMP_STRENGTH, build.leap()),
+                    (ATTRIBUTE_MAX_HEALTH, build.most_health()),
+                ];
+                p.varint(UPDATE_ATTRIBUTES);
+                p.varint(mob.id.into());
+                p.varint(all.len() as i32);
+                for (attribute, value) in all {
+                    p.varint(attribute);
+                    p.f64(value.into());
+                    p.varint(0); // nothing that changes it
+                }
+            });
+        }
+        (self.riders, self.pace) = (now, pace);
+        true
     }
 
     /// Tells the client what changed since the last time, as far as there is space.
@@ -1024,6 +1103,7 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
                 let head = if coat.sheared { 0 } else { HEAD };
                 p.put(&[GOLEM[0], GOLEM[1], head]);
             }
+            Species::Horse => write_horse(mob, p),
             Species::Zombie | Species::Husk | Species::Drowned => {
                 p.put(&YOUNG);
                 p.bool(mob.is_young());
@@ -1052,6 +1132,40 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
             Species::Cod | Species::Salmon | Species::Squid => {}
         }
         p.u8(0xFF); // the end
+    });
+    if mob.species == Species::Horse {
+        show_tack(mob, out);
+    }
+}
+
+/// Everything that only horses have.
+fn write_horse(mob: &Mob, p: &mut Writer) {
+    const STATE: [u8; 2] = [18, 0];
+    const KIND: [u8; 2] = [19, 1];
+    const TAME: u8 = 2;
+    let does = |mood: u8, flag: u8| if mob.is_in(mood) { flag } else { 0 };
+    let tame = if mob.bond.owner != 0 { TAME } else { 0 };
+    p.put(&STATE);
+    p.u8(tame | does(mood::GRAZES, 16) | does(mood::REARS, 32) | does(mood::CHEWS, 64));
+    p.put(&KIND);
+    p.varint(i32::from(mob.coat.colour) | i32::from(mob.bond.variant) << 8);
+    p.put(&HEALTH);
+    p.f32(mob.health);
+}
+
+/// Shows the saddle and the armour of a horse.
+fn show_tack(mob: &Mob, out: &mut Writer) {
+    const ARMOUR: u8 = 6;
+    const SADDLE: u8 = 7;
+    const MORE: u8 = 0x80;
+    let [saddle, armour] = mob.build.items();
+    out.packet(true, |p| {
+        p.varint(SET_EQUIPMENT);
+        p.varint(mob.id.into());
+        p.u8(ARMOUR | MORE);
+        Seen::stack(armour).write(p);
+        p.u8(SADDLE);
+        Seen::stack(saddle).write(p);
     });
 }
 
@@ -1094,7 +1208,7 @@ fn write_pet(mob: &Mob, viewer: &Viewer, p: &mut Writer) {
     }
     p.put(&[WOLF_KIND[0], WOLF_KIND[1], bond.variant]);
     // The tail shows how healthy it is. Clients don't know that tame wolves can have more.
-    let part = mob.health / most_health(mob.species, bond);
+    let part = mob.health / most_health(mob.species, bond, &mob.build);
     p.put(&HEALTH);
     p.f32(mob.species.traits().health * part);
 }

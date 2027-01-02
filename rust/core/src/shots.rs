@@ -635,6 +635,9 @@ impl<F: Flash> Game<'_, F> {
         let margin = margin.min(0.3);
         let way = shot.speed.map(|speed| speed * free);
         let from = &shot.spot;
+        let mut players = self.players.iter().flatten();
+        let by = players.find(|player| player.id == shot.by.into());
+        let horse = by.and_then(|player| Some(i32::from(player.seat?.id)));
         let others = Target::all().filter(|target| !hit.contains(&Some(*target)));
         let hits = others.filter_map(|target| {
             let (spot, size) = self.place_of(target)?;
@@ -644,7 +647,8 @@ impl<F: Flash> Game<'_, F> {
                 return None;
             }
             let share = sight::enters(way, from.to(&spot), size, margin)?;
-            let is_own = !shot.has_left && self.id_of(target) == Some(shot.by.into());
+            let id = self.id_of(target);
+            let is_own = !shot.has_left && (id == Some(shot.by.into()) || id == horse);
             (!is_own && share > 0.0).then_some((share, target))
         });
         hits.min_by(|a, b| a.0.total_cmp(&b.0))

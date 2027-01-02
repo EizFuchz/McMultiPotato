@@ -166,7 +166,7 @@ impl<F: Flash> Game<'_, F> {
         start.shift([x, z]);
         start.rise(y);
         let way = aim.way.map(|c| c * (free - nearest));
-        let boat = |slot: usize| Some(self.players[slot].as_ref()?.seat?.boat);
+        let boat = |slot: usize| Some(self.players[slot].as_ref()?.seat?.id);
         let own_boat = aim.slot.and_then(boat);
         for (found, target) in found.iter_mut().zip(Target::all()) {
             if let Target::Player(slot) = target

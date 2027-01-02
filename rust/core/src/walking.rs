@@ -499,6 +499,27 @@ impl Motion {
         None
     }
 
+    /// Notes where a creature is that a client moves. Returns how far it fell, if it has landed now.
+    pub(crate) fn follow<F: Flash>(
+        &mut self,
+        world: &mut World<F>,
+        spot: Spot,
+        on_ground: bool,
+    ) -> Option<f32> {
+        let sank = self.spot.to(&spot)[1];
+        (self.spot, self.speed, self.on_ground) = (spot, [0.0; 3], on_ground);
+        if self.fluid(world).is_some() || sank > 0.0 {
+            self.fallen = 0.0;
+        } else {
+            self.fallen -= sank;
+        }
+        let fallen = self.fallen;
+        if on_ground {
+            self.fallen = 0.0;
+        }
+        (on_ground && fallen > 0.0).then_some(fallen)
+    }
+
     /// How far it has moved in the last tick.
     pub(crate) fn pace(&self) -> [f32; 3] {
         let [x, y, z] = self.speed;

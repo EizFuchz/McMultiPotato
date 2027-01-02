@@ -20,6 +20,7 @@ use crate::{
         registry::*,
     },
     herds::{Climate, Coat, NEW_BORN, Record, Species},
+    horses::Build,
     inventory::Stack,
     math::{Turn, root},
     mining::Breaker,
@@ -48,7 +49,7 @@ const GONE: f32 = 88.0;
 /// The group of sounds that they make.
 pub(crate) const HOSTILE: i32 = 5;
 
-/// What a monster shows in the way it stands, one bit each.
+/// What a monster or a horse shows in the way it stands, one bit each.
 pub mod mood {
     /// It uses the item in its hand.
     pub const DRAWS: u8 = 1;
@@ -60,6 +61,12 @@ pub mod mood {
     pub const STARED: u8 = 8;
     /// It swims. That goes on until [`Mob::swims`](crate::mobs::Mob) says something else.
     pub const SWIMS: u8 = 16;
+    /// It eats grass. This one and the next ones are only for horses.
+    pub const GRAZES: u8 = 32;
+    /// It stands on its hind legs.
+    pub const REARS: u8 = 64;
+    /// It chews something that a player gave it.
+    pub const CHEWS: u8 = 128;
 }
 
 /// What a monster knows about the player it hunts.
@@ -960,6 +967,7 @@ impl<F: Flash> Game<'_, F> {
                 sheared: false,
             },
             bond: Bond::default(),
+            build: Build::default(),
             spot: Spot::on(at),
             yaw: Turn(self.random.below(1 << 16) as u16),
             health: species.traits().health * more_health,

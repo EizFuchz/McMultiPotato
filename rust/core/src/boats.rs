@@ -85,18 +85,28 @@ pub(crate) fn kind_of(item: u16) -> Option<u8> {
 /// Where a player sits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Seat {
-    /// The number of the boat.
-    pub boat: u16,
+    /// The number of the boat or the horse.
+    pub id: u16,
     /// Whether someone was there before, who steers.
     is_second: bool,
 }
 
-/// The places of the players in a boat. The first one steers.
-pub(crate) fn crew(players: &[Option<Player>; MAX_PLAYERS], boat: u16) -> [Option<usize>; SEATS] {
+impl Seat {
+    /// A seat where nobody has been before.
+    pub(crate) fn on(id: u16) -> Self {
+        Self {
+            id,
+            is_second: false,
+        }
+    }
+}
+
+/// The places of the players in a boat or on a horse. The first one steers.
+pub(crate) fn crew(players: &[Option<Player>; MAX_PLAYERS], id: u16) -> [Option<usize>; SEATS] {
     let mut crew = [None; SEATS];
     let mut count = 0;
     for is_second in [false, true] {
-        let seat = Some(Seat { boat, is_second });
+        let seat = Some(Seat { id, is_second });
         for (slot, player) in players.iter().enumerate() {
             let player = player.as_ref().filter(|player| player.death.is_none());
             if player.is_some_and(|player| player.seat == seat) && count < SEATS {
@@ -474,14 +484,11 @@ impl<F: Flash> Game<'_, F> {
             return;
         }
         player.seat = Some(Seat {
-            boat: id,
+            id,
             is_second: crew[0].is_some(),
         });
         if let Some(player) = crew[0].and_then(|first| self.players[first].as_mut()) {
-            player.seat = Some(Seat {
-                boat: id,
-                is_second: false,
-            });
+            player.seat = Some(Seat::on(id));
         }
         self.sit(place);
     }
@@ -505,7 +512,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// The place of the boat that a player steers.
     fn steered_by(&self, slot: usize) -> Option<usize> {
-        let boat = self.players[slot].as_ref()?.seat?.boat;
+        let boat = self.players[slot].as_ref()?.seat?.id;
         let is_first = crew(self.players, boat)[0] == Some(slot);
         self.boats.place_of(boat).filter(|_| is_first)
     }
@@ -534,7 +541,7 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// Lets a player get out of a boat, if they are in one.
+    /// Lets a player get out of a boat or off a horse, if they are on one.
     #[inline(never)]
     pub(crate) fn get_off(&mut self, slot: usize) {
         let Some(player) = &mut self.players[slot] else {
@@ -544,7 +551,9 @@ impl<F: Flash> Game<'_, F> {
             return;
         };
         let (mut at, yaw) = (player.at, player.yaw);
-        if let Some(place) = self.boats.place_of(seat.boat)
+        if let Some(beside) = self.beside_horse(seat.id) {
+            at = beside;
+        } else if let Some(place) = self.boats.place_of(seat.id)
             && let Some(boat) = &mut self.boats.list[place]
         {
             boat.still = 0;

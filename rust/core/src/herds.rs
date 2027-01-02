@@ -12,6 +12,7 @@ use crate::{
     edits::{Chunk, Edits, Failed, Flash, MAX_NUMBERS, kept},
     game::MAX_PLAYERS,
     generated::ids::block::{GRASS_BLOCK, SNOWY_GRASS_BLOCK},
+    horses::{self, Build},
     math::Turn,
     mining::Random,
     pets::{self, Bond},
@@ -46,6 +47,7 @@ pub enum Species {
     Cat,
     IronGolem,
     SnowGolem,
+    Horse,
     Zombie,
     Skeleton,
     Creeper,
@@ -67,7 +69,7 @@ pub enum Species {
 
 impl Species {
     /// Everything that is stored. The order decides about the numbers.
-    pub const ANIMALS: [Self; 8] = [
+    pub const ANIMALS: [Self; 9] = [
         Self::Chicken,
         Self::Cow,
         Self::Pig,
@@ -76,6 +78,7 @@ impl Species {
         Self::Cat,
         Self::IronGolem,
         Self::SnowGolem,
+        Self::Horse,
     ];
     pub const MONSTERS: [Self; 10] = [
         Self::Zombie,
@@ -147,7 +150,7 @@ impl Climate {
 pub struct Coat {
     pub climate: Climate,
     /// Of the wool of a sheep or the collar of a pet. The numbers are the same as for dyes. For
-    /// golems, whether a player has built them.
+    /// golems, whether a player has built them. Horses have colours of their own.
     pub colour: u8,
     /// Whether a sheep has no wool, or a snow golem no head.
     pub sheared: bool,
@@ -205,6 +208,8 @@ pub struct Record {
     pub species: Species,
     pub coat: Coat,
     pub bond: Bond,
+    /// Only for horses.
+    pub build: Build,
     pub spot: Spot,
     pub yaw: Turn,
     pub health: f32,
@@ -221,7 +226,11 @@ impl Record {
     /// Makes a new-born animal of a copy of its parent.
     pub(crate) fn become_young(&mut self) {
         (self.age, self.coat.sheared, self.bond.waits) = (NEW_BORN, false, false);
-        self.health = pets::most_health(self.species, &self.bond);
+        if self.species == Species::Horse {
+            // It has to be tamed on its own.
+            (self.bond.owner, self.build.has_saddle, self.build.armour) = (0, false, 0);
+        }
+        self.health = pets::most_health(self.species, &self.bond, &self.build);
     }
 }
 
@@ -239,6 +248,8 @@ const PET_HEALTH: f32 = 2.0;
 /// The same for golems, because iron ones have a lot.
 const GOLEM_HEALTH: f32 = 1.0;
 const PET_AGE: u16 = 128;
+/// Horses need even more space for what is special about them.
+const HORSE_AGE: u16 = 256;
 
 /// How exactly the health of everything but pets is stored.
 fn steps(species: Species) -> f32 {
@@ -258,12 +269,27 @@ impl Record {
         let height = (cell.y - MIN_Y).clamp(0, 500) as u16;
         let age = (i32::from(self.age) - i32::from(NEW_BORN)).clamp(0, 0x7FFF) as u16;
         let health = |steps: f32| (self.health * steps).clamp(1.0, 127.0) as u16;
-        let (looks, state, last) = if self.species.is_pet() {
+        let build = &self.build;
+        let (looks, state, last) = if self.species == Species::Horse {
+            let looks = u16::from(self.coat.colour & 7)
+                | u16::from(self.bond.variant & 7) << 3
+                | u16::from(self.bond.owner != 0) << 6
+                | u16::from(build.has_saddle) << 7
+                | u16::from(build.armour & 7) << 8;
+            let state = health(HEALTH)
+                | u16::from(build.speed & Build::MOST_SPEED) << 7
+                | (self.yaw.0.wrapping_add(1 << 12) >> 13) << 12;
+            let last = age.div_ceil(HORSE_AGE).min(127)
+                | u16::from(build.jump & Build::MOST) << 7
+                | u16::from(build.health & Build::MOST) << 11;
+            (looks, state, last)
+        } else if self.species.is_pet() {
             let looks = u16::from(self.bond.variant & 15)
                 | u16::from(self.coat.colour) << 4
                 | u16::from(self.bond.waits) << 8
                 | (self.yaw.0.wrapping_add(1 << 13) >> 14) << 9;
-            let state = health(PET_HEALTH) | (age / PET_AGE) << 7;
+            // Rounded up, so that nobody becomes a child again.
+            let state = health(PET_HEALTH) | age.div_ceil(PET_AGE).min(255) << 7;
             (looks, state, self.bond.owner)
         } else {
             (
@@ -289,7 +315,32 @@ impl Record {
         let cell = |region: i32, number: u16| region * REGION + i32::from(number >> 10);
         let part = |number: u16| f32::from(number & 1023) / STEPS;
         let looks = kind >> 4;
-        let (coat, bond, yaw, steps, age) = if species.is_pet() {
+        let mut build = Build::default();
+        let (coat, bond, yaw, steps, age) = if species == Species::Horse {
+            let coat = Coat {
+                climate: Climate::Temperate,
+                colour: (looks & 7) as u8,
+                sheared: false,
+            };
+            let bond = Bond {
+                owner: if looks >> 6 & 1 != 0 {
+                    Bond::SOMEONE
+                } else {
+                    0
+                },
+                variant: (looks >> 3 & 7) as u8,
+                ..Bond::default()
+            };
+            build = Build {
+                speed: (state >> 7) as u8 & Build::MOST_SPEED,
+                jump: (last >> 7) as u8 & Build::MOST,
+                health: (last >> 11) as u8 & Build::MOST,
+                has_saddle: looks >> 7 & 1 != 0,
+                armour: (looks >> 8 & 7) as u8,
+            };
+            let yaw = (state >> 12) << 13;
+            (coat, bond, yaw, HEALTH, (last & 127) * HORSE_AGE)
+        } else if species.is_pet() {
             let coat = Coat {
                 climate: Climate::Temperate,
                 colour: (looks >> 4 & 15) as u8,
@@ -311,6 +362,7 @@ impl Record {
             species,
             coat,
             bond,
+            build,
             spot: Spot {
                 cell: Pos {
                     x: cell(region.0, x),
@@ -469,11 +521,17 @@ pub fn herd(terrain: &Terrain, chunk: Chunk) -> [Option<Record>; HERD] {
     let within = |c: i32| (0..16).contains(&c);
     let first = [random.below(16) as i32, random.below(16) as i32];
     let mut at = first;
+    let mut colour = None;
     for place in &mut herd {
         for _ in 0..4 {
             let found = meadow(terrain, corner.0 + at[0], corner.1 + at[1]);
             if let Some((cell, kind)) = found {
-                *place = Some(new_animal(species, kind, Spot::on(cell), random));
+                let mut animal = new_animal(species, kind, Spot::on(cell), random);
+                if species == Species::Horse {
+                    // All of them have the same colour, but not the same markings.
+                    animal.coat.colour = *colour.get_or_insert(animal.coat.colour);
+                }
+                *place = Some(animal);
             }
             // The next one is close to it.
             loop {
@@ -501,23 +559,30 @@ pub fn new_animal(species: Species, land: Kind, spot: Spot, random: &mut Random)
     if species.is_golem() {
         coat.colour = 0;
     }
+    let mut bond = pets::new_bond(species, land, random);
+    let mut build = Build::default();
+    if species == Species::Horse {
+        [coat.colour, bond.variant] = horses::new_looks(random);
+        build = Build::new(random);
+    }
     Record {
         species,
         coat,
-        bond: pets::new_bond(species, land, random),
+        bond,
+        build,
         spot,
         yaw: Turn(random.below(1 << 16) as u16),
-        health: species.traits().health,
+        health: pets::most_health(species, &bond, &build),
         age: if random.below(20) == 0 { NEW_BORN } else { 0 },
     }
 }
 
 /// A species that lives in some kind of landscape. `None` stands for all that are missing here.
 pub fn species_in(kind: Kind, random: &mut Random) -> Option<Species> {
-    // How often there are wolves, and together with them other animals of the original game, such as
-    // horses and foxes.
-    let (wolves, others) = match kind {
-        Kind::Plains => (0, 6),
+    // How often there are wolves or horses, and together with them other animals of the original
+    // game, such as foxes. The horses also take the place of the donkeys.
+    let (special, others) = match kind {
+        Kind::Plains => (6, 6),
         Kind::Forest => (5, 5),
         Kind::Hills => (0, 5),
         Kind::BirchForest => (0, 0),
@@ -529,7 +594,10 @@ pub fn species_in(kind: Kind, random: &mut Random) -> Option<Species> {
         12..22 => Some(Species::Pig),
         22..32 => Some(Species::Chicken),
         32..40 => Some(Species::Cow),
-        number if number < 40 + wolves => Some(Species::Wolf),
+        number if number < 40 + special => Some(match kind {
+            Kind::Plains => Species::Horse,
+            _ => Species::Wolf,
+        }),
         _ => None,
     }
 }
@@ -684,22 +752,36 @@ mod tests {
                 y: below(384) as i32 + MIN_Y,
                 z: region.1 * REGION + below(REGION as u32) as i32,
             };
+            let is_horse = species == Species::Horse;
+            let build = Build {
+                speed: below(32) as u8,
+                jump: below(16) as u8,
+                health: below(16) as u8,
+                has_saddle: below(2) == 1,
+                armour: below(7) as u8,
+            };
             let old = Record {
                 species,
+                build: if is_horse { build } else { Build::default() },
                 coat: Coat {
                     climate: match below(3) {
-                        1 if !pet => Climate::Cold,
-                        2 if !pet => Climate::Warm,
+                        1 if !pet && !is_horse => Climate::Cold,
+                        2 if !pet && !is_horse => Climate::Warm,
                         _ => Climate::Temperate,
                     },
-                    colour: below(16) as u8,
-                    sheared: !pet && below(2) == 1,
+                    colour: below(if is_horse { 7 } else { 16 }) as u8,
+                    sheared: !pet && !is_horse && below(2) == 1,
                 },
                 bond: match pet {
                     true => Bond {
                         owner: below(u32::from(LARGEST) + 1) as u16,
                         variant: below(11) as u8,
                         waits: below(2) == 1,
+                        ..Bond::default()
+                    },
+                    false if is_horse => Bond {
+                        owner: [0, Bond::SOMEONE][below(2) as usize],
+                        variant: below(5) as u8,
                         ..Bond::default()
                     },
                     false => Bond::default(),
@@ -726,9 +808,17 @@ mod tests {
             assert_eq!(new.spot.cell, old.spot.cell);
             assert!(new.spot.square_to(&old.spot) < 0.001);
             let turned = (new.yaw.0.wrapping_sub(old.yaw.0) as i16).unsigned_abs();
-            assert!(turned <= if pet { 1 << 13 } else { 1 << 8 });
-            let aged = i32::from(old.age) - i32::from(new.age);
-            assert!((0..i32::from(PET_AGE)).contains(&aged));
+            let most = match species {
+                _ if pet => 1 << 13,
+                Species::Horse => 1 << 12,
+                _ => 1 << 8,
+            };
+            assert!(turned <= most);
+            let aged = i32::from(new.age) - i32::from(old.age);
+            let steps = if is_horse { HORSE_AGE } else { PET_AGE };
+            assert!((0..i32::from(steps)).contains(&aged));
+            assert!(new.age >= 0 || old.age < 0, "nobody becomes a child again");
+            assert_eq!(new.build, old.build);
         }
     }
 }

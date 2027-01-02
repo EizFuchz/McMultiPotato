@@ -18,14 +18,14 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, endermen, witches, hoppers, enchantments, and advancements. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, endermen, witches, hoppers, enchantments, and advancements. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 76 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 61 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -275,6 +275,21 @@ Monsters now also fight back when another monster hits them, for example with an
 16 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake, and golems were built in them. On board 1, a simulated player built both, and they fought a zombie, a spider and a creeper. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 36 ms. It takes 8 KB of the firmware. Nobody has looked at it with a real client yet.
 
 What is missing: copper golems, and the villages that iron golems protect.
+
+**Horses** (`rust/core/src/horses.rs`):
+
+- **Herds live on the plains**, also in worlds that exist, in places where there were no animals before. All of a herd have the same colour, out of seven, and one of five kinds of markings each. Every horse has its own speed, height of its jumps, and health.
+- **Players tame them by riding.** A wild one runs around with the player and throws them off, until it trusts them. Sugar, apples, wheat and other food make that faster. Nobody owns a tame horse: everyone can ride it, as in the original.
+- **Saddles and armour** are put on with a click or in the horse's own window, which opens by sneaking or with the key for the inventory while riding. Armour protects it, and both fall down when it dies. Things with a name or enchantments can't be put on, because a horse doesn't remember those.
+- **The client of the rider moves a horse with a saddle**, like a boat. It can jump, others see it rear, and everyone hears it gallop. Falls hurt horses only half as much, and the rider only when the horse is hurt. Arrows of riders don't hit their own horse, and riders get off when their head is under water.
+- **Golden carrots and golden apples** bring foals, which are like their parents, and sometimes better.
+- **They are stored** in the same six numbers as other animals, with age and direction less exact. Tame ones always get a place among the 32 animals.
+
+Before, a grown-up wolf or cat was a young one for 3 seconds after it was loaded, because its age was rounded down.
+
+22 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake, and the random players tamed, saddled and rode horses in them. On board 1, a simulated player tamed two, rode one of them with jumps while another player watched, took its armour off in the window, and got a foal. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 33 ms. It takes 15 KB of the firmware. Nobody has looked at it with a real client yet.
+
+What is missing: donkeys, mules and llamas, leads, and the sound of single steps.
 
 **The random players found a mistake that would have disconnected someone.** What a client is told at once has to fit into 4 KB. But 13 advancements and the things in an inventory were longer together, and so was a large chest full of things with names and enchantments. Now the rest follows right after, and the advancements come last. No release has this mistake. 320 more games, 35 hours of playing, ended without any.
 
@@ -792,7 +807,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **Spawn eggs** work, on the ground and on a grown animal of the same kind.
 - **Cold and warm places** have their own kinds of cows, pigs and chickens, and sheep in other colours.
 
-What is missing: other animals, leads, name tags, and saddles. There are at most 32 animals around all players together (40 when the tests below were made).
+What is missing: other animals, leads, name tags, and saddles (horses and saddles came in v0.8.1). There are at most 32 animals around all players together (40 when the tests below were made).
 
 | Check | Result |
 |---|---|

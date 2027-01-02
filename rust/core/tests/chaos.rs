@@ -124,6 +124,10 @@ const BUSY: &[u16] = &[
     STRAY_SPAWN_EGG,
     IRON_GOLEM_SPAWN_EGG,
     SNOW_GOLEM_SPAWN_EGG,
+    HORSE_SPAWN_EGG,
+    SADDLE,
+    GOLDEN_HORSE_ARMOR,
+    SUGAR,
     CARVED_PUMPKIN,
     IRON_INGOT,
     ENCHANTING_TABLE,
@@ -204,6 +208,8 @@ enum Step {
     /// Falls nearly to the ground.
     Fall,
     Steer,
+    /// Tells what someone on a horse wants: to jump or to see its window.
+    Order(i32),
     Sneak(bool),
     /// Clicks on something in the open window.
     Click,
@@ -364,7 +370,38 @@ impl Chaos {
             [Hold(food)].into_iter().chain(feed.flatten()).collect()
         };
         let wait = self.random.below(60) as usize;
-        match self.random.below(16) {
+        let horse = {
+            let game = self.game.borrow();
+            let mut all = game.mobs.list().iter().flatten();
+            let horse = all.find(|mob| mob.species == Species::Horse);
+            horse.map(|mob| mob.id.into())
+        };
+        match self.random.below(17) {
+            16 if let Some(horse) = horse => {
+                // Sugar until it likes the player, and then a ride.
+                let armour = self.one_of(&[IRON_HORSE_ARMOR, LEATHER_HORSE_ARMOR, GOLDEN_CARROT]);
+                let calm = [Hold(SUGAR), GoTo(horse), Touch(horse), Touch(horse)];
+                let get_on = [Hold(0), GoTo(horse), Touch(horse)];
+                let dress = [Hold(SADDLE), Touch(horse), Hold(armour), Touch(horse)];
+                let moves = [0, 1, 29, 30].map(Move);
+                [
+                    &[calm; 8].concat()[..],
+                    &get_on,
+                    &vec![Wait; 2 * wait],
+                    &[Sneak(true), Sneak(false), GoTo(horse)],
+                    &dress,
+                    &get_on,
+                    &[Steer; 10],
+                    &[Order(3), Steer, Steer, Order(5), Wait, Wait],
+                    &moves,
+                    &[Steer; 20],
+                    &[Sneak(true), Touch(horse), Wait, Wait],
+                    &moves,
+                    &[Sneak(false)],
+                ]
+                .concat()
+            }
+            16 => vec![Hold(HORSE_SPAWN_EGG), UseOn(ground), UseOn(ground)],
             15 => {
                 // A golem.
                 let (x, y, z) = ground;
@@ -658,6 +695,11 @@ impl Chaos {
                 });
                 client.write(sb::PADDLE_BOAT, |p| p.put(&[1, 0]));
             }
+            Step::Order(kind) => client.write(sb::PLAYER_COMMAND, |p| {
+                p.varint(0);
+                p.varint(kind);
+                p.varint(50);
+            }),
             Step::Sneak(sneaks) => {
                 client.write(sb::PLAYER_INPUT, |p| p.u8(if sneaks { 0x20 } else { 0 }));
             }

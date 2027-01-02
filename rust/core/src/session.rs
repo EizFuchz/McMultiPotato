@@ -764,7 +764,7 @@ impl Play {
                     let Some(at) = read_place(&mut packet)? else {
                         return Some(());
                     };
-                    // A player in a boat moves along with it.
+                    // A player in a boat or on a horse moves along with it.
                     if player.seat.is_none() {
                         new_place = Some(at);
                         self.chunks.target = (chunk_of(at[0]), chunk_of(at[2]));
@@ -781,9 +781,11 @@ impl Play {
             }
             MOVE_VEHICLE if player.seat.is_some() => {
                 let at = read_place(&mut packet)?;
-                let yaw = packet.f32()?;
+                let (yaw, _pitch, on_ground) = (packet.f32()?, packet.f32()?, packet.u8()? != 0);
                 if let Some(at) = at.filter(|_| yaw.is_finite()) {
                     game.steer(self.slot, at, yaw);
+                    let result = game.lead(self.slot, at, yaw, on_ground);
+                    self.failed = result.err().or(self.failed.take());
                 }
             }
             PADDLE_BOAT => {
@@ -801,6 +803,11 @@ impl Play {
                     }
                     1 => player.sprinting = true,
                     2 => player.sprinting = false,
+                    3 => game.leap(self.slot),
+                    5 => {
+                        let result = game.open_own_tack(self.slot);
+                        self.failed = result.err().or(self.failed.take());
+                    }
                     _ => {}
                 }
             }
@@ -1088,7 +1095,8 @@ impl Play {
             dx.abs().max(dz.abs()) <= VIEW_DISTANCE
         };
         let (slot, players, others) = (self.slot, &*game.players, &self.others);
-        let knows_boats = (self.boats).send(slot, players, others, game.boats, is_visible, out);
+        let knows_seats = (self.boats).send(slot, players, others, game.boats, is_visible, out)
+            & (self.mobs).send_riders(slot, players, others, game.mobs, out);
         if let Some(player) = &mut game.players[self.slot] {
             if let Some(hint) = player.hint.take() {
                 out.packet(true, |p| chat_message(p, &[hint]));
@@ -1128,8 +1136,8 @@ impl Play {
             }
             if core::mem::take(&mut self.respawned) {
                 self.respawn(player, out);
-            } else if knows_boats && core::mem::take(&mut player.has_moved) {
-                // Clients ignore this as long as they think that their player sits in a boat.
+            } else if knows_seats && core::mem::take(&mut player.has_moved) {
+                // Clients ignore this as long as they think that their player sits on something.
                 self.chunks.target = (chunk_of(player.at[0]), chunk_of(player.at[2]));
                 self.placed = false;
                 self.teleports += 1;
@@ -1341,9 +1349,19 @@ impl Play {
     /// Opens or closes the client's window.
     fn show_window(&mut self, player: &mut Player, out: &mut Writer) {
         use packet::play::clientbound::*;
-        if core::mem::take(&mut player.has_new_window)
-            && let Some(opened) = &player.opened
-        {
+        let is_new = core::mem::take(&mut player.has_new_window);
+        if let Some(horse) = player.grooms {
+            if is_new {
+                let number = self.window.open();
+                self.updates[1] = 0;
+                out.packet(true, |p| {
+                    p.varint(MOUNT_SCREEN_OPEN);
+                    p.varint(number);
+                    p.varint(0); // no columns for a chest
+                    p.i32(horse.into());
+                });
+            }
+        } else if is_new && let Some(opened) = &player.opened {
             let number = self.window.open();
             self.updates[1] = 0;
             let (menu, title) = opened.screen();
