@@ -1272,7 +1272,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
     }
 
     /// Whether a block that isn't a plant has something to hold on to.
-    fn is_held(&mut self, at: Pos, state: u16) -> bool {
+    pub(crate) fn is_held(&mut self, at: Pos, state: u16) -> bool {
         let block = Block::of(state);
         match block.rule {
             Rule::Vine => return self.held_vines(at, state) == state,

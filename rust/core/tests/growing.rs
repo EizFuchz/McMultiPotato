@@ -281,7 +281,7 @@ fn saplings_become_trees() {
         site.client.stand(above(site.beside(-4, 0, -4)), 0.0, 0.0);
         site.put(0, 0, 0, GRASS_BLOCK);
         site.put(0, 1, 0, sapling);
-        let blocked = site.put(1, 4, 0, STONE);
+        let blocked = site.put(0, 4, 0, STONE);
         site.turns(60);
         assert_eq!(
             Block::of(site.look(0, 1, 0)).default,

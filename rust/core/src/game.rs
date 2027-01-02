@@ -464,6 +464,11 @@ impl<'a, F: Flash> Game<'a, F> {
         }
     }
 
+    /// Lets chance take another way from now on. Tests need that to see more than one.
+    pub fn shuffle(&mut self, seed: u32) {
+        self.random = Random::new(seed.wrapping_mul(0x9E37_79B9));
+    }
+
     pub fn online(&self) -> usize {
         self.players.iter().flatten().count()
     }

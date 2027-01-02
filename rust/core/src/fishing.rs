@@ -621,7 +621,7 @@ impl<F: Flash> Game<'_, F> {
             z: at.z - AROUND,
         };
         let size = [5, 4, 5];
-        let grid = (self.world).survey(corner, size, |state| Layer::of(state) as u8)?;
+        let grid = (self.world).survey(corner, size, &|state| Layer::of(state) as u8)?;
         Ok(is_open((0..size[1]).map(|y| {
             let places = (0..size[0] * size[2]).map(|i| Pos {
                 x: corner.x + i % size[0],

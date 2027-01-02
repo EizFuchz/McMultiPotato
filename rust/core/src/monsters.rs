@@ -16,6 +16,7 @@ use crate::{
     generated::ids::{
         block::AIR,
         effect::{HUNGER, INVISIBILITY, REGENERATION, SLOWNESS, SPEED, STRENGTH, WEAKNESS},
+        item::{CREEPER_HEAD, SKELETON_SKULL, ZOMBIE_HEAD},
         packet::play::clientbound::SET_EQUIPMENT,
         registry::*,
     },
@@ -239,8 +240,18 @@ impl<F: Flash> Game<'_, F> {
         }
         let sight = mob.species.traits().sight;
         let prey = nearest(mob, people, sight, |person| {
-            const SNEAKING: f32 = 0.8;
-            let sight = sight * if person.sneaks { SNEAKING } else { 1.0 };
+            // Right beside them, they notice everyone.
+            const ALWAYS: f32 = 2.0;
+            const DISGUISED: f32 = 0.5;
+            let is_disguised = match person.head {
+                0 => false,
+                CREEPER_HEAD => mob.species == Species::Creeper,
+                SKELETON_SKULL => mob.species == Species::Skeleton,
+                ZOMBIE_HEAD => mob.species == Species::Zombie,
+                _ => false,
+            };
+            let share = if is_disguised { DISGUISED } else { 1.0 };
+            let sight = (sight * person.seen * share).max(ALWAYS);
             person.is_prey && mob.motion.spot.square_to(&person.spot) < sight * sight
         });
         if let Some(person) = prey.copied()

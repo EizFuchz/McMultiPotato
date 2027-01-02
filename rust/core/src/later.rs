@@ -8,6 +8,7 @@ use crate::{
     leaves::TOGETHER,
     scaffolds::{BOXES, box_of, is_scaffolding, middle_of},
     terrain::MIN_Y,
+    trees::Tree,
     world::pos_of,
 };
 
@@ -66,6 +67,8 @@ pub struct Later {
     pub(crate) scaffolding: Places,
     /// Places where leaves could have lost their hold.
     leaves: Places<MAX_LEAVES>,
+    /// A tree that is only built in part.
+    pub(crate) tree: Option<Tree>,
     /// Leaves that wither unless something holds them.
     pub(crate) withering: Option<Pos>,
     /// Chunks with more of these places, and how far they are looked through: first the boxes with
@@ -86,6 +89,7 @@ impl Later {
             unsettled: Places::new(),
             scaffolding: Places::new(),
             leaves: Places::new(),
+            tree: None,
             withering: None,
             chunks: [None; _],
         }

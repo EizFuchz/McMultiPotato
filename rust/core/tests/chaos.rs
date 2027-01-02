@@ -13,7 +13,7 @@ use common::{
     site::look,
 };
 use mc_core::{
-    blocks::{Block, Pos, Property},
+    blocks::{Block, Pos, Property, flags},
     bytes::{Put, Reader},
     enchantments::{self, Enchantment},
     extras::Extra,
@@ -376,7 +376,42 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(17) {
+        match self.random.below(18) {
+            17 => {
+                // Ground, one or four plants on it, and bone meal until a tree grows.
+                let plant = self.one_of(&[
+                    OAK_SAPLING,
+                    SPRUCE_SAPLING,
+                    JUNGLE_SAPLING,
+                    ACACIA_SAPLING,
+                    CHERRY_SAPLING,
+                    DARK_OAK_SAPLING,
+                    PALE_OAK_SAPLING,
+                    POPLAR_SAPLING,
+                    AZALEA,
+                    RED_MUSHROOM,
+                    BROWN_MUSHROOM,
+                ]);
+                let [x, y, z] = self.players[number].at.map(|c| c.floor() as i32);
+                let (x, z) = (x + 2, z + 2);
+                let heights = (y - 3..=y + 3).rev();
+                let mut stands =
+                    heights.filter(|&y| Block::of(look(&self.game, (x, y, z))).has(flags::SOLID));
+                let y = stands.next().unwrap_or(y);
+                let square = [(0, 0), (1, 0), (0, 1), (1, 1)];
+                let above = |up: i32| square.map(|(dx, dz)| UseOn((x + dx, y + up, z + dz)));
+                let count = self.one_of(&[1, 4]);
+                [
+                    &[Hold(MYCELIUM)][..],
+                    &above(0),
+                    &[Hold(plant)],
+                    &above(1)[..count],
+                    &[Hold(BONE_MEAL)],
+                    &[UseOn((x, y + 2, z)); 15],
+                    &vec![Wait; wait],
+                ]
+                .concat()
+            }
             16 if let Some(horse) = horse => {
                 // Sugar until it likes the player, and then a ride.
                 let armour = self.one_of(&[IRON_HORSE_ARMOR, LEATHER_HORSE_ARMOR, GOLDEN_CARROT]);

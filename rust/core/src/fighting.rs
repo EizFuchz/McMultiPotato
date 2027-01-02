@@ -14,7 +14,11 @@ use crate::{
     },
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
     generated::feats::STORY_DEFLECT_ARROW,
-    generated::ids::{effect::FIRE_RESISTANCE, packet::play::clientbound, registry::*},
+    generated::ids::{
+        effect::{FIRE_RESISTANCE, INVISIBILITY},
+        packet::play::clientbound,
+        registry::*,
+    },
     herds::Species,
     inventory::{ARMOUR, HELMET},
     items::{
@@ -210,6 +214,20 @@ impl Player {
         let is_safe = self.safe_until.is_some_and(|until| ticks < until);
         let is_ready = !is_safe && !self.is_loading(ticks);
         self.death.is_none() && self.mode == Mode::Survival && is_ready
+    }
+
+    /// From how far away monsters notice this player, as a share of the usual distance. Someone
+    /// invisible is known by their armour.
+    pub(crate) fn is_seen(&self) -> f32 {
+        const SNEAKS: f32 = 0.8;
+        const INVISIBLE: f32 = 0.7;
+        const LEAST: f32 = 0.1;
+        let mut share = if self.sneaking { SNEAKS } else { 1.0 };
+        if self.effects.has(INVISIBILITY) {
+            let pieces = ARMOUR.filter(|&slot| !self.inventory.get(slot).is_empty());
+            share *= INVISIBLE * (pieces.count() as f32 / ARMOUR.len() as f32).max(LEAST);
+        }
+        share
     }
 
     pub(crate) fn can_block(&self, ticks: u32) -> bool {

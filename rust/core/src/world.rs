@@ -61,7 +61,17 @@ impl<'a, F: Flash> World<'a, F> {
 
     /// Stores many blocks at once. Those with the number `n` in the box get the state `n - 1`.
     pub fn fill(&mut self, grid: &Grid, states: &[u16]) -> Result<(), Failed> {
-        let changes = || (grid.iter()).map(|(at, number)| (at, states[usize::from(number) - 1]));
+        self.fill_with(grid, &|_, number| states[usize::from(number) - 1])
+    }
+
+    /// The same with a state for each block that also depends on its place.
+    #[inline(never)]
+    pub(crate) fn fill_with(
+        &mut self,
+        grid: &Grid,
+        state: &dyn Fn(Pos, u8) -> u16,
+    ) -> Result<(), Failed> {
+        let changes = || (grid.iter()).map(|(at, number)| (at, state(at, number)));
         self.store(grid.chunks(), changes)
     }
 
@@ -81,11 +91,12 @@ impl<'a, F: Flash> World<'a, F> {
 
     /// Looks up a whole box of blocks, and gives each a number from 0 to 3. This is much faster
     /// than one after the other.
+    #[inline(never)]
     pub fn survey(
         &mut self,
         corner: Pos,
         size: [i32; 3],
-        number: impl Fn(u16) -> u8,
+        number: &dyn Fn(u16) -> u8,
     ) -> Result<Grid, Failed> {
         let mut grid = Grid::new(corner, size);
         let mut known = [0u32; Grid::WORDS];

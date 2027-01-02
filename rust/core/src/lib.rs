@@ -84,6 +84,7 @@ pub mod swimming;
 pub mod tables;
 pub mod terrain;
 pub mod tnt;
+mod trees;
 mod tridents;
 mod uses;
 pub mod varint;

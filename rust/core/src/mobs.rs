@@ -28,7 +28,7 @@ use crate::{
         species_in,
     },
     horses::{Build, is_led},
-    inventory::Stack,
+    inventory::{HELMET, Stack},
     items::Item,
     loose::{Loose, is_beside},
     mark::Mark,
@@ -1168,7 +1168,10 @@ pub(crate) struct Person {
     pub mark: u16,
     /// Whether monsters can hurt them.
     pub is_prey: bool,
-    pub sneaks: bool,
+    /// From how far away monsters notice them, as a share of the usual distance.
+    pub seen: f32,
+    /// What they wear on their head.
+    pub head: u16,
     /// The boat or horse that they sit on, or 0.
     pub rides: u16,
 }
@@ -1214,7 +1217,8 @@ impl<F: Flash> Game<'_, F> {
                     hands: [item(false), item(true)],
                     mark: mark(&player.name),
                     is_prey: player.is_prey(self.ticks),
-                    sneaks: player.sneaking,
+                    seen: player.is_seen(),
+                    head: player.inventory.get(HELMET).item,
                     rides: player.seat.map_or(0, |seat| seat.id),
                 }
             });
@@ -1237,7 +1241,8 @@ impl<F: Flash> Game<'_, F> {
             hands: [0; 2],
             mark: 0,
             is_prey: true,
-            sneaks: false,
+            seen: 1.0,
+            head: 0,
             rides: 0,
         })
     }

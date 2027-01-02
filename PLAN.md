@@ -18,14 +18,14 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, endermen, witches, hoppers, enchantments, and advancements. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, all kinds of trees, endermen, witches, hoppers, enchantments, and advancements. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 61 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 46 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -291,6 +291,21 @@ Before, a grown-up wolf or cat was a young one for 3 seconds after it was loaded
 
 What is missing: donkeys, mules and llamas, leads, and the sound of single steps.
 
+**Nearly all trees grow** (`rust/core/src/trees.rs`):
+
+- **Saplings** of acacia, cherry, poplar, dark oak and pale oak become trees now, the last two only from four saplings in a square. Four spruce or jungle saplings become a giant tree, up to 29 or 31 blocks high, and one in ten oaks is a large one with limbs to all sides. Azaleas grow with bone meal.
+- **Small mushrooms become huge ones** with bone meal, if there is soil below them. They also spread slowly in the dark.
+- **The details are there too:** podzol around giant spruces, vines on giant jungle trees, shelf mushrooms on some poplars, and cherry leaves that hang down.
+- **Large trees grow from below within a second, one slice per tick.** The largest have about a thousand blocks, which is too much for one tick. Nothing of a tree is kept in memory but one random number and where it stands, because everything else follows from that and is worked out again for each slice. If the board restarts in that second, the tree stays as it is.
+
+To check the shapes, the original game's own code grew 40,000 trees of each of the 16 kinds on a PC, and so did the server. In 13 kinds, every block is as often in every place, up to chance. In the others, only rare places differ: 1,620 of 19,129 places around giant jungle trees, all of them with vines, 13 of 1,596 in cherry trees and 12 of 1,417 in poplars. Mangroves and bamboo don't grow yet.
+
+On board 1, planting a tree takes at most 24 ms, and two players saw the same blocks. All of it takes 15 KB of the firmware. It would have been 31 KB, but the code that looks through a box of blocks was copied to each place that uses it.
+
+**Monsters overlook players who are invisible**, as in the original: they notice them only from 7% of the usual distance, or from 70% if they wear a full set of armour. Whoever wears the head of a zombie, skeleton or creeper is noticed by those from half as far.
+
+7 new tests check both. 160 more random games, 12 hours of playing, ended without a mistake, and the random players planted all kinds in them. Nobody has looked at it with a real client yet.
+
 **The random players found a mistake that would have disconnected someone.** What a client is told at once has to fit into 4 KB. But 13 advancements and the things in an inventory were longer together, and so was a large chest full of things with names and enchantments. Now the rest follows right after, and the advancements come last. No release has this mistake. 320 more games, 35 hours of playing, ended without any.
 
 **Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 104 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
@@ -371,7 +386,7 @@ Anvils cost levels, see below. Enchanting came in v0.8.1.
 - **27 effects make a difference:** speed, slowness, haste, fatigue, strength, weakness, jump boost, slow falling, levitation, regeneration, poison, wither, instant health and damage, absorption, resistance, fire resistance, water breathing, hunger, saturation, invisibility, glowing, and those that only change what the client shows.
 - **At most 6 at once** for each player (`MOST`), and at most 54 minutes each. They are stored with the player.
 
-What is missing: beacons, and the swirls that others see around players with an effect. More health does nothing. Monsters see invisible players. If a stronger effect ends, a weaker one from before doesn't come back.
+What is missing: beacons, and the swirls that others see around players with an effect. More health does nothing. If a stronger effect ends, a weaker one from before doesn't come back.
 
 **Husks, strays and parched** appear as often as in the original game: husks and parched in the desert, strays on the snowy plains, all three only under the open sky.
 
@@ -879,7 +894,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **Bone meal** works on all of these, and on grass, where it makes grass and flowers grow.
 - **Hunger takes players down to half a heart** on normal difficulty, now that there is something to eat.
 
-What is missing: only blocks that somebody placed or changed grow, not the plants of the generated world. Carrots, potatoes and bone meal only come from creative mode so far. The other saplings, large trees from four saplings, bamboo, kelp, vines and mushrooms don't grow. Light from the sky only falls straight down here, and light from torches goes through walls.
+What is missing: only blocks that somebody placed or changed grow, not the plants of the generated world. Carrots, potatoes and bone meal only come from creative mode so far. Bamboo and mangroves don't grow (the other trees and mushrooms came in v0.8.1). Light from the sky only falls straight down here, and light from torches goes through walls.
 
 | Check | Result |
 |---|---|

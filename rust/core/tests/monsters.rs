@@ -1533,3 +1533,50 @@ fn strays_and_parched_drop_their_arrows() {
         }
     }
 }
+
+#[test]
+fn monsters_hardly_notice_invisible_players() {
+    const HELMET: usize = 5;
+    const DISTANCE: i32 = 10;
+    // Husks see as far as 35 blocks: 2.45 for someone invisible, and 6.1 for each piece of armour.
+    let armour = [IRON_HELMET, IRON_CHESTPLATE, IRON_LEGGINGS, IRON_BOOTS];
+    for (is_invisible, pieces, notices) in [
+        (false, 0, true),
+        (true, 0, false),
+        (true, 1, false),
+        (true, 2, true),
+        (true, 4, true),
+    ] {
+        let mut site = Site::new();
+        runway(&site, DISTANCE + 3);
+        for (slot, item) in (HELMET..).zip(armour).take(pieces) {
+            site.give(slot, item, 1);
+        }
+        if is_invisible {
+            site.client.command("effect give @s invisibility 1000");
+        }
+        let at = site.beside(DISTANCE, 0, 0);
+        let husk = summon(&mut site, Species::Husk, at);
+        site.client.wait(15);
+        let hunts = now(&site.game, &husk).unwrap().is_in(mood::ATTACKS);
+        assert_eq!(hunts, notices, "{is_invisible} {pieces}");
+    }
+}
+
+#[test]
+fn heads_of_monsters_are_a_disguise() {
+    const HELMET: usize = 5;
+    // Skeletons see 16 blocks far, but only 8 if someone looks like one of them.
+    for (head, notices) in [(0, true), (ZOMBIE_HEAD, true), (SKELETON_SKULL, false)] {
+        let mut site = night();
+        runway(&site, 14);
+        if head != 0 {
+            site.give(HELMET, head, 1);
+        }
+        let at = site.beside(11, 0, 0);
+        let skeleton = summon(&mut site, Species::Skeleton, at);
+        site.client.wait(15);
+        let hunts = now(&site.game, &skeleton).unwrap().is_in(mood::ATTACKS);
+        assert_eq!(hunts, notices, "{head}");
+    }
+}

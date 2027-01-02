@@ -15,16 +15,17 @@ use crate::{
     game::{Game, show},
     generated::ids::{block::*, item},
     inventory::Stack,
-    leaves::{held, is_loose_leaf},
-    mining::{Breaker, Random},
+    leaves::is_loose_leaf,
+    mining::Breaker,
     terrain::FILLER,
+    trees::is_sapling,
     weather::is_cauldron,
-    world::{Grid, World},
+    world::Grid,
 };
 
 /// How often a block has its turn, in ticks.
 const TURN: u32 = 4096 / 3;
-/// How much [`effort`](World::effort) there may be per tick. When there is more to do, everything
+/// How much [`effort`](crate::world::World::effort) there may be per tick. When there is more to do, everything
 /// takes longer.
 const EFFORT: u32 = 256;
 /// How much of it is needed for every stored change, without looking up the ground.
@@ -106,11 +107,13 @@ fn has_turns(state: u16) -> bool {
         TWISTING_VINES,
         WEEPING_VINES,
         CAVE_VINES,
+        RED_MUSHROOM,
+        BROWN_MUSHROOM,
     ];
     ripe_age(block).is_some()
         || is_loose_leaf(state)
         || is_cauldron(block)
-        || block.get(state, Property::Stage).is_some()
+        || is_sapling(block)
         || changes.contains(&block.default)
         || weathered(state).is_some()
 }
@@ -168,168 +171,13 @@ pub fn smothers(above: u16) -> bool {
     }
 }
 
-/// How the leaves of a tree are arranged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shape {
-    /// Four round layers around the top.
-    Round,
-    /// Layers that get wider further down.
-    Cone,
-}
-
-/// A kind of tree that saplings grow into.
-struct TreeKind {
-    sapling: u16,
-    log: u16,
-    leaves: u16,
-    /// The lowest trunk, and how much can come on top, twice.
-    height: [u32; 3],
-    shape: Shape,
-}
-
-const fn tree(sapling: u16, log: u16, leaves: u16, height: [u32; 3], shape: Shape) -> TreeKind {
-    TreeKind {
-        sapling,
-        log,
-        leaves,
-        height,
-        shape,
-    }
-}
-
-const TREES: [TreeKind; 4] = [
-    tree(OAK_SAPLING, OAK_LOG, OAK_LEAVES, [4, 2, 0], Shape::Round),
-    tree(
-        BIRCH_SAPLING,
-        BIRCH_LOG,
-        BIRCH_LEAVES,
-        [5, 2, 0],
-        Shape::Round,
-    ),
-    tree(
-        JUNGLE_SAPLING,
-        JUNGLE_LOG,
-        JUNGLE_LEAVES,
-        [4, 8, 0],
-        Shape::Round,
-    ),
-    tree(
-        SPRUCE_SAPLING,
-        SPRUCE_LOG,
-        SPRUCE_LEAVES,
-        [5, 2, 1],
-        Shape::Cone,
-    ),
-];
-
-/// What a box of blocks says about space for a tree.
-const FREE: u8 = 1;
-const LOGS: u8 = 2;
-/// What a new tree consists of.
-const LEAF: u8 = 1;
-const TRUNK: u8 = 2;
-const SOIL: u8 = 3;
-
-/// Plans a tree that grows from a sapling, as a box to [`fill`](World::fill) and the states for it.
-/// `None` if there is not enough space, or if no tree grows from that.
-pub fn plan_tree<F: Flash>(
-    sapling: u16,
-    at: Pos,
-    world: &mut World<F>,
-    random: &mut Random,
-) -> Result<Option<(Grid, [u16; 3])>, Failed> {
-    let Some(kind) = TREES.iter().find(|kind| kind.sapling == sapling) else {
-        return Ok(None);
-    };
-    let up_to = |random: &mut Random, most: u32| random.below(most + 1) as i32;
-    let [least, more, even_more] = kind.height;
-    let height = least as i32 + up_to(random, more) + up_to(random, even_more);
-    let cone = kind.shape == Shape::Cone;
-    // How far the leaves reach from the trunk, how far up from its end, and how far down.
-    let (radius, above, below) = match cone {
-        false => (2, 0, 3),
-        true => {
-            let below = (height - 1 - up_to(random, 1)).max(4);
-            (2 + up_to(random, 1), up_to(random, 2), below)
-        }
-    };
-
-    let corner = Pos {
-        x: at.x - radius,
-        y: at.y - 1,
-        z: at.z - radius,
-    };
-    let size = [2 * radius + 1, height + above.max(1) + 2, 2 * radius + 1];
-    let space = world.survey(corner, size, |state| {
-        let block = Block::of(state);
-        match (block.has(flags::GIVES_WAY), block.has(flags::LOG)) {
-            (true, _) => FREE,
-            (_, true) => LOGS,
-            _ => 0,
-        }
-    })?;
-    let move_by = |x, y, z| Pos {
-        x: at.x + x,
-        y: at.y + y,
-        z: at.z + z,
-    };
-    if !move_by(0, height + 1, 0).is_in_world() {
-        return Ok(None);
-    }
-    let (bare, wide) = if cone { (2, 2) } else { (1, 1) };
-    for y in 0..=height + 1 {
-        let reach = if y < bare { 0 } else { wide };
-        for x in -reach..=reach {
-            for z in -reach..=reach {
-                let place = move_by(x, y, z);
-                if place != at && space.get(place) == 0 {
-                    return Ok(None);
-                }
-            }
-        }
-    }
-
-    let mut plan = Grid::new(corner, size);
-    let ground = world.block(at.next(Direction::Down));
-    if matches!(Block::of(ground).default, GRASS_BLOCK | FARMLAND | MYCELIUM) {
-        plan.set(at.next(Direction::Down), SOIL);
-    }
-    for y in 0..height {
-        let place = move_by(0, y, 0);
-        if place == at || space.get(place) == FREE {
-            plan.set(place, TRUNK);
-        }
-    }
-    // For cones: the radius now, the largest one so far, and the one to start again from.
-    let (mut now, mut most, mut start) = (random.below(2) as i32, 1, 0);
-    for y in (-below..=above).rev() {
-        let reach = if cone { now } else { 1 - y / 2 };
-        for x in -reach..=reach {
-            for z in -reach..=reach {
-                let is_corner = x.abs() == reach && z.abs() == reach;
-                let is_bare = match kind.shape {
-                    Shape::Cone => reach > 0,
-                    Shape::Round => random.below(2) == 0 || y == 0,
-                };
-                let place = move_by(x, height + y, z);
-                if !(is_corner && is_bare) && space.get(place) == FREE && plan.get(place) == 0 {
-                    plan.set(place, LEAF);
-                }
-            }
-        }
-        if now >= most {
-            (now, start, most) = (start, 1, (most + 1).min(radius));
-        } else {
-            now += 1;
-        }
-    }
-    Ok(Some((plan, [held(kind.leaves), kind.log, DIRT])))
-}
-
 impl<F: Flash> Game<'_, F> {
     /// Lets some of the blocks near players have their turn. Call this in every tick.
     #[inline(never)]
     pub(crate) fn grow(&mut self) -> Result<(), Failed> {
+        if let Some(tree) = self.later.tree.take() {
+            return self.go_on_with(tree);
+        }
         let chunks = self.chunks_of_players();
         if chunks.iter().all(Option::is_none) {
             return Ok(());
@@ -467,7 +315,10 @@ impl<F: Flash> Game<'_, F> {
             }
             _ if is_cauldron(block) => self.fill_cauldron(at, state),
             _ if weathered(state).is_some() => self.weather_copper(at, state),
-            _ if block.get(state, Property::Stage).is_some() => {
+            RED_MUSHROOM | BROWN_MUSHROOM if self.random.below(25) == 0 => {
+                self.spread_mushrooms(at, state)
+            }
+            _ if is_sapling(block) => {
                 let is_time = self.random.below(7) == 0;
                 if is_time && self.world.is_lit(at.next(Direction::Up), LIGHT)? {
                     self.advance_tree(at, state)?;
@@ -636,7 +487,7 @@ impl<F: Flash> Game<'_, F> {
             z: at.z - REACH,
         };
         let size = [2 * REACH + 1, 2, 2 * REACH + 1];
-        let around = (self.world).survey(corner, size, |state| u8::from(is_wet(state)))?;
+        let around = (self.world).survey(corner, size, &|state| u8::from(is_wet(state)))?;
         let Some((water, _)) = around.iter().next() else {
             return Ok(false);
         };
@@ -672,7 +523,7 @@ impl<F: Flash> Game<'_, F> {
             y: at.y - 1,
             z: at.z - 1,
         };
-        let grass = self.world.survey(corner, AROUND, |state| {
+        let grass = self.world.survey(corner, AROUND, &|state| {
             let kind = KINDS.iter().position(|&k| Block::of(state).default == k);
             kind.map_or(0, |kind| kind as u8 + 1)
         })?;
@@ -726,18 +577,48 @@ impl<F: Flash> Game<'_, F> {
         if block.get(sapling, Property::Stage) == Some(0) {
             return self.change(at, block.with(sapling, Property::Stage, 1));
         }
-        self.plant_tree(at, block)
+        self.plant(at, block.default).map(|_| ())
     }
 
-    /// On its own, because it needs a lot of the stack.
+    /// Lets another small mushroom grow near one, unless there are many already.
     #[inline(never)]
-    fn plant_tree(&mut self, at: Pos, sapling: &Block) -> Result<(), Failed> {
-        let plan = plan_tree(sapling.default, at, &mut self.world, &mut self.random)?;
-        if let Some((plan, states)) = plan {
-            self.world.fill(&plan, &states)?;
-            self.show_all(&plan, &states);
+    fn spread_mushrooms(&mut self, at: Pos, state: u16) -> Result<(), Failed> {
+        const REACH: i32 = 4;
+        const MOST: usize = 5;
+        /// In places as bright as this, they only grow on special ground.
+        const BRIGHT: u8 = 13;
+        let corner = Pos {
+            x: at.x - REACH,
+            y: at.y - 1,
+            z: at.z - REACH,
+        };
+        let wide = 2 * REACH + 1;
+        let around =
+            (self.world).survey(corner, [wide, 3, wide], &|other| (other == state).into())?;
+        if around.iter().count() >= MOST {
+            return Ok(());
         }
-        Ok(())
+        let (mut from, mut to) = (at, None);
+        for _ in 0..5 {
+            let random = &mut self.random;
+            let next = Pos {
+                x: from.x + random.below(3) as i32 - 1,
+                y: from.y + random.below(2) as i32 - random.below(2) as i32,
+                z: from.z + random.below(3) as i32 - 1,
+            };
+            to = None;
+            if next.is_in_world()
+                && self.world.block(next) == AIR
+                && Draft::new(&mut self.world).is_held(next, state)
+            {
+                let ground = self.world.block(next.next(Direction::Down));
+                let is_special = matches!(Block::of(ground).default, MYCELIUM | PODZOL);
+                if is_special || !self.world.is_lit(next, BRIGHT)? {
+                    (from, to) = (next, Some(next));
+                }
+            }
+        }
+        to.map_or(Ok(()), |to| self.change(to, state))
     }
 
     /// Lets a plant grow with bone meal. Returns whether that is possible.
@@ -769,9 +650,17 @@ impl<F: Flash> Game<'_, F> {
             if age + more >= last && matches!(block.default, MELON_STEM | PUMPKIN_STEM) {
                 self.ripen(at, new, true)?;
             }
-        } else if TREES.iter().any(|kind| kind.sapling == block.default) {
+        } else if is_sapling(block) {
             if self.random.below(100) < 45 {
                 self.advance_tree(at, state)?;
+            }
+        } else if matches!(block.default, AZALEA | FLOWERING_AZALEA) {
+            if self.random.below(100) < 45 {
+                self.plant(at, block.default)?;
+            }
+        } else if matches!(block.default, RED_MUSHROOM | BROWN_MUSHROOM) {
+            if self.random.below(100) < 40 {
+                self.plant(at, block.default)?;
             }
         } else if block.get(state, Property::Berries) == Some(FALSE) {
             self.change(at, block.with(state, Property::Berries, TRUE))?;
@@ -816,7 +705,7 @@ impl<F: Flash> Game<'_, F> {
             y: middle.y - REACH,
             z: middle.z - REACH,
         };
-        let around = self.world.survey(corner, [2 * REACH + 1; 3], |state| {
+        let around = self.world.survey(corner, [2 * REACH + 1; 3], &|state| {
             let block = Block::of(state);
             match block.default {
                 AIR => EMPTY,
@@ -848,9 +737,15 @@ impl<F: Flash> Game<'_, F> {
         Ok(())
     }
 
-    /// Shows everyone many blocks that were stored with [`World::fill`].
+    /// Shows everyone many blocks that were stored with [`World::fill`](crate::world::World::fill).
     pub(crate) fn show_all(&mut self, grid: &Grid, states: &[u16]) {
-        let blocks = || (grid.iter()).map(|(at, number)| (at, states[usize::from(number) - 1]));
+        self.show_with(grid, &|_, number| states[usize::from(number) - 1]);
+    }
+
+    /// The same for [`World::fill_with`](crate::world::World::fill_with).
+    #[inline(never)]
+    pub(crate) fn show_with(&mut self, grid: &Grid, state: &dyn Fn(Pos, u8) -> u16) {
+        let blocks = || (grid.iter()).map(|(at, number)| (at, state(at, number)));
         show(self.news, grid.chunks(), blocks);
     }
 
