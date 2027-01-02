@@ -84,6 +84,42 @@ fn check(terrain: &Terrain, chunk_x: i32, chunk_z: i32) {
     }
 }
 
+/// What is left out of a section would be there for the server, but not for its clients.
+#[test]
+fn all_blocks_fit_into_the_chunks() {
+    let most: Vec<usize> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..16)
+            .map(|seed| {
+                scope.spawn(move || {
+                    let terrain = Terrain::new(seed);
+                    let places = (0..1600).map(|i| (i % 40 * 5 - 99, i / 40 * 5 - 99));
+                    let different = places.map(|(x, z)| {
+                        let (chunk, _) = encode(&terrain, x, z);
+                        let sections = chunk.blocks.chunks(4096).map(|section| {
+                            let mut states = section.to_vec();
+                            states.sort_unstable();
+                            states.dedup();
+                            states.len()
+                        });
+                        let most = sections.max().unwrap();
+                        if most > 16 {
+                            check(&terrain, x, z); // these are encoded in another way
+                        }
+                        most
+                    });
+                    different.collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        let results = workers.into_iter().map(|w| w.join().unwrap());
+        results.flatten().collect()
+    });
+    let count = |different: usize| most.iter().filter(|&&most| most == different).count();
+    println!("{:?}", (1..=32).map(count).collect::<Vec<_>>());
+    let more = (17..25).map(count).sum::<usize>();
+    assert!(more > 0 && (25..=32).map(count).sum::<usize>() == 0);
+}
+
 #[test]
 fn chunks_are_small() {
     let sizes: Vec<usize> = thread::scope(|scope| {

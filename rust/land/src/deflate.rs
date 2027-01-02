@@ -14,8 +14,6 @@ const ADLER_MODULUS: u32 = 65521;
 /// The longest repetition one code can describe.
 const MAX_MATCH: usize = 258;
 const MIN_MATCH: usize = 3;
-/// Bytes of a row of 16 blocks, at 4 bits each.
-const ROW_BYTES: usize = 8;
 
 /// Compresses everything put into it to `out`. Call [`Self::finish`] at the end.
 ///
@@ -112,10 +110,10 @@ impl<'a, 'b, const N: usize> Deflate<'a, 'b, N> {
 
     /// Writes layers of block data, as 32-bit words of which the lowest byte comes first.
     ///
-    /// Blocks repeat within a row of 8 bytes, one row back, or one layer back, so repetitions are
-    /// looked for only at these distances.
+    /// Blocks repeat within a row, one row back, or one layer back, so repetitions are looked for
+    /// only at these distances. A layer has 16 rows.
     pub fn put_layers<const W: usize>(&mut self, layers: &[[u32; W]]) {
-        self.put_words(layers.as_flattened(), [1, ROW_BYTES, W * 4]);
+        self.put_words(layers.as_flattened(), [1, W / 4, W * 4]);
 
         let mut before: Option<&[u32; W]> = None;
         let mut checksum = Adler32::default();
@@ -123,7 +121,9 @@ impl<'a, 'b, const N: usize> Deflate<'a, 'b, N> {
             // Most layers are the same as the one before, and so is their checksum.
             if !before.is_some_and(|before| before.iter().zip(layer).all(|(a, b)| a == b)) {
                 checksum = Adler32::default();
-                checksum.add_words(layer);
+                let (parts, rest) = layer.as_chunks::<MOST_WORDS>();
+                parts.iter().for_each(|words| checksum.add_words(words));
+                checksum.add_words(rest);
             }
             self.checksum.append(&checksum, W * 4);
             before = Some(layer);

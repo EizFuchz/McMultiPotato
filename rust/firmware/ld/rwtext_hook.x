@@ -22,7 +22,14 @@
 *(.literal.*WifiRxToken* .text.*WifiRxToken*)
 *(.literal.*9esp_alloc* .text.*9esp_alloc*)
 *(.literal.*21linked_list_allocator* .text.*21linked_list_allocator*)
-/* The inner loops for making chunks. */
-*(.literal.*7mc_core5noise* .text.*7mc_core5noise*)
-*(.literal.*7mc_core7deflate* .text.*7mc_core7deflate*)
-*(.literal.*7mc_core5chunk*fill_* .text.*7mc_core5chunk*fill_*)
+/* Everything that making a chunk takes, except for what is rare. Check with `nm` that these names
+   still match something after moving code to another crate or module. */
+*(.literal.*7mc_land5noise* .text.*7mc_land5noise*)
+*(.literal.*7mc_land7deflate* .text.*7mc_land7deflate*)
+*(.literal.*7mc_land7terrain* .text.*7mc_land7terrain*)
+*(.literal.*7mc_land5chunk*fill_section* .text.*7mc_land5chunk*fill_section*)
+*(.literal.*7mc_land5chunk*fill_light* .text.*7mc_land5chunk*fill_light*)
+*(.literal.*7mc_land5chunk*put_tree* .text.*7mc_land5chunk*put_tree*)
+*(.literal.*7mc_land5chunk*heights* .text.*7mc_land5chunk*heights*)
+*(.literal.*7mc_land5chunk*Palette* .text.*7mc_land5chunk*Palette*)
+*(.literal.*7mc_land5chunk*add_up* .text.*7mc_land5chunk*add_up*)

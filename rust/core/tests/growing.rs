@@ -359,6 +359,33 @@ fn harvested_wild_cane_grows_back() {
     assert_eq!(height(&site), 3);
 }
 
+/// Both halves of wild plants are only there together, whichever of them someone breaks.
+#[test]
+fn high_wild_plants_break_as_a_whole() {
+    let mut site = Site::new();
+    site.client.command("gamemode creative");
+    let terrain = site.game.borrow().world.terrain;
+    for (plant, rest) in [(TALL_GRASS, AIR), (ROSE_BUSH, AIR), (TALL_SEAGRASS, WATER)] {
+        for half in 0..2 {
+            let mut places = (0..400_000).map(|i| (i % 400 - 200 + half * 400, i / 400));
+            let is_plant = |&(x, z): &(i32, i32)| {
+                let ground = i32::from(terrain.column(x, z).ground);
+                terrain.block(x, ground + 1, z) == plant
+            };
+            let (x, z) = places.find(is_plant).unwrap();
+            let y = i32::from(terrain.column(x, z).ground) + 1;
+            let upper = with(plant, Property::Tall, 0);
+            assert_eq!(look(&site.game, (x, y + 1, z)), upper);
+            site.client.stand(above((x, y + 2, z)), 0.0, 0.0);
+            site.client.read();
+            site.client.dig((x, y + half, z));
+            site.client.read();
+            let left = [y, y + 1].map(|y| look(&site.game, (x, y, z)));
+            assert_eq!(left, [rest; 2], "{plant} {half}");
+        }
+    }
+}
+
 #[test]
 fn kelp_and_vines_grow() {
     let mut site = Site::new();
@@ -675,6 +702,10 @@ fn wild_plants_can_stay() {
                 if column.plant == AIR || world.block(Pos { x, y, z }) != column.plant {
                     continue; // nothing, or below a tree
                 }
+                if Block::of(column.plant).get(column.plant, Property::Tall) == Some(1) {
+                    let upper = with(column.plant, Property::Tall, 0);
+                    assert_eq!(world.block(Pos { x, y: y + 1, z }), upper);
+                }
                 *counts.entry(column.plant).or_insert(0) += 1;
                 let at = Pos { x, y, z };
                 assert_eq!(world.block(Pos { y: y - 1, ..at }), column.top());
@@ -696,8 +727,30 @@ fn wild_plants_can_stay() {
     assert!((chunks / 20..chunks).contains(&all));
     assert!(all == cane[2] + cane[3] + cane[4]);
     assert!(cane[2] > cane[3] && cane[3] > cane[4] && cane[4] > 0);
-    let flowers = [AZURE_BLUET, CORNFLOWER, RED_TULIP, LILY_OF_THE_VALLEY];
-    assert!(flowers.iter().all(|&flower| count(flower) > 0));
+    let all = [
+        AZURE_BLUET,
+        CORNFLOWER,
+        RED_TULIP,
+        LILY_OF_THE_VALLEY,
+        DANDELION,
+        POPPY,
+        OXEYE_DAISY,
+        TALL_GRASS,
+        SUNFLOWER,
+        LILAC,
+        ROSE_BUSH,
+        PEONY,
+        LARGE_FERN,
+        FERN,
+        BUSH,
+        BROWN_MUSHROOM,
+        RED_MUSHROOM,
+        SHORT_DRY_GRASS,
+        TALL_DRY_GRASS,
+        TALL_SEAGRASS,
+    ];
+    let missing: Vec<u16> = all.into_iter().filter(|&plant| count(plant) == 0).collect();
+    assert!(missing.is_empty(), "{missing:?}");
 }
 
 #[test]

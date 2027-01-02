@@ -18,14 +18,14 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, advancements, item frames, paintings, armour stands, jukeboxes, chiseled bookshelves, decorated pots, name tags, leads, signals from levers, buttons and pressure plates, and bone meal on nearly all plants. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, advancements, item frames, paintings, armour stands, jukeboxes, chiseled bookshelves, decorated pots, name tags, leads, signals from levers, buttons and pressure plates, bone meal on nearly all plants, and more wild plants. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 48 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 44 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone circuits, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -384,6 +384,28 @@ All of this took 14 KB of the firmware. To make up for it, the table of all bloc
 
 What is missing: mangroves don't become trees, because of their roots. Bone meal does nothing on glow lichen and carpets of pale moss, and it grows no corals in warm seas.
 
+**High plants grow wild** (`rust/land/src/terrain.rs`), in about as many chunks as in the original:
+
+- **On grass:** tall grass, sunflowers, lilacs, rose bushes, peonies, bushes, and mushrooms here and there. Birch forests have wildflowers on the ground.
+- **In the cold forest:** ferns, large ferns and brown mushrooms. There is no snow where they stand, as in the original. Snowy plains have some short grass.
+- **Elsewhere:** dry grass in deserts, and tall seagrass in the sea.
+- **Existing worlds get them too**, in place of short grass, snow or seagrass. Where someone had already removed the short grass, the upper half of a high plant may float now. A click removes it.
+
+The density is lower than in the original, because there can only be something new where a plant was before. Each chunk only has a few kinds, which keeps it small: 1,068 instead of 1,056 bytes on average around the start.
+
+Two mistakes came to light with this:
+
+- **Some blocks were missing for clients.** A section had space for 16 different blocks, and at borders of landscapes there were sometimes more. Clients then didn't see the last ones, such as leaves. That was the case in 2 of 25,600 chunks, in released versions too. Such sections now use 8 instead of 4 bits for each block, and a test looks at the same 25,600 chunks.
+- **The code for chunks had dropped out of the fast memory**, because it had moved to another crate, and the rule for the linker still had the old name. That was only the case on 2027-01-02, and in no release. Now nearly all of this code is there.
+
+| Time per chunk on board 1, with four players who walk | |
+|---|---|
+| Before, from the flash memory | 4.32 ms |
+| With the new plants, from the flash memory | 4.64 to 4.96 ms, depending on where the code happened to lie |
+| With the new plants, from the fast memory | 4.48 ms |
+
+160 more random games, 12 hours of playing, ended without a mistake. The original client's own code read all blocks of 1,156 chunks from board 1, and both halves of all 3,065 high plants were there. It takes 5 KB of the firmware. Nobody has looked at it with a real client yet.
+
 **Name tags and leads** (`rust/core/src/leads.rs`):
 
 - **Name tags** with a name from an anvil work on all animals and monsters. Clients turn a "Dinnerbone" upside down and let the colours of "jeb_" change on their own.
@@ -569,7 +591,7 @@ What is missing: snow that piles up and water that freezes, because every column
 
 A test checks 3,600 chunks for plants that don't have what they need. There are none.
 
-What is missing: everything that is two blocks high, such as lilacs and tall grass, and mushrooms.
+What was missing then, high plants and mushrooms, came in v0.8.1, see above.
 
 **Fishing** works (`rust/core/src/fishing.rs`), with the waiting times and chances of the original game:
 
@@ -628,7 +650,7 @@ In simulated forests, fires went out by themselves after 2 to 7 minutes and 200 
 - **Squid glide** with each stroke of their arms, and leave a cloud of ink when they are hurt. They drop ink sacs.
 - **A bucket of water catches a fish**, and pouring it out sets the fish free.
 
-What is missing: other fish, glow squid, dolphins and turtles, bubbles in the water, and tall seagrass. Fish from a bucket vanish like the others when nobody is near.
+What is missing: other fish, glow squid, dolphins and turtles, and bubbles in the water. Tall seagrass came in v0.8.1. Fish from a bucket vanish like the others when nobody is near.
 
 | Check | Result |
 |---|---|
@@ -1142,7 +1164,7 @@ What made the difference, starting from 54 kB/s with frequent timeouts:
 
 1. **Less transmit power.** From 12 dBm up, speed collapses within seconds and stays low until a restart, with ESP-IDF too. The cause is unknown; it is specific to this board or its surroundings. Between 3 and 7 dBm the speed is the same, so the firmware uses 5 dBm.
 2. **A better position.** Moving the board closer to the access point, with a new cable and USB port, raised the speed from about 300 to 400 kB/s.
-3. **Network code in instruction RAM** (`rust/firmware/ld/rwtext_hook.x`). In three alternating runs each, this averaged 760 kB/s with 1 stream and 739 with 4, against 413 and 398 from flash. It uses 49 KB of instruction RAM, which could not hold data for the server anyway. Since milestone 5, the busiest parts of the chunk code are there too, and about 1 KB is left.
+3. **Network code in instruction RAM** (`rust/firmware/ld/rwtext_hook.x`). In three alternating runs each, this averaged 760 kB/s with 1 stream and 739 with 4, against 413 and 398 from flash. It uses 49 KB of instruction RAM, which could not hold data for the server anyway. Since milestone 5, the busiest parts of the chunk code are there too. In v0.8.1, that is nearly all of it, and about 6 KB are left.
 
 4. **Limits on Wi-Fi buffers** (`rust/firmware/src/wifi.rs`). By default the driver may hold 32 packets each way, and the heap peaked at 115 of 117 KB during the 1-hour run. Three alternating runs each:
 
@@ -1463,7 +1485,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,231 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,236 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

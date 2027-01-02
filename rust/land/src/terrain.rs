@@ -35,6 +35,15 @@ pub(crate) const HIGHEST_CANE: i32 = 4;
 /// A bush full of berries.
 const RIPE_BERRIES: u16 = block::SWEET_BERRY_BUSH + 3;
 
+/// Whether a plant is two blocks high, given as its lower half. The state before is the upper one.
+const fn is_tall(plant: u16) -> bool {
+    use block::*;
+    matches!(
+        plant,
+        SUNFLOWER | LILAC | ROSE_BUSH | PEONY | TALL_GRASS | LARGE_FERN | TALL_SEAGRASS
+    )
+}
+
 const fn octave(salt: Salt, shift: u32, halvings: u32, times: i32) -> Octave {
     Octave {
         salt,
@@ -107,7 +116,8 @@ pub struct Column {
     pub ground: i16,
     pub kind: Kind,
     /// What grows on the surface block, or air. Kelp and sugar cane are told as [`block::KELP`] or
-    /// [`block::SUGAR_CANE`] and how high they are.
+    /// [`block::SUGAR_CANE`] and how high they are, and plants that are two blocks high as their
+    /// lower half.
     pub plant: u16,
 }
 
@@ -128,7 +138,7 @@ impl Column {
     /// Whether the surface block is not that of the landscape. Grass is only white with snow on
     /// top.
     pub(crate) fn has_own_top(&self) -> bool {
-        self.plant == RIPE_BERRIES
+        matches!(self.kind, Kind::SnowyPlains | Kind::Taiga) && self.plant != block::SNOW
     }
 
     /// The surface block.
@@ -146,7 +156,7 @@ impl Column {
         i32::from(match self.plant {
             block::KELP..=KELP => self.plant - block::KELP,
             block::SUGAR_CANE..=CANE => self.plant - block::SUGAR_CANE,
-            _ => 1,
+            plant => 1 + u16::from(is_tall(plant)),
         })
     }
 
@@ -157,22 +167,30 @@ impl Column {
         match self.plant {
             block::KELP..=KELP => (block::KELP_PLANT, KELP_TOP),
             block::SUGAR_CANE..=CANE => (block::SUGAR_CANE, block::SUGAR_CANE),
-            plant => (plant, plant),
+            plant => (plant, plant - u16::from(is_tall(plant))),
         }
     }
 
     /// The block at a Y coordinate above the ground, without trees.
     fn above_ground(&self, y: i32) -> u16 {
+        match self.part(y) {
+            Some(plant) => plant,
+            None if y <= WATER_Y => block::WATER,
+            None => block::AIR,
+        }
+    }
+
+    /// The part of the plant at a Y coordinate above the ground, if there is one.
+    pub(crate) fn part(&self, y: i32) -> Option<u16> {
         let top = i32::from(self.ground) + self.plant_height();
-        if y <= top && self.plant != block::AIR {
-            let (stalk, end) = self.stalk();
-            return if y < top { stalk } else { end };
-        }
-        if y <= WATER_Y {
-            block::WATER
-        } else {
-            block::AIR
-        }
+        let (stalk, end) = self.stalk();
+        let is_plant = y <= top && self.plant != block::AIR;
+        is_plant.then_some(if y < top { stalk } else { end })
+    }
+
+    /// Whether leaves can be where the plant is. Half a plant would be left of higher ones.
+    pub(crate) fn gives_way(&self) -> bool {
+        self.plant_height() == 1
     }
 
     /// Whether it is as high as the water, so that there may be water beside it.
@@ -215,7 +233,7 @@ impl Column {
             ground: (WATER_Y + height) as i16,
             kind,
             plant: match kind {
-                Kind::DeepOcean | Kind::Ocean => sea_plant(-height as u32, random),
+                Kind::DeepOcean | Kind::Ocean => sea_plant(kind, -height as u32, random),
                 _ => kind.plant(random),
             },
         }
@@ -223,7 +241,7 @@ impl Column {
 }
 
 /// What grows on the sea floor with some blocks of water above it.
-fn sea_plant(depth: u32, random: impl Fn(Salt, u32) -> u32) -> u16 {
+fn sea_plant(kind: Kind, depth: u32, random: impl Fn(Salt, u32) -> u32) -> u16 {
     /// Kelp is common in most squares of this size.
     const WIDE_SHIFT: u32 = 5;
     if depth == 0 {
@@ -238,7 +256,15 @@ fn sea_plant(depth: u32, random: impl Fn(Salt, u32) -> u32) -> u16 {
         let height = 1 + (own >> 8) % u32::from(HIGHEST_KELP);
         block::KELP + height.min(depth - 1) as u16 // water has to be above it
     } else if own >> 4 & 7 == 0 {
-        block::SEAGRASS
+        // Out of 256. The same share as in the original game.
+        let tall = match kind {
+            Kind::DeepOcean => 205,
+            _ => 77,
+        };
+        match depth > 1 && own >> 7 & 0xFF < tall {
+            true => block::TALL_SEAGRASS,
+            false => block::SEAGRASS,
+        }
     } else {
         block::AIR
     }
@@ -324,29 +350,48 @@ impl Kind {
 
     /// What grows on a column. The numbers from `random` are the same for all columns in a square
     /// whose sides are 2^n blocks long.
+    ///
+    /// A section has space for 16 different blocks. So there are only few kinds of plants in each
+    /// chunk, and its number decides which ones. About as many chunks have them as in the original
+    /// game.
     fn plant(self, random: impl Fn(Salt, u32) -> u32) -> u16 {
-        let own = || random(Salt::Plants, 0);
+        use block::*;
+        let own = random(Salt::Plants, 0);
         let patch = || random(Salt::Patches, PATCH_SHIFT);
-        match self {
-            Kind::Plains | Kind::Forest | Kind::BirchForest => {
-                let own = own();
-                match own & 0xFF {
-                    0..26 => self.rare_plant(own >> 8, patch()),
-                    26 => block::DANDELION,
-                    27 => block::POPPY,
-                    28 if matches!(self, Kind::Plains) => block::OXEYE_DAISY,
-                    _ => block::AIR,
-                }
+        let chunk = || random(Salt::Patches, 4);
+        match (self, own & 0xFF) {
+            (Kind::Plains | Kind::Forest | Kind::BirchForest, 0..26) => {
+                self.rare_plant(own >> 8, patch(), chunk())
             }
-            Kind::Desert if own() & 0xFF < 3 => block::DEAD_BUSH,
-            Kind::Taiga if patch() & 0xFF == 0 && own() & 3 == 0 => RIPE_BERRIES,
-            Kind::SnowyPlains | Kind::Taiga => block::SNOW,
-            _ => block::AIR,
+            (Kind::Plains | Kind::Forest | Kind::BirchForest, 26..29) => match chunk() >> 28 {
+                0..6 => DANDELION,
+                6..12 => POPPY,
+                _ if matches!(self, Kind::Plains) => OXEYE_DAISY,
+                _ => AIR,
+            },
+            (Kind::Desert, 0..3) => match (chunk() % 3, own >> 8 & 1) {
+                (0, 0) => SHORT_DRY_GRASS,
+                (0, _) => TALL_DRY_GRASS,
+                _ => DEAD_BUSH,
+            },
+            (Kind::Taiga, _) if own & 3 == 0 && patch() & 0xFF == 0 => RIPE_BERRIES,
+            (Kind::Taiga, 1..3) | (Kind::SnowyPlains, 0..8) => SHORT_GRASS,
+            (Kind::Taiga, 3..10) => FERN,
+            (Kind::Taiga, 10..34) => match chunk() % 5 {
+                0 => LARGE_FERN,
+                1 => BROWN_MUSHROOM,
+                _ => SNOW,
+            },
+            (Kind::SnowyPlains | Kind::Taiga, _) => SNOW,
+            _ => AIR,
         }
     }
 
-    /// Short grass, or what grows in its place in a few patches.
-    fn rare_plant(self, own: u32, patch: u32) -> u16 {
+    /// Short grass, or what grows in its place in some chunks.
+    ///
+    /// The original has more of most plants. But in the worlds that exist, there must be nothing
+    /// new where there was nothing before, or it would float where someone has dug.
+    fn rare_plant(self, own: u32, patch: u32, chunk: u32) -> u16 {
         use block::*;
         const FLOWERS: [u16; 6] = [
             AZURE_BLUET,
@@ -356,21 +401,36 @@ impl Kind {
             RED_TULIP,
             WHITE_TULIP,
         ];
-        match patch & 0x1FF {
-            0 => PUMPKIN,
-            rare if rare & 0xF == 1 && own & 1 == 0 => match self {
-                Kind::Plains => FLOWERS[(patch >> 16) as usize % FLOWERS.len()],
-                _ => LILY_OF_THE_VALLEY,
-            },
-            // The original has more of it. But in the worlds that exist, there must be nothing new
-            // where there was nothing before, or it would float where someone has dug.
-            _ if matches!(self, Kind::Forest) && patch >> 12 & 1 == 0 => {
-                // The same in each patch, because there is little space for different blocks.
-                let (facing, more) = (patch >> 16 & 3, 1 + (patch >> 18) % 3);
-                LEAF_LITTER + (4 * facing + more) as u16
-            }
-            _ => SHORT_GRASS,
+        if patch & 0x1FF == 0 {
+            return PUMPKIN;
         }
+        let is_open = matches!(self, Kind::Plains);
+        let special = match chunk & 0xFF {
+            0 => BROWN_MUSHROOM,
+            1 if chunk & 0x100 == 0 => RED_MUSHROOM,
+            2..34 if is_open => FLOWERS[(chunk >> 16 & 0xFF) as usize % FLOWERS.len()],
+            34..90 if is_open => TALL_GRASS,
+            90..98 if is_open => SUNFLOWER,
+            2..6 => LILAC,
+            6..10 => ROSE_BUSH,
+            10..14 => PEONY,
+            14..22 => LILY_OF_THE_VALLEY,
+            98..162 if own & 2 == 0 => BUSH,
+            _ => SHORT_GRASS,
+        };
+        if own & 1 == 0 && special != SHORT_GRASS {
+            return special;
+        }
+        let cover = match self {
+            Kind::Forest => LEAF_LITTER,
+            Kind::BirchForest => WILDFLOWERS,
+            _ => return SHORT_GRASS,
+        };
+        if patch >> 12 & 1 == 1 || is_tall(special) {
+            return SHORT_GRASS;
+        }
+        let (facing, more) = (chunk >> 9 & 3, 1 + (chunk >> 11) % 3);
+        cover + (4 * facing + more) as u16
     }
 }
 
@@ -478,6 +538,27 @@ pub struct Pillar {
 }
 
 impl Pillar {
+    /// From all trees that may be near it.
+    pub(crate) fn new(
+        x: i32,
+        z: i32,
+        column: Column,
+        all_trees: impl Iterator<Item = Tree>,
+    ) -> Self {
+        let mut trees = [None; 4]; // as many cells of the grid can reach into one column
+        let reach = |from: i32, to: i32| from.abs_diff(to) <= TREE_RADIUS as u32;
+        let near = all_trees.filter(|tree| reach(tree.x, x) && reach(tree.z, z));
+        for (place, tree) in trees.iter_mut().zip(near) {
+            *place = Some(tree);
+        }
+        Self {
+            x,
+            z,
+            column,
+            trees,
+        }
+    }
+
     pub fn block(&self, y: i32) -> u16 {
         let ground = i32::from(self.column.ground);
         let look = self.column.kind.look();
@@ -497,11 +578,16 @@ impl Pillar {
             return self.column.above_ground(y); // no tree stands there
         }
         let mut trees = self.trees.iter().flatten();
-        if let Some(block) = trees.find_map(|tree| tree.block(self.x - tree.x, y, self.z - tree.z))
-        {
-            return block;
+        let found = trees.find_map(|tree| {
+            let (dx, dz) = (self.x - tree.x, self.z - tree.z);
+            let is_trunk = (dx, dz) == (0, 0);
+            Some((tree.block(dx, y, dz)?, is_trunk))
+        });
+        match (found, self.column.part(y)) {
+            (Some((_, false)), Some(part)) if !self.column.gives_way() => part,
+            (Some((block, _)), _) => block,
+            _ => self.column.above_ground(y),
         }
-        self.column.above_ground(y)
     }
 
     /// Y coordinate above which there is only air.
@@ -730,16 +816,7 @@ impl Terrain {
 
     /// Everything between the lowest and the highest block of a column.
     pub fn pillar(&self, x: i32, z: i32) -> Pillar {
-        let mut trees = [None; 4]; // as many cells of the grid can reach into one column
-        for (place, tree) in trees.iter_mut().zip(self.trees(x, z, 1)) {
-            *place = Some(tree);
-        }
-        Pillar {
-            x,
-            z,
-            column: self.column(x, z),
-            trees,
-        }
+        Pillar::new(x, z, self.column(x, z), self.trees(x, z, 1))
     }
 
     /// The chunk around which players start.
@@ -768,6 +845,7 @@ impl Terrain {
                 let (x, z) = ((middle.0 + cx) * 16 + 8, (middle.1 + cz) * 16 + 8);
                 let column = self.column(x, z);
                 let dry = i32::from(column.ground) > WATER_Y && column.plant != block::PUMPKIN;
+                let dry = dry && column.plant_height() == 1;
                 if dry && self.trees(x, z, 1).next().is_none() {
                     return (x, i32::from(column.ground) + 1, z);
                 }

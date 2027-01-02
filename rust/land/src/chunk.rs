@@ -8,7 +8,9 @@ use crate::{
     bytes::{Put, Writer},
     deflate::Deflate,
     ids::{block, packet::play::clientbound},
-    terrain::{Column, DEEPSLATE_Y, FILLER, HIGHEST_CANE, Kind, MIN_Y, Terrain, Tree, WATER_Y},
+    terrain::{
+        Column, DEEPSLATE_Y, FILLER, HIGHEST_CANE, Kind, MIN_Y, Pillar, Terrain, Tree, WATER_Y,
+    },
 };
 
 /// Height of the world in sections of 16 blocks, as the overworld dimension type defines it.
@@ -16,8 +18,11 @@ pub const SECTIONS: i32 = 24;
 
 /// More trees than this in and around a chunk are left out. The terrain never comes close.
 const MAX_TREES: usize = 36;
-/// Different blocks in a section, including air. The rest is left out.
-const MAX_PALETTE: usize = 16;
+/// Different blocks in a section, including air. The rest is left out. The terrain never comes
+/// close.
+const MAX_PALETTE: usize = 32;
+/// As many of them can be told apart with 4 bits.
+const FEW: usize = 16;
 /// Different biomes in a chunk. The rest is shown as the first one.
 const MAX_BIOMES: usize = 4;
 
@@ -75,6 +80,14 @@ struct Palette {
 }
 
 impl Palette {
+    /// Air is always the first one.
+    const fn new() -> Self {
+        Self {
+            states: [block::AIR; MAX_PALETTE],
+            len: 1,
+        }
+    }
+
     /// The number of `state`, or that of air if there is no space left.
     #[inline(never)]
     fn index(&mut self, state: u16) -> u32 {
@@ -228,17 +241,13 @@ impl Extent {
     fn load(scratch: &mut Scratch, terrain: &Terrain, chunk_x: i32, chunk_z: i32) -> Self {
         let (x, z) = (chunk_x.wrapping_mul(16), chunk_z.wrapping_mul(16));
         terrain.chunk(x, z, &mut scratch.columns);
-        let (mut lowest, mut highest, mut cane) = (i32::MAX, i32::MIN, 0);
+        let (mut lowest, mut highest, mut top) = (i32::MAX, WATER_Y, WATER_Y);
         for column in &scratch.columns {
             let ground = column.ground.into();
             lowest = lowest.min(ground);
             highest = highest.max(ground);
-            if ground == WATER_Y {
-                cane = cane.max(column.plant_height());
-            }
+            top = top.max(ground + column.plant_height());
         }
-        let surface = highest.max(WATER_Y);
-        let mut top = (surface + 1).max(WATER_Y + cane); // plants
         scratch.trees = [None; MAX_TREES];
         let trees = terrain.chunk_trees(x, z, &scratch.columns);
         for (slot, tree) in scratch.trees.iter_mut().zip(trees) {
@@ -249,7 +258,7 @@ impl Extent {
             x,
             z,
             lowest_ground: lowest,
-            surface,
+            surface: highest,
             top,
         }
     }
@@ -287,8 +296,12 @@ fn heights<const N: usize>(out: &mut Deflate<N>, scratch: &mut Scratch, world: &
         for z in inside(tree_z) {
             for x in inside(tree_x) {
                 let highest = highest[z.abs_diff(tree_z) as usize][x.abs_diff(tree_x) as usize];
-                let height = &mut heights[(z * 16 + x) as usize];
-                *height = highest.max(*height);
+                let i = (z * 16 + x) as usize;
+                let column = &scratch.columns[i];
+                let plant = above(i32::from(column.ground) + column.plant_height());
+                if column.gives_way() || highest > plant {
+                    heights[i] = highest.max(heights[i]);
+                }
             }
         }
     }
@@ -324,24 +337,58 @@ fn mixed_section<const N: usize>(
     world: &Extent,
     base: i32,
 ) {
-    let mut palette = Palette {
-        states: [block::AIR; MAX_PALETTE],
-        len: 1,
-    };
-    let (blocks, fluids) = fill_section(scratch, &mut palette, world, base);
+    let mut palette = Palette::new();
+    let (mut blocks, fluids) = fill_section(scratch, &mut palette, world, base);
+    let halves = [base, base + 8];
+    let is_wide = palette.len > FEW;
+    if is_wide {
+        palette = Palette::new();
+        blocks = (halves
+            .iter()
+            .map(|&y| fill_wide(scratch, &mut palette, world, y)))
+        .sum();
+    }
 
     out.u16(blocks as u16);
     out.u16(fluids as u16);
-    out.u8(4); // bits per block
+    out.u8(if is_wide { 8 } else { 4 }); // bits per block
     out.varint(palette.len as i32);
     for &state in &palette.states[..palette.len] {
         out.varint(state.into());
     }
-    out.put_layers(&scratch.layers);
+    if !is_wide {
+        return out.put_layers(&scratch.layers);
+    }
+    for y in halves {
+        fill_wide(scratch, &mut palette, world, y);
+        out.put_layers(scratch.layers.as_flattened().as_chunks::<64>().0);
+    }
+}
+
+/// Works out half of a section with 8 bits for each block, and returns how many there are. This
+/// takes longer than [`fill_section`], but hardly any section has that many different ones.
+#[inline(never)]
+fn fill_wide(scratch: &mut Scratch, palette: &mut Palette, world: &Extent, base: i32) -> i32 {
+    let mut blocks = 0;
+    let (layers, _) = scratch.layers.as_flattened_mut().as_chunks_mut::<64>();
+    layers.fill([0; 64]);
+    for (i, &column) in scratch.columns.iter().enumerate() {
+        let (x, z) = (i % 16, i / 16);
+        // Rows are sent backwards, half of them at a time.
+        let (word, shift) = (z * 4 + ((x / 4) ^ 1), ((x % 4) ^ 3) * 8);
+        let trees = scratch.trees.iter().flatten().copied();
+        let pillar = Pillar::new(world.x + x as i32, world.z + z as i32, column, trees);
+        for (y, layer) in (base..).zip(&mut *layers) {
+            let state = pillar.block(y);
+            blocks += i32::from(state != block::AIR);
+            layer[word] |= palette.index(state) << shift;
+        }
+    }
+    blocks
 }
 
 /// Works out the blocks of a section, and returns how many there are and how many of them are
-/// fluids.
+/// fluids. Only the numbers of the first [`FEW`] different blocks are right.
 #[inline(never)]
 fn fill_section(
     scratch: &mut Scratch,
@@ -403,6 +450,7 @@ fn fill_section(
         } else {
             change(0, stone, 0);
         }
+        let mut around = 0;
         if ground < water_top && water_top >= 0 {
             let water = palette.index(block::WATER);
             change(ground + 1, 0, water);
@@ -411,22 +459,23 @@ fn fill_section(
             blocks += count;
             fluids += count;
             // What grows there is full of water.
-            let (stalk, end) = column.stalk();
-            let high = ground + column.plant_height();
-            for (state, from, to) in [(stalk, ground + 1, high), (end, high, high + 1)] {
-                if state != block::AIR && from < to && from < 16 && to > 0 {
-                    let plant = palette.index(state);
-                    change(from, water, plant);
-                    change(to, plant, water);
+            around = water;
+        } else if ground < -HIGHEST_CANE {
+            continue;
+        }
+        if column.plant == block::AIR || ground >= 15 {
+            continue;
+        }
+        let (stalk, end) = column.stalk();
+        let high = ground + column.plant_height();
+        for (state, from, to) in [(stalk, ground + 1, high), (end, high, high + 1)] {
+            if from < to && from < 16 && to > 0 {
+                let plant = palette.index(state);
+                change(from, around, plant);
+                change(to, plant, around);
+                if around == 0 {
+                    blocks += to.min(16) - from.max(0);
                 }
-            }
-        } else if column.plant != block::AIR && (-HIGHEST_CANE..15).contains(&ground) {
-            let (from, to) = (ground + 1, ground + 1 + column.plant_height());
-            if to > 0 {
-                let plant = palette.index(column.stalk().1);
-                change(from, 0, plant);
-                change(to, plant, 0);
-                blocks += to.min(16) - from.max(0);
             }
         }
     }
@@ -471,10 +520,10 @@ fn put_tree(
                     blocks += 1;
                 } else {
                     let column = scratch.columns[(z * 16 + x) as usize];
-                    let above = y - i32::from(column.ground);
-                    let is_plant = (1..=column.plant_height()).contains(&above);
-                    let (_, plant) = column.stalk();
-                    if !is_plant || plant == block::AIR || palette.states[old as usize] != plant {
+                    let is_above = y > i32::from(column.ground);
+                    let part = column.part(y).filter(|_| is_above);
+                    let can_replace = trunk || column.gives_way();
+                    if !can_replace || part != Some(palette.states[old as usize]) {
                         continue;
                     }
                 }
