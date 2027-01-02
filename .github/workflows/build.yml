@@ -33,7 +33,7 @@ jobs:
           MULTIPOTATO_PUBLIC: "1"
       - name: Make one file of everything the board needs
         run: |
-          minecraft=$(sed -n 's/^pub const VERSION: &str = "\(.*\)";$/\1/p' ../core/src/generated/ids.rs)
+          minecraft=$(sed -n 's/^pub const VERSION: &str = "\(.*\)";$/\1/p' ../land/src/ids.rs)
           test -n "$minecraft"
           case "$GITHUB_REF" in
             refs/tags/*) version=$GITHUB_REF_NAME ;;

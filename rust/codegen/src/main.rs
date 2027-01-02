@@ -1,4 +1,4 @@
-//! Turns the official server's data reports into `core/src/generated/`.
+//! Turns the official server's data reports into `core/src/generated/` and `land/src/ids.rs`.
 //!
 //! Only needed for a new Minecraft version. To make the reports, download the server from the
 //! address in Mojang's version list into `rust/mc-data/`, and there run (with Java 25):
@@ -328,7 +328,7 @@ fn main() -> Result<()> {
     let built_in = built_in_registries(&json(&reports.join("reports/registries.json"))?)?;
 
     fs::write(
-        out.join("ids.rs"),
+        rust.join("land/src/ids.rs"),
         ids(&packets, &blocks, &synchronized, &built_in)?,
     )?;
     let survival = Survival::read(&reports, &data, &built_in, &blocks)?;

@@ -5,14 +5,13 @@
 
 use core::fmt::{self, Write};
 
+pub use crate::terrain::FIRST_SEED;
+
 /// Where the settings are in the flash chip: at the start of `nvs` in `partitions.csv`.
 pub const OFFSET: u32 = 0x9000;
 /// Longer settings are not read.
 pub const MAX_BYTES: usize = 512;
 pub const KEY_BYTES: usize = 32;
-
-/// The seed of worlds from before there was a choice.
-pub const FIRST_SEED: u32 = 1;
 
 const FIRST_LINE: &str = "multipotato-settings 1";
 /// Without this line, the text is not complete.

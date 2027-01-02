@@ -6,5 +6,8 @@ edition = "2024"
 publish = false
 description = "Platform-independent Minecraft server logic"
 
+[dependencies]
+mc-land = { path = "../land" }
+
 [dev-dependencies]
 miniz_oxide = { version = "0.9", features = ["std"] }

@@ -1,0 +1,10 @@
+[package]
+name = "mc-land"
+version = "0.8.1-dev"
+license = "MIT"
+edition = "2024"
+publish = false
+description = "The land of the world, and how chunks of it get to clients"
+
+[dev-dependencies]
+miniz_oxide = { version = "0.9", features = ["std"] }

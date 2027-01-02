@@ -4,10 +4,12 @@
 //! the result is the same on every machine, and fast on the ESP32.
 
 use crate::{
-    generated::ids::{biome, block},
+    ids::{biome, block},
     noise::{ONE, Octave},
-    settings::FIRST_SEED,
 };
+
+/// The seed of worlds from before there was a choice.
+pub const FIRST_SEED: u32 = 1;
 
 /// Y coordinate of the lowest block.
 pub const MIN_Y: i32 = -64;
@@ -375,7 +377,7 @@ impl Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum TreeKind {
-    /// 0 stands for no tree in memory, as with [`Mark`](crate::mark::Mark).
+    /// 0 stands for no tree in memory, as with `Mark` in `mc-core`.
     Oak = 1,
     Birch,
     Spruce,
@@ -449,7 +451,7 @@ impl Tree {
 
 /// Different numbers for each use of the seed, so that they are independent.
 #[derive(Clone, Copy)]
-pub(crate) enum Salt {
+pub enum Salt {
     Land = 1,
     Mountains,
     Ridges,
@@ -520,7 +522,7 @@ impl Terrain {
     }
 
     /// A repeatable random number for a position.
-    pub(crate) fn random(&self, salt: Salt, x: i32, z: i32) -> u32 {
+    pub fn random(&self, salt: Salt, x: i32, z: i32) -> u32 {
         let mut h = self.seed ^ (salt as u32).wrapping_mul(0x9E37_79B9);
         h = (h ^ x as u32).wrapping_mul(0x85EB_CA77);
         h ^= h >> 15;

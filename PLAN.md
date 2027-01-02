@@ -25,7 +25,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 11 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 50 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -184,6 +184,16 @@ Setting up such an area with code while the server starts looked like an easier 
 | Size of the firmware | 1,236 KB | 1,142 KB | 1,179 KB |
 | Making a chunk | 4.25 ms | 4.64 ms | 4.25 ms |
 | 99% of ticks are late by at most | 36 and 37 ms | 34 and 41 ms | 38 and 39 ms |
+
+**39 KB more are gone, because the land is a crate of its own now** (`rust/land`): the landscape, and how chunks of it are made and compressed. Only this crate is still compiled for speed, and the rest of the game for size. Two runs of a minute each on board 1 with four players, and one with everything for size:
+
+| | The whole game for speed | Only the land for speed | Everything for size |
+|---|---|---|---|
+| Size of the firmware | 1,269 KB | 1,230 KB | 1,225 KB |
+| Making a chunk | 4.23 and 4.23 ms | 4.40 and 4.41 ms | 4.90 ms |
+| 99% of ticks are late by at most | 53 and 42 ms | 47 and 52 ms | 45 ms |
+
+Marking single functions as fast ones (`#[optimize(speed)]`) was not enough: the compiler still didn't unroll their loops.
 
 **Endermen come at night** (`rust/core/src/endermen.rs`), one for about 40 other monsters, as in the original.
 

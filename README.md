@@ -69,7 +69,8 @@ espflash save-image --chip esp32 --flash-size 4mb --merge --skip-padding --bootl
 
 | Folder | Contents |
 |---|---|
-| `rust/core` | Protocol, terrain, building, storage and connections, independent of the hardware |
+| `rust/core` | Protocol, rules of the game, storage and connections, independent of the hardware |
+| `rust/land` | The landscape, and how chunks of it are made and compressed |
 | `rust/firmware` | The ESP32 programs: `server`, and `chunk_bench` and `wifi_bench` for measurements |
 | `rust/desktop` | The same server for a PC |
 | `rust/installer` | `multipotato-setup`: installs the firmware and changes the board's settings |
@@ -81,6 +82,6 @@ espflash save-image --chip esp32 --flash-size 4mb --merge --skip-padding --bootl
 
 [MIT](LICENSE). The libraries it uses have licences of their own. All of them are permissive, except for `serialport` in the installer, which has the MPL 2.0. The published files come with a list. `rust/firmware/bootloader.bin` is built from [ESP-IDF](https://github.com/espressif/esp-idf) and has the Apache 2.0 licence.
 
-The lists in `rust/core/src/generated` hold names and numbers from the reports of the official Minecraft server. They are only there so that the client understands this server, and the MIT licence does not cover anything in them that belongs to Mojang. This repository contains no code, textures or sounds from Minecraft.
+The lists in `rust/core/src/generated` and `rust/land/src/ids.rs` hold names and numbers from the reports of the official Minecraft server. They are only there so that the client understands this server, and the MIT licence does not cover anything in them that belongs to Mojang. This repository contains no code, textures or sounds from Minecraft.
 
 **This is not an official Minecraft product. It is not approved by or associated with Mojang or Microsoft.**

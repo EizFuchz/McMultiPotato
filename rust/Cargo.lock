@@ -789,6 +789,14 @@ dependencies = [
 name = "mc-core"
 version = "0.8.1-dev"
 dependencies = [
+ "mc-land",
+ "miniz_oxide",
+]
+
+[[package]]
+name = "mc-land"
+version = "0.8.1-dev"
+dependencies = [
  "miniz_oxide",
 ]
 

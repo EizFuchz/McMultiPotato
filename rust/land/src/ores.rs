@@ -4,7 +4,7 @@
 //! through the ground. An ore only appears once a block next to it is removed.
 
 use crate::{
-    generated::ids::block::*,
+    ids::block::*,
     terrain::{DEEPSLATE_Y, Salt, Terrain},
 };
 

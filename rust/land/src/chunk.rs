@@ -7,7 +7,7 @@
 use crate::{
     bytes::{Put, Writer},
     deflate::Deflate,
-    generated::ids::{block, packet::play::clientbound},
+    ids::{block, packet::play::clientbound},
     terrain::{Column, DEEPSLATE_Y, FILLER, HIGHEST_CANE, Kind, MIN_Y, Terrain, Tree, WATER_Y},
 };
 

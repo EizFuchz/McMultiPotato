@@ -1,5 +1,5 @@
 [workspace]
-members = ["bench", "codegen", "core", "desktop", "installer"]
+members = ["bench", "codegen", "core", "desktop", "installer", "land"]
 # The firmware needs a different compiler and target, so it is built on its own.
 exclude = ["firmware"]
 resolver = "3"
