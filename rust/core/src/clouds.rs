@@ -64,10 +64,11 @@ impl<F: Flash> Game<'_, F> {
         }
         let potion = potion(number);
         let now = self.ticks as u16;
+        const TURNED: u16 = 1 << 15;
         let foe = self.foe_behind(cloud);
         for (i, target) in Target::all().enumerate() {
             let reach = radius(cloud.age, used);
-            let is_ready = now.wrapping_sub(self.shots.felt[i]) >= PAUSE;
+            let is_ready = now.wrapping_sub(self.shots.felt[i] ^ TURNED) >= PAUSE;
             let Some((spot, size)) = self.place_of(target).filter(|_| is_ready) else {
                 continue;
             };
@@ -85,7 +86,7 @@ impl<F: Flash> Game<'_, F> {
                     });
                 }
             }
-            self.shots.felt[i] = now;
+            self.shots.felt[i] = now ^ TURNED;
             used += 1;
             cloud.kind = Kind::Cloud {
                 potion: number,

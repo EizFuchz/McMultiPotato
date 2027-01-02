@@ -18,6 +18,7 @@ use crate::{
     },
     growing::is_near,
     inventory::Stack,
+    mark::Mark,
     math::Turn,
     mobs::NEUTRAL,
     terrain::MIN_Y,
@@ -109,6 +110,7 @@ pub(crate) fn crew(players: &[Option<Player>; MAX_PLAYERS], boat: u16) -> [Optio
 
 #[derive(Clone, Copy, Debug)]
 pub struct Boat {
+    _mark: Mark,
     /// The number of the entity.
     pub id: u16,
     kind: u8,
@@ -144,6 +146,7 @@ const SUNK: u8 = 60;
 impl Boat {
     fn new(id: u16, kind: u8, spot: Spot, yaw: Turn) -> Self {
         Self {
+            _mark: Mark::Used,
             id,
             kind,
             revision: 0,
@@ -287,6 +290,7 @@ impl Boat {
         let part = [part(0), part(10), part(5)];
         let yaw = Turn(yaw << 8);
         Some(Self {
+            _mark: Mark::Used,
             still: STILL,
             is_stored: true,
             ..Self::new(id, kind, Spot { cell, part }, yaw)

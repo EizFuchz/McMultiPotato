@@ -93,7 +93,10 @@ impl Blast {
     pub const fn new() -> Self {
         Self {
             step: Step::Rest,
-            middle: Spot::on(Pos { x: 0, y: 0, z: 0 }),
+            middle: Spot {
+                cell: Pos { x: 0, y: 0, z: 0 },
+                part: [0.0; _],
+            },
             strength: 0.0,
             by: 0,
             cells: [cell::AIR; _],
@@ -682,6 +685,7 @@ mod tests {
     fn hole(state: u16) -> usize {
         let mut blast = Blast::new();
         blast.strength = CREEPER;
+        blast.middle = Spot::on(Pos { x: 0, y: 0, z: 0 });
         for i in 0..CELLS {
             if blast.at(i).y < 0 {
                 blast.cells[i] = hold(state);

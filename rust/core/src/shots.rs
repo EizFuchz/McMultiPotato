@@ -18,6 +18,7 @@ use crate::{
     },
     herds::{Climate, Species},
     inventory::Stack,
+    mark::Mark,
     math::{Turn, floor, root},
     mobs::{MAX_MOBS, Mob, NEUTRAL},
     potions::Potion,
@@ -117,6 +118,7 @@ pub fn is_arrow(item: u16) -> bool {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Shot {
+    _mark: Mark,
     pub kind: Kind,
     /// The number of the entity.
     pub id: u16,
@@ -148,6 +150,7 @@ impl Shot {
     pub fn new(kind: Kind, by: u16, spot: Spot, speed: [f32; 3]) -> Self {
         let (yaw, pitch) = directions(speed);
         Self {
+            _mark: Mark::Used,
             kind,
             id: 0,
             by,
@@ -190,7 +193,8 @@ impl Shot {
 
 pub struct Shots {
     list: [Option<Shot>; MAX_SHOTS],
-    /// When each player and mob last felt a cloud, the lower half of the tick.
+    /// When each player and mob last felt a cloud: the lower half of the tick, with the highest bit
+    /// turned over. So 0 is long ago for the first half an hour.
     pub(crate) felt: [u16; MAX_PLAYERS + MAX_MOBS],
 }
 
@@ -198,7 +202,7 @@ impl Shots {
     pub const fn new() -> Self {
         Self {
             list: [None; _],
-            felt: [1 << 15; _], // long ago for the first half an hour
+            felt: [0; _],
         }
     }
 

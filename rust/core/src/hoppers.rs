@@ -16,6 +16,7 @@ use crate::{
     growing::is_near,
     inventory::Stack,
     items::Item,
+    mark::Mark,
     potions::fits_stand,
     walking::Spot,
     world::World,
@@ -32,6 +33,7 @@ const _: () = assert!(MAX_HOPPERS * ENTRY <= MAX_NUMBERS);
 
 #[derive(Clone, Copy)]
 struct Hopper {
+    _mark: Mark,
     at: Pos,
     /// For how many more ticks it waits.
     pause: u8,
@@ -79,6 +81,7 @@ impl Hoppers {
 impl Hopper {
     fn new(at: Pos) -> Self {
         Self {
+            _mark: Mark::Used,
             at,
             pause: 0,
             is_busy: false,
@@ -243,7 +246,9 @@ impl<F: Flash> Game<'_, F> {
                 continue;
             };
             hopper.pause = hopper.pause.saturating_sub(1);
-            let Hopper { at, pause, is_busy } = *hopper;
+            let Hopper {
+                at, pause, is_busy, ..
+            } = *hopper;
             if pause > 0 || !is_near(&chunks, (at.x >> 4, at.z >> 4)) {
                 continue;
             }

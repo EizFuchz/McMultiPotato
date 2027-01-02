@@ -53,6 +53,7 @@ pub mod later;
 pub mod leaves;
 mod locator;
 pub mod loose;
+pub mod mark;
 mod math;
 pub mod mining;
 pub mod mobs;

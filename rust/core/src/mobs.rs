@@ -28,6 +28,7 @@ use crate::{
     inventory::Stack,
     items::Item,
     loose::{Loose, is_beside},
+    mark::Mark,
     math::{Turn, root},
     monsters::{HOSTILE, Hunt, LIT, MAX_MONSTERS, Pack},
     pets::{Bond, fit_together, mark, most_health, owner_of},
@@ -527,6 +528,7 @@ fn steps(spot: &Spot) -> [i32; 3] {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Mob {
+    _mark: Mark,
     /// The number of the entity.
     pub id: u16,
     pub species: Species,
@@ -602,6 +604,7 @@ impl Mob {
 
     fn new(id: u16, record: &Record, home: Home) -> Self {
         let mut mob = Self {
+            _mark: Mark::Used,
             id,
             species: record.species,
             coat: record.coat,
@@ -962,8 +965,8 @@ impl Mobs {
     pub const fn new() -> Self {
         Self {
             list: [None; _],
-            limit: MAX_ANIMALS,
-            monster_limit: MAX_MONSTERS,
+            limit: 0,
+            monster_limit: 0,
             pack: Pack::none(),
             near: Near::new(),
             pause: 0,
@@ -973,6 +976,11 @@ impl Mobs {
             stored: 0,
             away: None,
         }
+    }
+
+    /// Lets them appear.
+    pub(crate) fn begin(&mut self) {
+        (self.limit, self.monster_limit) = (MAX_ANIMALS, MAX_MONSTERS);
     }
 
     pub fn list(&self) -> &[Option<Mob>; MAX_MOBS] {

@@ -99,7 +99,9 @@ async fn main(spawner: Spawner) {
     let seed = settings.seed;
     info!("World {seed} opened in {time} ms, {used} of {size} pages used");
 
-    // These are large, so they must not be on the stack even for a moment.
+    // These are large, so they must not be on the stack even for a moment. The firmware doesn't have to
+    // contain them if they are all zeros. Otherwise, the section lets the build fail.
+    #[unsafe(link_section = ".bss.parts")]
     static PARTS: ConstStaticCell<Parts> = ConstStaticCell::new(Parts::new());
     static BUFFER: ConstStaticCell<[u8; SEND_BUFFER]> = ConstStaticCell::new([0; _]);
     static SHARED: StaticCell<SharedMutex> = StaticCell::new();

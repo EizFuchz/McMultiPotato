@@ -174,7 +174,12 @@ Because of the taller plants, making a chunk takes 4.30 instead of 4.23 ms (thre
 
 The averages are the same. The rare long delays differ more from run to run than between the versions.
 
-**The firmware is 29 KB smaller, because it no longer contains empty memory.** Large areas of memory have starting values, and the firmware has to contain them unless they are all zeros. In the index of the world and in the cache for its pages, only a few weren't, and the server now writes these when it opens the world. The area for players, animals and everything else is still in there with 44 KB. Setting it up with code while the server starts looked like the way to save that too, but the compiler built it on the stack first, which is far too small. That doesn't show in tests: the board ran, and overwrote other memory while starting. So whoever tries it again has to look at the stack frame of the start routine.
+**The firmware is 77 KB smaller, because it no longer contains empty memory.** Large areas of memory have starting values, and the firmware has to contain them unless they are all zeros. That now works for all four large ones:
+
+- **The index of the world and the cache for its pages** had only a few other values. The server now writes these when it opens the world. That saved 29 KB.
+- **The area for players, animals and everything else, and the one for making chunks** were full of marks for empty places. The compiler takes a value for them that nothing else uses, often the 2 of a yes-or-no field, which can only be 0 or 1. A field with the single value 1 (`rust/core/src/mark.rs`) makes it take 0 instead. That saved 48 KB, and takes 0.4 KB of memory.
+
+Setting up such an area with code while the server starts looked like an easier way, but the compiler built it on the stack first, which is far too small. That doesn't show in tests: the board ran, and overwrote other memory while starting. Now the build fails if one of the last two areas contains anything but zeros.
 
 **Endermen come at night** (`rust/core/src/endermen.rs`), one for about 40 other monsters, as in the original.
 
@@ -202,7 +207,7 @@ On board 1, a witch threw 4 potions at a simulated player and drank in between. 
 
 Each item that moves is stored at once, so nearly nothing gets lost when the power goes out. That writes about 1.7 KB per second with 32 hoppers that never rest, or 21 bytes for each item. The storage has 368 blocks of 4 KB that can each be erased about 100,000 times, so it would last for about two years of that, day and night. Hoppers with nothing to do write nothing.
 
-On board 1, 32 hoppers moved 8,192 items from 16 chests into 16 others, with a restart in between, and none was missing. 99% of ticks were late by at most 39 ms meanwhile, and by 38 ms with four players and no hoppers. The original client's own code reads everything that was recorded there. Nobody has looked at it with a real client yet. They take 0.5 KB of memory and 9 KB of the firmware, which leaves 26 KB.
+On board 1, 32 hoppers moved 8,192 items from 16 chests into 16 others, with a restart in between, and none was missing. 99% of ticks were late by at most 39 ms meanwhile, and by 38 ms with four players and no hoppers. The original client's own code reads everything that was recorded there. Nobody has looked at it with a real client yet. They take 0.5 KB of memory and 9 KB of the firmware.
 
 **Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 82 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
 
@@ -428,7 +433,7 @@ What is missing: other fish, glow squid, dolphins and turtles, bubbles in the wa
 
 **Arrows burn** if they fly through fire or lava. Then they set fire to whoever they hit, and light TNT, campfires and candles. Water and rain put them out.
 
-What is missing: animals and monsters don't glow. Wind charging, weaving, oozing and infestation only show their effect. There are no witches. Blaze powder and nether wart only come from creative mode, because there is no Nether.
+What is missing: animals and monsters don't glow. Wind charging, weaving, oozing and infestation only show their effect. There are no witches before v0.8.1. Blaze powder and nether wart only come from creative mode, because there is no Nether.
 
 | Check | Result |
 |---|---|

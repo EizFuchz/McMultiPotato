@@ -13,6 +13,7 @@ use crate::{
         registry::SOUND_PLAYER_LEVELUP,
     },
     loose::{Fate, is_beside},
+    mark::Mark,
     math::root,
     mining::Random,
     terrain::MIN_Y,
@@ -94,6 +95,7 @@ pub(crate) fn points_in(state: u16, random: &mut Random) -> u32 {
 /// One or more orbs with the same number of points, which look like a single one.
 #[derive(Clone, Copy, Debug)]
 pub struct Orb {
+    _mark: Mark,
     /// The number of the entity.
     pub id: u16,
     /// Counts up with each change the clients have to know about.
@@ -331,6 +333,7 @@ impl<F: Flash> Game<'_, F> {
         }
         let id = self.new_id() as u16;
         self.orbs.add(Orb {
+            _mark: Mark::Used,
             id,
             revision: 0,
             value,

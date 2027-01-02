@@ -110,9 +110,10 @@ pub struct Column {
 }
 
 impl Column {
+    /// Nothing but zeros, so that the firmware doesn't have to contain them.
     pub const EMPTY: Self = Self {
         ground: 0,
-        kind: Kind::Plains,
+        kind: Kind::DeepOcean,
         plant: block::AIR,
     };
 
@@ -372,8 +373,10 @@ impl Kind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum TreeKind {
-    Oak,
+    /// 0 stands for no tree in memory, as with [`Mark`](crate::mark::Mark).
+    Oak = 1,
     Birch,
     Spruce,
     Cactus,

@@ -230,8 +230,9 @@ pub struct Ground {
 
 /// Those in 16 by 16 by 16 blocks don't get in each other's way.
 const CUBES: usize = 4 * 4 * 4;
-/// Stands for no cube.
-const NOWHERE: u32 = u32::MAX;
+/// Stands for no cube, and a bit that all others have.
+const NOWHERE: u32 = 0;
+const USED: u32 = 1 << 31;
 
 impl Ground {
     pub const fn new() -> Self {
@@ -248,7 +249,7 @@ impl Ground {
             part(at.y) << 4 | part(at.z) << 2 | part(at.x)
         };
         let tag = (at.y >> 4 & 0x7F) << 24 | (at.z >> 4 & 0xFFF) << 12 | at.x >> 4 & 0xFFF;
-        (index(2) as usize, tag as u32, index(0) as usize)
+        (index(2) as usize, USED | tag as u32, index(0) as usize)
     }
 
     /// Notes that a block has changed.
@@ -863,24 +864,25 @@ impl Search {
         const START: Pos = Pos { x: 0, y: 0, z: 0 };
         const NODE: Node = Node {
             at: [0; 3],
-            from: NONE,
+            from: 0,
             cost: 0,
             rest: 0,
         };
         Self {
             start: START,
             goal: START,
-            tall: 1,
+            tall: 0,
             breaks_doors: false,
             count: 0,
             best: 0,
             nodes: [NODE; _],
             open: [0; _],
             waiting: 0,
-            table: [NONE; _],
+            table: [0; _],
         }
     }
 
+    /// Has to come first. Until then, everything is 0.
     pub fn begin(&mut self, start: Pos, goal: Pos, size: Size, breaks_doors: bool) {
         (self.start, self.goal) = (start, goal);
         self.breaks_doors = breaks_doors;

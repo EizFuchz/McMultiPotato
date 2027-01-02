@@ -120,7 +120,8 @@ pub(crate) struct Pack {
 impl Pack {
     pub const fn none() -> Self {
         Self {
-            species: Species::Zombie,
+            // The first one, so that all of it is 0.
+            species: Species::Chicken,
             at: Pos { x: 0, y: 0, z: 0 },
             left: 0,
         }

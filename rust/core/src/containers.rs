@@ -15,6 +15,7 @@ use crate::{
     hoppers,
     inventory::{Stack, Window},
     items::Item,
+    mark::Mark,
     potions::{brew, most_damage},
     terrain::MIN_Y,
     world::World,
@@ -248,6 +249,7 @@ impl Opened {
 }
 
 struct Chest {
+    _mark: Mark,
     key: Chunk,
     stacks: [Stack; CHEST_SLOTS],
     /// Whether it has to be stored.
@@ -256,6 +258,7 @@ struct Chest {
 
 /// A furnace, or a brewing stand.
 pub struct Furnace {
+    _mark: Mark,
     pub at: Pos,
     kind: Kind,
     stacks: [Stack; STAND_SLOTS],
@@ -513,6 +516,7 @@ impl Containers {
             return Ok(None);
         };
         self.chests[place] = Some(Chest {
+            _mark: Mark::Used,
             key,
             stacks: load_stacks(edits, key)?,
             is_new: false,
@@ -877,6 +881,7 @@ fn load_furnace<F: Flash>(edits: &mut Edits<F>, at: Pos, kind: Kind) -> Result<F
     edits.load_numbers(contents(at), &mut numbers[..kind.numbers()])?;
     let (stacks, progress) = numbers.split_at(kind.slots() * PARTS);
     let mut furnace = Furnace {
+        _mark: Mark::Used,
         at,
         kind,
         stacks: [Stack::default(); _],

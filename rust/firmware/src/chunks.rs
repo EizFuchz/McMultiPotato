@@ -69,6 +69,7 @@ pub fn start(cpu_control: CPU_CTRL<'static>, terrain: Terrain) {
 
 #[embassy_executor::task]
 async fn work(terrain: Terrain) {
+    #[unsafe(link_section = ".bss.scratch")]
     static SCRATCH: ConstStaticCell<Scratch> = ConstStaticCell::new(Scratch::new());
     let scratch = SCRATCH.take();
     loop {

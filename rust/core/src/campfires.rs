@@ -20,6 +20,7 @@ use crate::{
     },
     growing::is_near,
     inventory::Stack,
+    mark::Mark,
     world::World,
 };
 
@@ -42,6 +43,7 @@ const FOOD: [(u16, &str); 9] = [
 ];
 
 struct Campfire {
+    _mark: Mark,
     at: Pos,
     is_lit: bool,
     /// 0 for a free place.
@@ -138,6 +140,7 @@ impl Campfires {
                     continue;
                 };
                 *place = Some(Campfire {
+                    _mark: Mark::Used,
                     at,
                     is_lit: is_lit(state),
                     items: *items,
@@ -188,6 +191,7 @@ impl<F: Flash> Game<'_, F> {
             return Ok(false);
         };
         let fire = self.campfires.0[place].get_or_insert(Campfire {
+            _mark: Mark::Used,
             at,
             is_lit,
             items: [0; SLOTS],

@@ -14,6 +14,7 @@ use crate::{
     generated::ids::block::{CACTUS, FIRE, SOUL_FIRE},
     inventory::Stack,
     items::{Item, special::FIREPROOF},
+    mark::Mark,
     math::floor,
     walking::{Size, Spot},
 };
@@ -35,6 +36,7 @@ pub(crate) const BATCHES: usize = MAX_LOOSE / BATCH;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Loose {
+    _mark: Mark,
     /// The number of the entity.
     pub id: i32,
     /// Counts up with each change the clients have to know about.
@@ -137,6 +139,7 @@ impl Loose {
 
     pub fn new(id: i32, stack: Stack, at: [f64; 3], speed: [f32; 3], delay: u8) -> Self {
         Self {
+            _mark: Mark::Used,
             id,
             revision: 0,
             stack,
@@ -174,6 +177,7 @@ impl Loose {
         let part = |shift: u32| f32::from(parts >> shift & 31) / 32.0;
         let part = [part(0), part(10), part(5)];
         (!stack.is_empty()).then(|| Self {
+            _mark: Mark::Used,
             spot: Spot { cell, part },
             age: SETTLED,
             is_stored: true,

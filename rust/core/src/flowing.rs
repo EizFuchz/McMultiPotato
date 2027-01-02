@@ -38,9 +38,9 @@ pub struct Flow {
     count: usize,
     /// The chunks they are in.
     chunks: [Chunk; CHUNKS],
-    /// Whether some may have been forgotten, because there were too many or the server started
-    /// again. Then it searches for them.
-    is_incomplete: bool,
+    /// Whether none can have been forgotten. When there were too many or the server started again,
+    /// it has to search for them.
+    is_complete: bool,
     /// The page of the storage where the search goes on.
     searched: Option<u16>,
 }
@@ -95,14 +95,14 @@ impl Flow {
             waiting: [Entry(0); _],
             count: 0,
             chunks: [(0, 0); _],
-            is_incomplete: true,
+            is_complete: false,
             searched: None,
         }
     }
 
     /// Whether nothing waits and nothing is forgotten.
     pub fn is_idle(&self) -> bool {
-        self.count == 0 && !self.is_incomplete && self.searched.is_none()
+        self.count == 0 && self.is_complete && self.searched.is_none()
     }
 
     /// The number of a chunk. It gets one if it has none and there is one left.
@@ -120,7 +120,7 @@ impl Flow {
     fn add(&mut self, at: Pos, fluid: Fluid, now: u32) {
         let number = self.number_of((at.x >> 4, at.z >> 4));
         let Some(number) = number.filter(|_| self.count < WAITING) else {
-            self.is_incomplete = true;
+            self.is_complete = false;
             return;
         };
         let new = Entry::new(at, fluid, number);
@@ -250,11 +250,12 @@ impl Area {
     /// How far water looks around, to the sides, down and up.
     const REACH: [i32; 3] = [5, 2, 1];
 
+    /// It still has to [`forget`](Self::forget) what the zeros mean.
     pub const fn new() -> Self {
         Self {
             corner: Pos { x: 0, y: 0, z: 0 },
             read: 0,
-            cells: [cell::UNKNOWN; _],
+            cells: [0; _],
             changed: Marks::NONE,
             broken: Marks::NONE,
         }
@@ -328,7 +329,7 @@ impl Area {
     }
 
     /// Forgets everything that is known about the world.
-    fn forget(&mut self) {
+    pub(crate) fn forget(&mut self) {
         self.cells.fill(cell::UNKNOWN);
         self.read = 0;
     }
@@ -1036,7 +1037,8 @@ impl<F: Flash> Game<'_, F> {
         if chunks.iter().all(Option::is_none) {
             return Ok(());
         }
-        if self.flow.searched.is_none() && core::mem::take(&mut self.flow.is_incomplete) {
+        if self.flow.searched.is_none() && !self.flow.is_complete {
+            self.flow.is_complete = true;
             self.flow.searched = Some(0);
         }
         let end = self.world.effort().wrapping_add(SEARCH);

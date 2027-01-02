@@ -39,6 +39,7 @@ use crate::{
     later::Later,
     leaves::holds_leaves,
     loose::{BATCHES, Loose, Pile},
+    mark::WideMark,
     mining::{self, Random},
     mobs::{MAX_ANIMALS, Mobs},
     places::{self, Condition, Place},
@@ -95,6 +96,7 @@ pub(crate) struct Using {
 }
 
 pub struct Player {
+    _mark: WideMark,
     /// The number of the player's entity.
     pub id: i32,
     pub uuid: [u8; 16],
@@ -407,6 +409,9 @@ impl<'a, F: Flash> Game<'a, F> {
             fires,
             later,
         } = parts;
+        // They are empty memory until now.
+        area.forget();
+        mobs.begin();
         let terrain = Terrain::new(seed);
         let mut world = World::new(terrain, edits, area, ground);
         let clock = Clock::load(&mut world.edits);
@@ -491,6 +496,7 @@ impl<'a, F: Flash> Game<'a, F> {
             feats = condition.feats;
         }
         self.players[slot] = Some(Player {
+            _mark: WideMark::Used,
             id: self.new_id(),
             uuid,
             name: *name,
