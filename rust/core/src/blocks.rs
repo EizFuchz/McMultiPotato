@@ -1843,6 +1843,10 @@ pub fn burning(state: u16) -> (u8, u8) {
     }
 }
 
+pub(crate) fn is_fence(state: u16) -> bool {
+    matches!(Block::of(state).rule, Rule::Fence | Rule::WoodenFence)
+}
+
 pub(crate) fn is_fire(state: u16) -> bool {
     matches!(Block::of(state).default, FIRE | SOUL_FIRE)
 }

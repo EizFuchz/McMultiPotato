@@ -9,6 +9,7 @@ use crate::{
     blocks::{
         Block, Blocks as _, Click, Direction, Pos,
         flags::{REPLACEABLE, SOLID},
+        is_fence,
     },
     bytes::{Put, Writer},
     edits::{Chunk, Edits, Failed, Flash, MAX_NUMBERS, kept},
@@ -16,7 +17,7 @@ use crate::{
     generated::{
         ids::{
             block,
-            item::{ARMOR_STAND, GLOW_ITEM_FRAME, ITEM_FRAME, PAINTING},
+            item::{ARMOR_STAND, GLOW_ITEM_FRAME, ITEM_FRAME, LEAD, PAINTING},
             packet::play::clientbound::{ENTITY_POSITION_SYNC, SET_ENTITY_DATA, SET_EQUIPMENT},
             registry::*,
         },
@@ -25,8 +26,9 @@ use crate::{
     herds::{Near, region_of},
     inventory::{HELMET, Stack},
     items::Item,
+    leads::End,
     math::{Turn, floor, root},
-    mobs::NEUTRAL,
+    mobs::{Mob, NEUTRAL},
     others::{describe_entity, disappear},
     shots::{Kind as ShotKind, Shot},
     sight,
@@ -43,6 +45,8 @@ const STAND: Size = Size {
     half: 0.25,
     height: 1.975,
 };
+/// How high knots are on their fence.
+pub(crate) const KNOT_HEIGHT: f32 = 0.375;
 /// How many things a stand can wear.
 const WORN: usize = 4;
 
@@ -52,13 +56,22 @@ pub enum Kind {
     GlowFrame,
     Painting,
     Stand,
+    /// Where leads are tied to a fence. Players don't put these up directly.
+    Knot,
 }
 
 impl Kind {
-    const ALL: [Self; 4] = [Self::Frame, Self::GlowFrame, Self::Painting, Self::Stand];
+    const ALL: [Self; 5] = [
+        Self::Frame,
+        Self::GlowFrame,
+        Self::Painting,
+        Self::Stand,
+        Self::Knot,
+    ];
 
     fn of(item: u16) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.item() == item)
+        let mut kinds = Self::ALL.into_iter();
+        kinds.find(|kind| kind.item() == item && *kind != Self::Knot)
     }
 
     pub fn item(self) -> u16 {
@@ -67,6 +80,7 @@ impl Kind {
             Self::GlowFrame => GLOW_ITEM_FRAME,
             Self::Painting => PAINTING,
             Self::Stand => ARMOR_STAND,
+            Self::Knot => LEAD,
         }
     }
 
@@ -76,6 +90,7 @@ impl Kind {
             Self::GlowFrame => ENTITY_GLOW_ITEM_FRAME,
             Self::Painting => ENTITY_PAINTING,
             Self::Stand => ENTITY_ARMOR_STAND,
+            Self::Knot => ENTITY_LEASH_KNOT,
         }
     }
 
@@ -103,6 +118,7 @@ impl Kind {
             ],
             Self::Painting => [SOUND_PAINTING_PLACE, SOUND_PAINTING_BREAK, 0, 0, 0],
             Self::Stand => [SOUND_ARMOR_STAND_PLACE, SOUND_ARMOR_STAND_BREAK, 0, 0, 0],
+            Self::Knot => [SOUND_LEAD_TIED, SOUND_LEAD_UNTIED, 0, 0, 0],
         }
     }
 }
@@ -226,6 +242,10 @@ impl Ornament {
             spot.rise(f32::from(height) / 16.0);
             return spot;
         }
+        if self.kind() == Some(Kind::Knot) {
+            spot.rise(KNOT_HEIGHT);
+            return spot;
+        }
         const BACK: f32 = 0.46875;
         let (wide, high) = self.size();
         let aside = |size: i32| if size % 2 == 0 { 0.5 } else { 0.0 };
@@ -242,7 +262,8 @@ impl Ornament {
     /// Whether two of them can't hang there at the same time.
     fn is_in_the_way_of(&self, other: &Self) -> bool {
         let (kind, side) = (self.kind(), self.side());
-        if kind == Some(Kind::Stand) || other.kind() == Some(Kind::Stand) {
+        let hangs = |kind| !matches!(kind, Some(Kind::Stand | Kind::Knot));
+        if !hangs(kind) || !hangs(other.kind()) {
             return false;
         }
         let are_paintings = kind == Some(Kind::Painting) && kind == other.kind();
@@ -432,6 +453,16 @@ impl Ornaments {
         self.list.get(place).filter(|one| one.kind().is_some())
     }
 
+    /// The number of the knot on a fence.
+    pub(crate) fn knot_at(&self, at: Pos) -> Option<i32> {
+        self.place_of_knot(at).map(|place| id_of(place).into())
+    }
+
+    fn place_of_knot(&self, at: Pos) -> Option<usize> {
+        let is_it = |one: &Ornament| one.kind() == Some(Kind::Knot) && one.cell() == at;
+        self.list.iter().position(is_it)
+    }
+
     fn free(&self) -> Option<usize> {
         self.list.iter().position(|one| one.kind().is_none())
     }
@@ -540,6 +571,9 @@ impl<F: Flash> Game<'_, F> {
 
     /// Whether it can stay where it hangs. `own` is its place in the list, if it has one.
     pub fn can_hang(&mut self, one: &Ornament, own: Option<usize>) -> bool {
+        if one.kind() == Some(Kind::Knot) {
+            return is_fence(self.world.block(one.cell()));
+        }
         /// The edge of a frame that is free, in sixteenths.
         const EDGE: u8 = 2;
         let least = match one.kind() {
@@ -700,8 +734,37 @@ impl<F: Flash> Game<'_, F> {
         let [what, flat, high] = new.numbers();
         let numbers = [what, flat, high, 0, 0, 0];
         self.world.edits.store_entry(region, free, &numbers)?;
-        self.ornaments.put(place, new);
+        self.add_ornament(place, new);
         Ok(true)
+    }
+
+    fn add_ornament(&mut self, place: usize, new: Ornament) {
+        self.ornaments.put(place, new);
+        if new.kind() == Some(Kind::Knot) {
+            // Clients get to know now what these animals are tied to.
+            let end = Some(End::Knot(new.cell()));
+            let tied = self.mobs.all_mut().filter(|mob| mob.held_by() == end);
+            tied.for_each(Mob::change_looks);
+        }
+    }
+
+    /// Ties a knot to a fence if there is none. Returns whether there is one now, or will be as soon
+    /// as it is loaded.
+    pub(crate) fn make_knot(&mut self, at: Pos) -> Result<bool, Failed> {
+        if self.ornaments.place_of_knot(at).is_some() || !self.ornaments.near.has(region_of(at)) {
+            return Ok(true);
+        }
+        self.keep_ornament(Ornament::new(Kind::Knot, Direction::Up, at, 0))
+    }
+
+    /// Takes away the knot on a fence.
+    pub(crate) fn undo_knot(&mut self, at: Pos) -> Result<(), Failed> {
+        let Some(place) = self.ornaments.place_of_knot(at) else {
+            return Ok(());
+        };
+        let one = self.ornaments.list[place];
+        self.ornaments.vacate(place);
+        self.world.edits.clear_entry(one.region(), one.place)
     }
 
     /// Stores how one looks now, and lets the clients know.
@@ -733,6 +796,9 @@ impl<F: Flash> Game<'_, F> {
         let held = player.inventory.get(hand);
         if kind == Kind::Stand {
             return self.dress(slot, hand, place, height);
+        }
+        if kind == Kind::Knot {
+            return self.use_knot(slot, hand, one.cell());
         }
         if !kind.is_frame() {
             return Ok(());
@@ -874,6 +940,9 @@ impl<F: Flash> Game<'_, F> {
         self.world.edits.clear_entry(region, one.place)?;
         self.ornaments.vacate(place);
         self.play(kind.sounds()[BROKEN], NEUTRAL, spot.exact(), 1.0, 1.0);
+        if kind == Kind::Knot {
+            return self.untie_all(End::Knot(one.cell()));
+        }
         // Explosions leave nothing of stands.
         if !is_creative && !(kind == Kind::Stand && blow == Whack::Blast) {
             self.toss(&spot, Stack::one(kind.item()));
@@ -910,6 +979,7 @@ impl<F: Flash> Game<'_, F> {
             Some(Kind::Stand) => {
                 is_sharp && sight::enters(way, shot.spot.to(&one.spot()), STAND, 0.0).is_some()
             }
+            Some(Kind::Knot) => false,
             Some(_) => block.is_some_and(|(_, at)| {
                 let back = one.side().opposite();
                 let mut end = shot.spot;
@@ -1013,7 +1083,7 @@ impl<F: Flash> Game<'_, F> {
                     self.ornaments.pause = PAUSE;
                     return Ok(());
                 };
-                self.ornaments.put(free, one);
+                self.add_ornament(free, one);
             }
         }
         self.ornaments.near.set(region, true);
@@ -1134,6 +1204,7 @@ fn show<F: Flash>(
                 }
             });
         }
+        Kind::Knot => {}
         Kind::Painting => out.packet(true, |p| {
             p.varint(SET_ENTITY_DATA);
             p.varint(id);

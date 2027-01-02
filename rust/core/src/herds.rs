@@ -16,6 +16,7 @@ use crate::{
     generated::ids::block::{GRASS_BLOCK, SAND, SNOW_BLOCK, SNOWY_GRASS_BLOCK},
     goats,
     horses::{self, Build},
+    leads::Tag,
     math::Turn,
     mining::Random,
     pets::{self, Bond},
@@ -233,17 +234,20 @@ pub struct Record {
     pub health: f32,
     /// In ticks. Below zero, it is not grown up yet, and above, it can't have young ones.
     pub age: i16,
+    /// What players gave to it. This is stored apart from the rest.
+    pub tag: Tag,
 }
 
 impl Record {
     /// Whether it belongs to someone, so that it has to be there.
     pub(crate) fn is_kept(&self) -> bool {
-        self.bond.owner != 0 || self.species.is_golem()
+        self.bond.owner != 0 || self.species.is_golem() || !self.tag.is_empty()
     }
 
     /// Makes a new-born animal of a copy of its parent.
     pub(crate) fn become_young(&mut self) {
         (self.age, self.coat.sheared, self.bond.waits) = (NEW_BORN, false, false);
+        self.tag = Tag::default();
         if self.species == Species::Horse {
             // It has to be tamed on its own.
             (self.bond.owner, self.build.has_saddle, self.build.armour) = (0, false, 0);
@@ -398,6 +402,7 @@ impl Record {
             yaw: Turn(yaw),
             health: f32::from(state & 127) / steps,
             age: (i32::from(age) + i32::from(NEW_BORN)) as i16,
+            tag: Tag::default(),
         })
     }
 }
@@ -466,6 +471,38 @@ impl Region {
         })
     }
 
+    /// The next animal of it that isn't there, and its number. The first numbers belong to the
+    /// herds.
+    pub(crate) fn next_missing(
+        &self,
+        terrain: &Terrain,
+        from: usize,
+        is_there: impl Fn(Home) -> bool,
+    ) -> Option<(usize, Home, Record)> {
+        const FIRST: usize = HERDS * HERD;
+        for place in from / HERD..HERDS {
+            let herd = self.untouched(terrain, place).into_iter().enumerate();
+            for (member, animal) in herd {
+                let number = place * HERD + member;
+                if let Some((home, record)) = animal
+                    && number >= from
+                    && !is_there(home)
+                {
+                    return Some((number, home, record));
+                }
+            }
+        }
+        for (home, record) in self.stored() {
+            if let Home::Stored { place, .. } = home
+                && FIRST + usize::from(place) >= from
+                && !is_there(home)
+            {
+                return Some((FIRST + usize::from(place), home, record));
+            }
+        }
+        None
+    }
+
     /// The animals of one of the herds that are still like at the beginning.
     pub fn untouched(&self, terrain: &Terrain, place: usize) -> [Option<(Home, Record)>; HERD] {
         const ALL: u16 = (1 << HERD) - 1;
@@ -495,6 +532,11 @@ pub fn store<F: Flash>(edits: &mut Edits<F>, home: Home, record: &Record) -> Res
         let first = HERDS + usize::from(place) * PARTS;
         edits.store_numbers(key(region), first, &record.numbers())
     };
+    // The place may be one where another animal was.
+    let old_place = matches!(home, Home::Stored { region: old, .. } if old == region);
+    if old_place && !record.tag.is_empty() {
+        store_tag(edits, home, &record.tag)?;
+    }
     if let Home::Stored { region: old, place } = home
         && old == region
     {
@@ -506,10 +548,41 @@ pub fn store<F: Flash>(edits: &mut Edits<F>, home: Home, record: &Record) -> Res
     let Some(place) = free.map(|place| place as u8) else {
         return Ok(home);
     };
+    store_tag(edits, Home::Stored { region, place }, &record.tag)?;
     put(edits, place)?;
     // Only now, so that it doesn't get lost if the power goes out in between.
     forget(edits, home)?;
     Ok(Home::Stored { region, place })
+}
+
+fn key_of_tags((x, z): Chunk) -> Chunk {
+    (kept::TAGS_X + x, z)
+}
+
+/// Stores what players gave to an animal that has a place of its own.
+#[inline(never)]
+pub(crate) fn store_tag<F: Flash>(
+    edits: &mut Edits<F>,
+    home: Home,
+    tag: &Tag,
+) -> Result<(), Failed> {
+    let Home::Stored { region, place } = home else {
+        return Ok(());
+    };
+    let first = usize::from(place) * Tag::PARTS;
+    edits.store_numbers(key_of_tags(region), first, &tag.numbers())
+}
+
+/// What players gave to an animal.
+#[inline(never)]
+pub(crate) fn tag_of<F: Flash>(edits: &mut Edits<F>, home: Home) -> Result<Tag, Failed> {
+    let Home::Stored { region, place } = home else {
+        return Ok(Tag::default());
+    };
+    let mut all = [0; MOST_STORED * Tag::PARTS];
+    edits.load_numbers(key_of_tags(region), &mut all)?;
+    let tags = all.as_chunks().0;
+    Ok(Tag::from_numbers(tags[usize::from(place)]))
 }
 
 /// Notes that an animal is not there any more.
@@ -614,6 +687,7 @@ pub fn new_animal(species: Species, land: Kind, spot: Spot, random: &mut Random)
         yaw: Turn(random.below(1 << 16) as u16),
         health: pets::most_health(species, &bond, &build),
         age: if random.below(20) == 0 { NEW_BORN } else { 0 },
+        tag: Tag::default(),
     };
     if species == Species::Goat && animal.age < 0 {
         animal.coat.colour &= goats::looks::SCREAMS; // it has both horns
@@ -782,6 +856,12 @@ impl Near {
         away.min().unwrap_or(i32::MAX)
     }
 
+    /// Whether the animals of a region are there.
+    pub(crate) fn has(&self, region: Chunk) -> bool {
+        let mut squares = self.players.iter().flatten();
+        squares.any(|square| square.has(region))
+    }
+
     /// Notes whether the animals of a region are there.
     pub fn set(&mut self, region: Chunk, loaded: bool) {
         let squares = self.players.iter_mut().flatten();
@@ -887,6 +967,7 @@ mod tests {
                     _ => (1 + below(if pet { 80 } else { 40 })) as f32 / 2.0,
                 },
                 age: below(30_001) as i16 + NEW_BORN,
+                tag: Tag::default(),
             };
             let numbers = old.numbers();
             assert!(numbers.iter().all(|&number| number <= LARGEST), "{old:?}");

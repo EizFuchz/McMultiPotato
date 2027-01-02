@@ -28,6 +28,7 @@ use mc_core::{
     },
     herds::Species,
     inventory::Stack,
+    leads::End,
     mining::Random,
     ornaments::{Kind, MAX_ORNAMENTS, Ornament},
 };
@@ -52,6 +53,8 @@ const BUSY: &[u16] = &[
     CHISELED_BOOKSHELF,
     BOOK,
     DECORATED_POT,
+    LEAD,
+    OAK_FENCE,
     WATER_BUCKET,
     LAVA_BUCKET,
     BUCKET,
@@ -231,6 +234,8 @@ enum Step {
     Sneak(bool),
     /// Clicks on something in the open window.
     Click,
+    /// Takes a name tag with a name.
+    Label(&'static str),
     /// Gets many levels, and special things into the hotbar.
     Stock,
     /// Puts on enchanted armour, and takes something enchanted into the hand.
@@ -402,7 +407,58 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(24) {
+        match self.random.below(25) {
+            24 => {
+                // Animals on leads, a fence to tie them to, and names for them.
+                let (x, y, z) = ground;
+                let post = (x, y + 1, z);
+                let eggs = [
+                    COW_SPAWN_EGG,
+                    WOLF_SPAWN_EGG,
+                    CAT_SPAWN_EGG,
+                    HORSE_SPAWN_EGG,
+                    FOX_SPAWN_EGG,
+                    RABBIT_SPAWN_EGG,
+                    GOAT_SPAWN_EGG,
+                    SQUID_SPAWN_EGG,
+                    ZOMBIE_SPAWN_EGG,
+                ];
+                let [egg, more] = [(); 2].map(|()| self.one_of(&eggs));
+                let fence = self.one_of(&[OAK_FENCE, NETHER_BRICK_FENCE]);
+                let (mobs, count) = {
+                    let game = self.game.borrow();
+                    let mobs = game.mobs.list().iter().flatten();
+                    let mobs: Vec<i32> = mobs.map(|mob| mob.id.into()).collect();
+                    (mobs, game.ornaments.list().count() as u32)
+                };
+                let [one, other] = [(); 2].map(|()| match mobs[..] {
+                    [] => creature,
+                    _ => self.one_of(&mobs),
+                });
+                let knot = i32::from(u16::MAX) - self.random.below(count + 2) as i32;
+                let name = self.one_of(&["Dinnerbone", "jeb_", "Größe \u{1F404}"]);
+                let end = match self.random.below(7) {
+                    0 => [Hold(TNT), UseOn((x + 1, y, z)), Hold(FLINT_AND_STEEL)],
+                    1 => [Dig(START_DIGGING, post), Wait, Wait],
+                    2 => [GoTo(knot), Touch(knot), Use(0.0)],
+                    3 => [Hit(knot), Hit(one), Wait],
+                    4 => [Hold(SHEARS), Touch(one), Touch(knot)],
+                    5 => [Say("tp ~ ~20 ~"), Wait, Wait],
+                    _ => [Hit(other), Hit(other), Touch(one)],
+                };
+                [
+                    &[Hold(fence), UseOn(ground), Hold(egg), UseOn((x + 2, y, z))][..],
+                    &[Hold(more), UseOn((x, y, z + 2)), Hold(LEAD)],
+                    &[GoTo(one), Touch(one), GoTo(other), Touch(other)],
+                    &[Label(name), Touch(one), Touch(other), Wait, Wait],
+                    &[UseOn(post), Wait, Wait],
+                    &vec![Wait; wait / 2],
+                    &end,
+                    &[UseOn((x + 1, y + 1, z)), Wait, Wait],
+                    &vec![Wait; wait],
+                ]
+                .concat()
+            }
             23 => {
                 // Something that holds things between two hoppers, and a player who uses it too.
                 let (x, y, z) = ground;
@@ -827,6 +883,19 @@ impl Chaos {
                 }
             }
             Step::Dig(kind, at) => client.act(kind, at),
+            Step::Label(text) => {
+                let name = client.session.name();
+                let game = &mut *self.game.borrow_mut();
+                let mut extra = Extra::default();
+                extra.set_name(text);
+                let tag = Stack::new(NAME_TAG.into(), 2);
+                let tag = game.world.edits.with_extra(tag, &extra).unwrap();
+                let mut players = game.players.iter_mut().flatten();
+                if let Some(player) = players.find(|p| p.name.as_str() == name) {
+                    let hand = player.inventory.hand(false);
+                    player.inventory.put(hand, tag.unwrap_or_default());
+                }
+            }
             Step::Stock => {
                 let name = client.session.name();
                 let game = &mut *self.game.borrow_mut();
@@ -1255,6 +1324,27 @@ impl Chaos {
                 !entities.contains_key(&id) && far <= 8.0 && is_loaded
             };
             for mob in game.mobs.list().iter().flatten() {
+                let id = mob.id.into();
+                if entities.contains_key(&id) && mob.dying == 0 {
+                    let holder = match mob.held_by() {
+                        None => Some(0),
+                        Some(End::Player(slot)) => {
+                            Some(game.players[slot].as_ref().map_or(0, |p| p.id))
+                        }
+                        Some(End::Knot(at)) => (0..MAX_ORNAMENTS).find_map(|place| {
+                            let knot = game.ornaments.get(place)?;
+                            let is_it = knot.kind() == Some(Kind::Knot) && knot.cell() == at;
+                            is_it.then(|| i32::from(u16::MAX) - place as i32)
+                        }),
+                    };
+                    let seen = player.client.links.get(&id).copied().unwrap_or(0);
+                    assert!(
+                        holder.is_none_or(|holder| holder == seen),
+                        "{number} sees {seen} instead of {holder:?} holding {mob:?}"
+                    );
+                    let is_named = player.client.names.contains_key(&id);
+                    assert_eq!(is_named, mob.tag.name != 0, "{number} at {mob:?}");
+                }
                 let is_missing = misses(mob.id.into(), mob.motion.spot.cell);
                 assert!(!is_missing, "{number} misses {mob:?}");
             }
@@ -1296,7 +1386,8 @@ impl Chaos {
             for old in ornaments {
                 let looks = |one: &Ornament| (one.kind(), one.side(), one.cell(), one.picture());
                 let is_there = game.ornaments.list().any(|one| looks(one) == looks(&old));
-                let may_fall = old.kind() == Some(Kind::Stand);
+                // Animals on leads can move away while the others come back.
+                let may_fall = matches!(old.kind(), Some(Kind::Stand | Kind::Knot));
                 let cell = old.cell();
                 let is_near = self.players.iter().any(|player| {
                     let away = |at: f64, cell: i32| (at - f64::from(cell)).abs();

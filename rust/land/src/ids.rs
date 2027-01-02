@@ -3407,6 +3407,7 @@ pub mod registry {
     pub const ENTITY_ARMOR_STAND: i32 = 5;
     pub const ENTITY_GLOW_ITEM_FRAME: i32 = 61;
     pub const ENTITY_ITEM_FRAME: i32 = 74;
+    pub const ENTITY_LEASH_KNOT: i32 = 77;
     pub const ENTITY_PAINTING: i32 = 94;
     pub const ENTITY_BAMBOO_RAFT: i32 = 9;
     pub const ENTITY_ACACIA_BOAT: i32 = 0;
@@ -3710,9 +3711,13 @@ pub mod registry {
     pub const SOUND_HOE_TILL: i32 = 828;
     pub const SOUND_HONEYCOMB_WAX_ON: i32 = 843;
     pub const SOUND_INK_SAC_USE: i32 = 893;
+    pub const SOUND_LEAD_BREAK: i32 = 938;
+    pub const SOUND_LEAD_TIED: i32 = 937;
+    pub const SOUND_LEAD_UNTIED: i32 = 936;
     pub const SOUND_MACE_SMASH_AIR: i32 = 963;
     pub const SOUND_MACE_SMASH_GROUND: i32 = 964;
     pub const SOUND_MACE_SMASH_GROUND_HEAVY: i32 = 965;
+    pub const SOUND_SHEARS_SNIP: i32 = 1447;
     pub const SOUND_SHIELD_BLOCK: i32 = 1459;
     pub const SOUND_SHIELD_BREAK: i32 = 1460;
     pub const SOUND_STONECUTTER_TAKE_RESULT: i32 = 1676;

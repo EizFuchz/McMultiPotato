@@ -408,6 +408,14 @@ impl Motion {
         }
     }
 
+    /// Changes its speed, because something holds it. So it doesn't fall far.
+    pub(crate) fn pull(&mut self, by: [f32; 3]) {
+        for (speed, by) in self.speed.iter_mut().zip(by) {
+            *speed += by;
+        }
+        self.fallen = self.fallen.min(1.0);
+    }
+
     /// Whether nothing happens as long as nobody does anything.
     pub fn rests(&self) -> bool {
         self.on_ground && self.depth <= 0.0 && self.speed[0] == 0.0 && self.speed[2] == 0.0

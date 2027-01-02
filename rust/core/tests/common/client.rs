@@ -106,6 +106,10 @@ pub struct TestClient {
     pub loaded: BTreeSet<(i32, i32)>,
     /// The entities that the client has, and the kind of each.
     pub entities: BTreeMap<i32, i32>,
+    /// What holds the lead of some of them.
+    pub links: BTreeMap<i32, i32>,
+    /// The names of some of them.
+    pub names: BTreeMap<i32, String>,
     action: i32,
     /// The number of the window that is open, or 0.
     pub window: i32,
@@ -135,6 +139,8 @@ impl TestClient {
             changes: BTreeMap::new(),
             loaded: BTreeSet::new(),
             entities: BTreeMap::new(),
+            links: BTreeMap::new(),
+            names: BTreeMap::new(),
             action: 0,
             window: 0,
         }
@@ -248,6 +254,23 @@ impl TestClient {
                 let id = p.varint().unwrap();
                 p.uuid().unwrap();
                 self.entities.insert(id, p.varint().unwrap());
+                self.links.remove(&id);
+                self.names.remove(&id);
+            }
+            SET_ENTITY_LINK => {
+                let (id, holder) = (p.i32().unwrap(), p.i32().unwrap());
+                assert!(self.entities.contains_key(&id) && p.0.is_empty());
+                self.links.insert(id, holder);
+            }
+            SET_ENTITY_DATA => {
+                // Names come in a packet of their own, as text.
+                let id = p.varint().unwrap();
+                if let Some([2, 6, 1, 8, high, low]) = p.take(6) {
+                    let name = p.take(u16::from_be_bytes([*high, *low]).into());
+                    // The format writes the rarest characters in its own way.
+                    let name = String::from_utf8_lossy(name.unwrap());
+                    self.names.insert(id, name.into_owned());
+                }
             }
             REMOVE_ENTITIES => {
                 for _ in 0..p.varint().unwrap() {

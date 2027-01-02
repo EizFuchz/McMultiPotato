@@ -31,7 +31,7 @@ use crate::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, ICE, SLIME_BLOCK, STONE, WATER},
         effect::{JUMP_BOOST, LEVITATION, SLOW_FALLING},
         item::{
-            BOW, BUCKET, CROSSBOW, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, GOAT_HORN, LILY_PAD,
+            BOW, BUCKET, CROSSBOW, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, GOAT_HORN, LEAD, LILY_PAD,
             TRIDENT,
         },
         packet::play::clientbound,
@@ -44,6 +44,7 @@ use crate::{
     inventory::{self, ARMOUR, Inventory, OTHER_HAND, RESULT, Stack, Thrown, Window},
     items::{Item, special::BLOCKS},
     later::Later,
+    leads::End,
     leaves::holds_leaves,
     loose::{BATCHES, Loose, Pile},
     mark::WideMark,
@@ -701,6 +702,7 @@ impl<'a, F: Flash> Game<'a, F> {
         self.get_off(slot);
         // The next one who opens it reports it if something can't be stored.
         let _ = self.get_up(slot).and(self.close(slot));
+        let _ = self.untie_all(End::Player(slot));
         if let Some(player) = &self.players[slot] {
             let name = player.name;
             // If that fails, the player starts at the spawn point again.
@@ -1784,6 +1786,9 @@ impl<'a, F: Flash> Game<'a, F> {
             pitch: player.pitch,
             sneaking: player.sneaking,
         };
+        if (interacts || item == LEAD) && !other_hand && self.tie_to_fence(slot, at)? {
+            return Ok(());
+        }
         if interacts {
             let was_useful = match Kind::of(self.world.block(at)) {
                 Some(kind) if kind.has_window() => return self.open(slot, at, kind),

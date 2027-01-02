@@ -60,6 +60,7 @@ pub mod horses;
 pub mod inventory;
 pub mod items;
 pub mod later;
+pub mod leads;
 pub mod leaves;
 mod locator;
 pub mod loose;

@@ -11,7 +11,7 @@ use crate::{
     charms::Spoils,
     difficulty::Difficulty,
     drowned::SOAKS,
-    edits::{Failed, Flash},
+    edits::{Chunk, Failed, Flash},
     effects::{Effects, MOST_OF_MOB},
     fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, Who, away_from, soften},
     foxes::{self, pose},
@@ -32,6 +32,7 @@ use crate::{
     horses::{Build, is_led},
     inventory::{HELMET, Stack},
     items::Item,
+    leads::Tag,
     loose::{Loose, is_beside},
     mark::Mark,
     math::{Turn, root},
@@ -691,6 +692,7 @@ pub struct Mob {
     pub health: f32,
     /// In ticks. See [`Record::age`].
     pub age: i16,
+    pub tag: Tag,
     home: Home,
     /// Ticks since it died, or 0.
     pub dying: u8,
@@ -763,6 +765,7 @@ impl Mob {
             soaked: 0,
             health: record.health,
             age: record.age,
+            tag: record.tag,
             home,
             dying: 0,
             guard: 0,
@@ -802,7 +805,12 @@ impl Mob {
             yaw: self.yaw,
             health: self.health,
             age: self.age,
+            tag: self.tag,
         }
+    }
+
+    pub(crate) fn home(&self) -> Home {
+        self.home
     }
 
     pub fn is_young(&self) -> bool {
@@ -1163,6 +1171,8 @@ pub struct Mobs {
     pub monster_limit: usize,
     pub(crate) pack: Pack,
     near: Near,
+    /// The region whose animals come now.
+    visit: Visit,
     /// Ticks until the next try to bring more animals.
     pause: u8,
     search: Search,
@@ -1175,6 +1185,15 @@ pub struct Mobs {
     pub(crate) away: Option<usize>,
 }
 
+/// How far it is with bringing the animals of a region.
+struct Visit {
+    region: Chunk,
+    /// The number of the next one.
+    next: u8,
+    /// Whether there was no space for some of them.
+    is_full: bool,
+}
+
 impl Mobs {
     pub const fn new() -> Self {
         Self {
@@ -1183,6 +1202,11 @@ impl Mobs {
             monster_limit: 0,
             pack: Pack::none(),
             near: Near::new(),
+            visit: Visit {
+                region: (0, 0),
+                next: 0,
+                is_full: false,
+            },
             pause: 0,
             search: Search::new(),
             seeker: 0,
@@ -1439,6 +1463,9 @@ impl<F: Flash> Game<'_, F> {
             const HEARD: f32 = 20.0 * 20.0;
             self.speak(mob, nearest < HEARD);
         }
+        if mob.is_tied() && mob.dying == 0 {
+            self.strain(mob, ticks)?;
+        }
         let stood = mob.motion.on_ground;
         let fallen = if is_led {
             None
@@ -1610,7 +1637,7 @@ impl<F: Flash> Game<'_, F> {
             Species::PolarBear => self.guard(mob, people),
             _ => false,
         };
-        if !is_busy {
+        if !is_busy && !self.comes_along(mob) {
             self.decide(mob, people)?;
         }
 
@@ -1712,7 +1739,7 @@ impl<F: Flash> Game<'_, F> {
         }
         let is_fox = mob.species == Species::Fox;
         let is_tempted = !is_pet && !is_fox || mob.species == Species::Cat && mob.bond.owner == 0;
-        if can(&Task::Come { slot: 0 }) && is_tempted {
+        if can(&Task::Come { slot: 0 }) && is_tempted && !mob.is_tied() {
             if mob.calm > 0 {
                 mob.calm -= 1;
             } else if let Some(person) =
@@ -1733,6 +1760,7 @@ impl<F: Flash> Game<'_, F> {
         if mob.is_young()
             && !mob.species.is_monster()
             && !is_pet
+            && !mob.is_tied()
             && !is_rabbit
             && can(&Task::Follow { parent: 0 })
             && let Some(parent) = self.parent_for(mob)
@@ -1753,6 +1781,7 @@ impl<F: Flash> Game<'_, F> {
             }
         }
         if can(&Task::Stroll)
+            && !mob.is_tied()
             && (mob.hunger > 0 || self.random.below(60) == 0 || self.is_out_of_place(mob))
         {
             return Some(Task::Stroll);
@@ -2399,6 +2428,9 @@ impl<F: Flash> Game<'_, F> {
             self.award(mob.motion.spot.exact(), points);
             self.note_kill(mob, matches!(kind, DAMAGE_ARROW | DAMAGE_TRIDENT));
         }
+        if mob.is_tied() {
+            self.untie(mob, true)?;
+        }
         let home = core::mem::replace(&mut mob.home, Home::New);
         herds::forget(&mut self.world.edits, home)?;
         Ok(true)
@@ -2622,6 +2654,9 @@ impl<F: Flash> Game<'_, F> {
         let fan = mark(&player.name);
         let at = mob.motion.spot.exact();
         let mut leftover = None;
+        if self.name_or_tie(slot, other_hand, mob)? {
+            return Ok(());
+        }
         if mob.species.is_swimmer() {
             self.scoop(slot, hand, mob);
         }
@@ -2821,26 +2856,48 @@ impl<F: Flash> Game<'_, F> {
             z: region.1 * herds::REGION + herds::REGION / 2,
         });
         let owner = owner(people, &middle);
-        let known = Region::load(&mut self.world.edits, region)?;
-        let mut has_all = true;
-        for herd in 0..herds::HERDS {
-            let herd = known.untouched(&self.world.terrain, herd);
-            for (home, mut record) in herd.into_iter().flatten() {
+        if self.mobs.visit.region != region {
+            self.mobs.visit = Visit {
+                region,
+                next: 0,
+                is_full: false,
+            };
+        }
+        /// More would take too long.
+        const AT_ONCE: usize = 4;
+        for _ in 0..AT_ONCE {
+            let next = self.mobs.visit.next.into();
+            let Some((number, home, mut record)) = self.next_missing(region, next)? else {
+                if self.mobs.visit.is_full {
+                    // Perhaps there is space later, when the player has gone somewhere else.
+                    const PAUSE: u8 = 20;
+                    self.mobs.pause = PAUSE;
+                } else {
+                    self.mobs.near.set(region, true);
+                }
+                (self.mobs.visit.next, self.mobs.visit.is_full) = (0, false);
+                break;
+            };
+            self.mobs.visit.next = number as u8 + 1;
+            if matches!(home, Home::Herd { .. }) {
                 self.lift(&mut record.spot);
-                has_all &= self.bring(people, owner, home, &record)?;
             }
-        }
-        for (home, record) in known.stored() {
-            has_all &= self.bring(people, owner, home, &record)?;
-        }
-        if has_all {
-            self.mobs.near.set(region, true);
-        } else {
-            // Perhaps there is space later, when the player has gone somewhere else.
-            const PAUSE: u8 = 20;
-            self.mobs.pause = PAUSE;
+            self.mobs.visit.is_full |= !self.bring(people, owner, home, &record)?;
         }
         Ok(())
+    }
+
+    /// The next animal of a region that isn't there. This is a function of its own, because all that
+    /// is known about a region takes a lot of the stack.
+    #[inline(never)]
+    fn next_missing(
+        &mut self,
+        region: Chunk,
+        from: usize,
+    ) -> Result<Option<(usize, Home, Record)>, Failed> {
+        let known = Region::load(&mut self.world.edits, region)?;
+        let is_there = |home| self.mobs.animals().any(|mob| mob.home == home);
+        Ok(known.next_missing(&self.world.terrain, from, is_there))
     }
 
     /// Adds an animal that lives near a player. Returns whether there was space for it.
@@ -2851,9 +2908,10 @@ impl<F: Flash> Game<'_, F> {
         home: Home,
         record: &Record,
     ) -> Result<bool, Failed> {
-        if self.mobs.animals().any(|mob| mob.home == home) {
-            return Ok(true);
-        }
+        let record = &Record {
+            tag: herds::tag_of(&mut self.world.edits, home)?,
+            ..*record
+        };
         // Pets and golems always get a place, and never lose it to others.
         let is_pet = record.is_kept();
         let is_full = self.herd_of(people, owner) >= self.mobs.limit / self.online().max(1);

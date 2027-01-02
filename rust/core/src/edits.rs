@@ -59,6 +59,8 @@ pub mod kept {
 
     /// The animals of a region, at its coordinates.
     pub const HERDS_X: i32 = 0x2000_0000;
+    /// The names and leads of these animals.
+    pub const TAGS_X: i32 = 0x3000_0000;
     /// What is in a chest or furnace, by its position.
     pub const CONTENTS_X: i32 = 0x4000_0000;
     /// What hangs on walls or stands around in a region. It has several of these chunks.

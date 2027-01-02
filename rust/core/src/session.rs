@@ -42,10 +42,12 @@ use crate::{
     goats::TOOTS,
     inventory::{CURSOR, Click, Inventory, RESULT, SLOTS, Stack, Window},
     items::Item,
+    leads::holder_of,
+    mobs::Mob,
     ornaments::KnownOrnaments,
     others::{
-        Items, KnownBoats, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES, Viewer,
-        list_player, write_pose, write_speed,
+        self, Items, KnownBoats, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES,
+        Viewer, list_player, write_pose, write_speed,
     },
     pets::mark,
     potions::{holds_potion, most_damage, read_potion},
@@ -1212,7 +1214,13 @@ impl Play {
                     mark: mark(&player.name),
                     uuid: player.uuid,
                 };
-                self.mobs.send(game.mobs, &viewer, is_visible, out);
+                let (players, ornaments) = (&*game.players, &*game.ornaments);
+                let edits = &mut game.world.edits;
+                let show_tag = |mob: &Mob, is_new: bool, out: &mut Writer| {
+                    let holder = holder_of(mob, players, ornaments);
+                    others::show_tag(mob, is_new, holder, edits, out);
+                };
+                (self.mobs).send(game.mobs, &viewer, is_visible, show_tag, out);
                 self.items.send(&player.at, game.pile, out);
                 self.orbs.send(&player.at, game.orbs, out);
             }

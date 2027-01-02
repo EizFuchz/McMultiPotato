@@ -183,7 +183,8 @@ impl<F: Flash> Game<'_, F> {
     pub(crate) fn task_of_pet(&self, mob: &Mob, people: &People) -> Option<Task> {
         const FAR: f32 = 10.0 * 10.0;
         let left = |owner: &&Person| mob.motion.spot.square_to(&owner.spot) >= FAR;
-        if mob.task.is_below(&Task::Heel) && owner_of(mob, people).filter(left).is_some() {
+        let can_heel = mob.task.is_below(&Task::Heel) && !mob.is_tied();
+        if can_heel && owner_of(mob, people).filter(left).is_some() {
             return Some(Task::Heel);
         }
         let avoid = Task::Avoid { hurries: false };

@@ -319,11 +319,13 @@ fn chicks_come_out_of_eggs() {
         (BROWN_EGG, Climate::Warm),
         (BLUE_EGG, Climate::Cold),
     ] {
-        let mut chicks = 0;
+        // Some of them even have four chicks.
+        let mut full = 0;
         let mut thrown = 0;
-        while chicks < 3 {
+        while full < 3 {
             thrown += 1;
-            assert!(thrown < 120, "only {chicks} chicks");
+            assert!(thrown < 120, "only {full} eggs with chicks");
+            let before = known.len();
             site.give(HAND, egg, 16);
             site.client.use_item(0.0, 0.0);
             let packets = site.client.wait(4);
@@ -345,8 +347,8 @@ fn chicks_come_out_of_eggs() {
                 assert_eq!(mob.species, Species::Chicken);
                 assert!(mob.is_young());
                 assert_eq!(mob.coat.climate, climate);
-                chicks += 1;
             }
+            full += usize::from(known.len() > before);
         }
         assert!(thrown > 3, "{thrown}");
     }

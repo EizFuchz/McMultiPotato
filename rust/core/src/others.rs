@@ -7,6 +7,7 @@ use crate::{
     bytes::{Put, Writer},
     clouds,
     drowned::SHAKES,
+    edits::{Edits, Flash},
     effects,
     experience::{MAX_ORBS, Orb, Orbs},
     extras::LOADED,
@@ -962,9 +963,11 @@ impl KnownMobs {
         mobs: &Mobs,
         viewer: &Viewer,
         is_visible: impl Fn(Pos) -> bool,
+        mut show_tag: impl FnMut(&Mob, bool, &mut Writer),
         out: &mut Writer,
     ) {
-        const SPACE: usize = 192;
+        /// A name needs up to 80 bytes, and a lead 10.
+        const SPACE: usize = 288;
         for (known, mob) in self.known.iter_mut().zip(mobs.list()) {
             if out.space() < SPACE {
                 return;
@@ -989,16 +992,49 @@ impl KnownMobs {
                 add_entity(mob.id.into(), kind, &at, [0.0; 3], directions, 0, out);
                 show_looks(mob, viewer, out);
                 show_gear(mob.id.into(), [0; 6], mob.gear.items(), out);
+                show_tag(mob, true, out);
             } else {
                 if known.1 != now.1 {
                     move_mob(mob, now.1.wrapping_sub(known.1) == 1, out);
                 }
                 if known.2 != now.2 {
                     show_looks(mob, viewer, out);
+                    show_tag(mob, false, out);
                 }
             }
             *known = now;
         }
+    }
+}
+
+/// Shows the name of an animal or monster, and what it is tied to. `holder` is the number of that
+/// entity, or 0.
+#[inline(never)]
+pub(crate) fn show_tag<F: Flash>(
+    mob: &Mob,
+    is_new: bool,
+    holder: i32,
+    edits: &mut Edits<'_, F>,
+    out: &mut Writer,
+) {
+    const NAME: [u8; 2] = [2, 6];
+    if mob.tag.name != 0 {
+        let extra = edits.extra(mob.tag.label());
+        out.packet(true, |p| {
+            p.varint(SET_ENTITY_DATA);
+            p.varint(mob.id.into());
+            p.put(&NAME);
+            p.bool(true); // there is one
+            p.text(&[extra.name()]);
+            p.u8(0xFF); // the end
+        });
+    }
+    if holder != 0 || !is_new {
+        out.packet(true, |p| {
+            p.varint(SET_ENTITY_LINK);
+            p.i32(mob.id.into());
+            p.i32(holder);
+        });
     }
 }
 

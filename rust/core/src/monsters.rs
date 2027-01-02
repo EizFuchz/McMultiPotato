@@ -23,6 +23,7 @@ use crate::{
     herds::{Climate, Coat, NEW_BORN, Record, Species},
     horses::Build,
     inventory::Stack,
+    leads::Tag,
     math::{Turn, root},
     mining::Breaker,
     mobs::{DEATH, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
@@ -997,6 +998,7 @@ impl<F: Flash> Game<'_, F> {
             yaw: Turn(self.random.below(1 << 16) as u16),
             health: species.traits().health * more_health,
             age: if is_young { NEW_BORN } else { 0 },
+            tag: Tag::default(),
         };
         self.add(place, &record, crate::herds::Home::New);
         let (difficulty, special) = (self.clock.difficulty, self.clock.special());
