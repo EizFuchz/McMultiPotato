@@ -54,6 +54,7 @@ pub mod goats;
 pub mod golems;
 pub mod growing;
 pub mod herds;
+mod holders;
 pub mod hoppers;
 pub mod horses;
 pub mod inventory;
@@ -100,6 +101,7 @@ pub mod generated {
     pub use mc_land::ids;
 
     pub mod blocks;
+    pub mod discs;
     pub mod enchantments;
     pub mod feats;
     pub mod items;

@@ -62,6 +62,11 @@ pub enum Kind {
     BlastFurnace,
     Smoker,
     BrewingStand,
+    Jukebox,
+    /// A chiseled one.
+    Bookshelf,
+    /// A decorated one.
+    Pot,
 }
 
 impl Kind {
@@ -81,6 +86,9 @@ impl Kind {
             block::BLAST_FURNACE => Self::BlastFurnace,
             block::SMOKER => Self::Smoker,
             block::BREWING_STAND => Self::BrewingStand,
+            block::JUKEBOX => Self::Jukebox,
+            block::CHISELED_BOOKSHELF => Self::Bookshelf,
+            block::DECORATED_POT => Self::Pot,
             _ if block.get(state, Property::Chest).is_some() => Self::Chest,
             _ => return None,
         })
@@ -116,6 +124,11 @@ impl Kind {
                 | Self::Grindstone
                 | Self::EnchantingTable
         )
+    }
+
+    /// Whether clicks open a window. See [`holders`](crate::holders) for the others.
+    pub fn has_window(self) -> bool {
+        !matches!(self, Self::Jukebox | Self::Bookshelf | Self::Pot)
     }
 
     /// Whether the block has a lid that needs space above.
@@ -228,6 +241,8 @@ impl Opened {
             Kind::BlastFurnace => (MENU_BLAST_FURNACE, "container.blast_furnace"),
             Kind::Smoker => (MENU_SMOKER, "container.smoker"),
             Kind::BrewingStand => (MENU_BREWING_STAND, "container.brewing"),
+            // Nobody can open these.
+            Kind::Jukebox | Kind::Bookshelf | Kind::Pot => (MENU_HOPPER, ""),
         }
     }
 

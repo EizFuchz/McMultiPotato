@@ -47,6 +47,11 @@ const BUSY: &[u16] = &[
     GLOW_ITEM_FRAME,
     PAINTING,
     ARMOR_STAND,
+    JUKEBOX,
+    MUSIC_DISC_CAT,
+    CHISELED_BOOKSHELF,
+    BOOK,
+    DECORATED_POT,
     WATER_BUCKET,
     LAVA_BUCKET,
     BUCKET,
@@ -397,7 +402,37 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(23) {
+        match self.random.below(24) {
+            23 => {
+                // Something that holds things between two hoppers, and a player who uses it too.
+                let (x, y, z) = ground;
+                let (holder, item, face) = self.one_of(&[
+                    (JUKEBOX, MUSIC_DISC_11, 1),
+                    (JUKEBOX, MUSIC_DISC_WAIT, 3),
+                    (CHISELED_BOOKSHELF, BOOK, 3),
+                    (CHISELED_BOOKSHELF, ENCHANTED_BOOK, 2),
+                    (DECORATED_POT, EGG, 4),
+                ]);
+                let at = (x, y + 2, z);
+                let use_it = [UseSide(at, face), Wait, Wait];
+                let end = match self.random.below(4) {
+                    0 => [Hold(IRON_AXE), Dig(START_DIGGING, at), Dig(FINISH, at)],
+                    1 => [Hold(TNT), UseOn((x + 1, y, z)), Hold(FLINT_AND_STEEL)],
+                    2 => [Hold(SNOWBALL), Use(20.0), Use(30.0)],
+                    _ => [Hold(item), UseOn((x, y + 3, z)), Click],
+                };
+                [
+                    &[Hold(HOPPER), UseOn(ground), Sneak(true), Hold(holder)][..],
+                    &[UseOn((x, y + 1, z)), Hold(HOPPER), UseOn(at), Sneak(false)],
+                    &[Hold(item)],
+                    &[use_it; 3].concat(),
+                    &[Say("gamemode survival")],
+                    &end,
+                    &[UseOn((x + 1, y + 1, z)), Wait, Wait],
+                    &vec![Wait; wait],
+                ]
+                .concat()
+            }
             22 => {
                 // A post with frames and paintings on it, and a stand that gets dressed.
                 let (x, y, z) = ground;

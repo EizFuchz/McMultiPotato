@@ -2372,6 +2372,26 @@ impl<F: Flash> Game<'_, F> {
         mob.task = Task::Nothing;
         self.tell(mob.id, event::DEATH);
         self.mourn(mob);
+        if mob.species == Species::Creeper
+            && by.is_some_and(|foe| matches!(&foe.who, Who::Monster(other) if other.is_archer()))
+        {
+            const DISCS: [u16; 12] = [
+                MUSIC_DISC_13,
+                MUSIC_DISC_CAT,
+                MUSIC_DISC_BLOCKS,
+                MUSIC_DISC_CHIRP,
+                MUSIC_DISC_FAR,
+                MUSIC_DISC_MALL,
+                MUSIC_DISC_MELLOHI,
+                MUSIC_DISC_STAL,
+                MUSIC_DISC_STRAD,
+                MUSIC_DISC_WARD,
+                MUSIC_DISC_11,
+                MUSIC_DISC_WAIT,
+            ];
+            let disc = DISCS[self.random.below(DISCS.len() as u32) as usize];
+            self.toss(&mob.motion.spot, Stack::one(disc));
+        }
         let spoils = self.spoils(by, kind);
         self.leave_things(mob, spoils);
         if mob.credit > 0 {

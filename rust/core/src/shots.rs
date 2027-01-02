@@ -513,6 +513,7 @@ impl<F: Flash> Game<'_, F> {
         if let Some((free, at)) = block {
             let state = self.world.block(at);
             self.note_hit(shot, way.map(|c| c * free), state);
+            self.shatter(shot, at)?;
         }
         if self.shoot_down(shot, block)? && !is_trident {
             return Ok(false);
@@ -579,6 +580,17 @@ impl<F: Flash> Game<'_, F> {
             hit[i] = Some(target);
         }
         Ok(Flight::Free)
+    }
+
+    /// Whether something that flies may break what it hits, such as pots and frames. What monsters
+    /// shoot only does that if they may change the world at all.
+    pub(crate) fn may_break(&self, shot: &Shot) -> bool {
+        let is_hard = matches!(
+            shot.kind,
+            Kind::Arrow | Kind::Trident { .. } | Kind::Snowball | Kind::Egg(_)
+        );
+        let mut players = self.players.iter().flatten();
+        is_hard && (self.clock.mob_griefing || players.any(|player| player.id == shot.by.into()))
     }
 
     /// Whether something is still around a shot that is stuck.

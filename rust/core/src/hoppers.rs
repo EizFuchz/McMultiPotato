@@ -14,6 +14,7 @@ use crate::{
         item::{BONE_MEAL, BUCKET, GLASS_BOTTLE, WATER_BUCKET},
     },
     growing::is_near,
+    holders::BOOKS,
     inventory::Stack,
     items::Item,
     mark::Mark,
@@ -101,6 +102,8 @@ struct Vessel {
 fn slots_of(kind: Kind) -> usize {
     match kind {
         Kind::Hopper => SLOTS,
+        Kind::Jukebox | Kind::Pot => 1,
+        Kind::Bookshelf => BOOKS,
         kind if kind.works() => kind.slots(),
         _ => CHEST_SLOTS,
     }
@@ -135,7 +138,7 @@ impl Vessel {
                     slot == FUEL && (burns || one.item == BUCKET && old.item != BUCKET)
                 }
             },
-            _ => true,
+            kind => kind.has_window() || kind.takes(one, old),
         };
         (0..self.slots()).find(|&slot| {
             let old = self.get(slot);
@@ -326,6 +329,11 @@ impl<F: Flash> Game<'_, F> {
             (_, Some(other)) if slot >= CHEST_SLOTS => other,
             (at, _) => at,
         };
+        if !vessel.kind.has_window() {
+            return self
+                .fill_holder(at, vessel.kind, slot, stack)
+                .map(|()| true);
+        }
         let edits = &mut self.world.edits;
         (self.containers).poke(edits, at, vessel.kind, slot % CHEST_SLOTS, stack)
     }

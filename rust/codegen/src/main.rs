@@ -10,6 +10,7 @@
 //! Then run `cargo run -p codegen` in `rust/`.
 
 mod blocks;
+mod discs;
 mod enchantments;
 mod feats;
 mod paintings;
@@ -97,6 +98,10 @@ const SOUNDS: &[&str] = &[
     "block.cherry_wood_button.click_on",
     "block.chest.close",
     "block.chest.open",
+    "block.chiseled_bookshelf.insert",
+    "block.chiseled_bookshelf.insert.enchanted",
+    "block.chiseled_bookshelf.pickup",
+    "block.chiseled_bookshelf.pickup.enchanted",
     "block.composter.empty",
     "block.composter.ready",
     "block.copper_chest.close",
@@ -105,6 +110,8 @@ const SOUNDS: &[&str] = &[
     "block.copper_chest_oxidized.open",
     "block.copper_chest_weathered.close",
     "block.copper_chest_weathered.open",
+    "block.decorated_pot.insert",
+    "block.decorated_pot.insert_fail",
     "block.ender_chest.close",
     "block.ender_chest.open",
     "block.hanging_sign.waxed_interact_fail",
@@ -338,6 +345,8 @@ fn main() -> Result<()> {
     fs::write(out.join("feats.rs"), feats::feats(&data, &built_in)?)?;
     let enchantments = enchantments::enchantments(&reports, &data, &synchronized, &built_in)?;
     fs::write(out.join("enchantments.rs"), enchantments)?;
+    let songs = discs::discs(&data, &synchronized, &built_in)?;
+    fs::write(out.join("discs.rs"), songs)?;
     let sizes = paintings::paintings(&data, &synchronized)?;
     fs::write(out.join("paintings.rs"), sizes)?;
     let configuration = configuration(&packets, &data, &synchronized, &built_in)?;
@@ -685,6 +694,7 @@ fn ids(
         ("PARTICLE_EXPLOSION", "particle_type", "explosion_emitter"),
         ("PARTICLE_FISHING", "particle_type", "fishing"),
         ("PARTICLE_GUST", "particle_type", "gust_emitter_large"),
+        ("PARTICLE_NOTE", "particle_type", "note"),
         ("PARTICLE_POOF", "particle_type", "poof"),
         ("PARTICLE_SMOKE", "particle_type", "smoke"),
         ("PARTICLE_SOUL", "particle_type", "soul"),

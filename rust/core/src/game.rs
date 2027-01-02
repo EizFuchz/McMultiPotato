@@ -39,6 +39,7 @@ use crate::{
     },
     goats::TOOTS,
     growing::{Growth, is_near},
+    holders::{Songs, when_broken},
     hoppers::{Hoppers, is_hopper},
     inventory::{self, ARMOUR, Inventory, OTHER_HAND, RESULT, Stack, Thrown, Window},
     items::{Item, special::BLOCKS},
@@ -340,6 +341,7 @@ pub struct Parts {
     hoppers: Hoppers,
     fires: Fires,
     later: Later,
+    songs: Songs,
 }
 
 impl Parts {
@@ -362,6 +364,7 @@ impl Parts {
             hoppers: Hoppers::new(),
             fires: Fires::new(),
             later: Later::new(),
+            songs: Songs::new(),
         }
     }
 }
@@ -399,6 +402,7 @@ pub struct Game<'a, F> {
     pub hoppers: &'a mut Hoppers,
     pub(crate) fires: &'a mut Fires,
     pub(crate) later: &'a mut Later,
+    pub(crate) songs: &'a mut Songs,
     pub(crate) sleepers: Sleepers,
     pub(crate) bolt: Option<Bolt>,
     last_id: i32,
@@ -430,6 +434,7 @@ impl<'a, F: Flash> Game<'a, F> {
             hoppers,
             fires,
             later,
+            songs,
         } = parts;
         // They are empty memory until now.
         area.forget();
@@ -467,6 +472,7 @@ impl<'a, F: Flash> Game<'a, F> {
             hoppers,
             fires,
             later,
+            songs,
             sleepers: Sleepers::default(),
             bolt: None,
             last_id: 0,
@@ -775,6 +781,7 @@ impl<'a, F: Flash> Game<'a, F> {
         result = result.and(self.sleep());
         result = result.and(self.let_fall()).and(self.burn());
         result = result.and(self.move_items());
+        self.go_on_playing();
         result = result.and(self.cook()).and(self.go_on());
         result = result.and(self.go_on_burning());
         result = result.and(self.flow());
@@ -1227,6 +1234,9 @@ impl<'a, F: Flash> Game<'a, F> {
             }
         }
         let (stacks, earned) = (self.containers).clear(&mut self.world.edits, at, kind)?;
+        if kind == Kind::Jukebox && !stacks[0].is_empty() {
+            self.stop_song(at);
+        }
         for stack in stacks {
             if !stack.is_empty() {
                 self.drop_from(at, stack);
@@ -1632,6 +1642,11 @@ impl<'a, F: Flash> Game<'a, F> {
         if state == AIR {
             return Ok(());
         }
+        let (whole, by) = (state, self.breaker(slot));
+        let state = when_broken(whole, by);
+        if state != whole {
+            self.set(at, state)?;
+        }
         let changes = self.plan(|draft| draft.remove(at));
         const BLOCK_BREAKS: i32 = 2001;
         match blocks::is_fire(state) {
@@ -1646,7 +1661,6 @@ impl<'a, F: Flash> Game<'a, F> {
         };
         let hand = player.inventory.hand(false);
         player.body.exhaust(0.005);
-        let by = self.breaker(slot);
         if Block::of(state).hardness > 0 {
             self.wear(slot, hand, Item::of(by.item).tool().wear);
         }
@@ -1771,10 +1785,12 @@ impl<'a, F: Flash> Game<'a, F> {
             sneaking: player.sneaking,
         };
         if interacts {
-            if let Some(kind) = Kind::of(self.world.block(at)) {
-                return self.open(slot, at, kind);
-            }
-            if self.use_block(slot, hand, item, &click)? || self.flip(&click)? {
+            let was_useful = match Kind::of(self.world.block(at)) {
+                Some(kind) if kind.has_window() => return self.open(slot, at, kind),
+                Some(kind) => self.use_holder(slot, hand, kind, &click)?,
+                None => self.use_block(slot, hand, item, &click)? || self.flip(&click)?,
+            };
+            if was_useful {
                 return Ok(());
             }
         }
@@ -1984,13 +2000,24 @@ impl<'a, F: Flash> Game<'a, F> {
 
     /// Lets clients see and hear one of the things that they know by a number.
     pub(crate) fn event(&mut self, from: Option<usize>, event: i32, at: Pos, data: i32) {
-        self.news.publish(from, |p| {
-            p.varint(clientbound::LEVEL_EVENT);
-            p.i32(event);
-            p.i64(pack(at));
-            p.i32(data);
-            p.bool(false); // only for those who are near
-        });
+        (self.news).publish(from, |p| write_event(p, event, at, data));
+    }
+
+    /// The same for those who are close enough to hear it, like in the original game. That matters
+    /// for music, because clients also tell which song plays.
+    pub(crate) fn event_near(&mut self, event: i32, at: Pos, data: i32) {
+        const NEAR: f64 = 64.0;
+        let corner = [at.x, at.y, at.z].map(f64::from);
+        let mut deaf = 0;
+        for (slot, player) in self.players.iter().enumerate() {
+            let is_near = player.as_ref().is_some_and(|player| {
+                let ways = player.at.iter().zip(corner).map(|(a, b)| (a - b) * (a - b));
+                ways.sum::<f64>() < NEAR * NEAR
+            });
+            deaf |= u8::from(!is_near) << slot;
+        }
+        self.news
+            .publish_except(deaf, |p| write_event(p, event, at, data));
     }
 
     /// Shows everyone a block, without changing it in the world.
@@ -2006,6 +2033,15 @@ impl<'a, F: Flash> Game<'a, F> {
 /// The group of sounds that blocks make. Players can choose how loud each group is.
 const FROM_BLOCKS: i32 = 4;
 const ANVIL_USED: i32 = 1030;
+
+/// Writes the packet about something that clients show and play on their own.
+fn write_event(p: &mut Writer, event: i32, at: Pos, data: i32) {
+    p.varint(clientbound::LEVEL_EVENT);
+    p.i32(event);
+    p.i64(pack(at));
+    p.i32(data);
+    p.bool(false); // only for those who are near
+}
 
 /// Writes the packet that plays a sound.
 pub(crate) fn write_sound(
@@ -2094,7 +2130,7 @@ const NEWS_HEAD: usize = 3;
 /// Enough for a chat message of 256 characters.
 pub(crate) const LONGEST_NEWS: usize = 860;
 /// Stands for a packet that nobody is excluded from.
-const NOBODY: u8 = u8::MAX;
+const _: () = assert!(MAX_PLAYERS <= u8::BITS as usize, "one bit for each");
 
 /// Some news were overwritten before they were read.
 #[derive(Debug, PartialEq, Eq)]
@@ -2115,9 +2151,14 @@ impl News {
 
     /// Adds a packet for everyone, except for the player it is `from`.
     pub fn publish(&mut self, from: Option<usize>, contents: impl FnOnce(&mut Writer)) {
+        self.publish_except(from.map_or(0, |slot| 1 << slot), contents);
+    }
+
+    /// Adds a packet for everyone who doesn't have a bit in `deaf`.
+    fn publish_except(&mut self, deaf: u8, contents: impl FnOnce(&mut Writer)) {
         let mut bytes = [0; LONGEST_NEWS];
         let mut out = Writer::new(&mut bytes);
-        out.u8(from.map_or(NOBODY, |slot| slot as u8));
+        out.u8(deaf);
         out.u16(0);
         out.packet(true, contents);
         if out.overflowed() {
@@ -2141,7 +2182,7 @@ impl News {
         while *position != self.end {
             let byte = |i: usize| self.bytes[(*position as usize).wrapping_add(i) % NEWS_BYTES];
             let len = usize::from(u16::from_be_bytes([byte(1), byte(2)]));
-            if byte(0) != slot as u8 {
+            if byte(0) >> slot & 1 == 0 {
                 if len > out.space() {
                     break;
                 }

@@ -3481,6 +3481,7 @@ pub mod registry {
     pub const PARTICLE_EXPLOSION: i32 = 29;
     pub const PARTICLE_FISHING: i32 = 38;
     pub const PARTICLE_GUST: i32 = 33;
+    pub const PARTICLE_NOTE: i32 = 68;
     pub const PARTICLE_POOF: i32 = 69;
     pub const PARTICLE_SMOKE: i32 = 72;
     pub const PARTICLE_SOUL: i32 = 51;
@@ -3512,6 +3513,10 @@ pub mod registry {
     pub const SOUND_CHERRY_WOOD_BUTTON_CLICK_ON: i32 = 342;
     pub const SOUND_CHEST_CLOSE: i32 = 347;
     pub const SOUND_CHEST_OPEN: i32 = 349;
+    pub const SOUND_CHISELED_BOOKSHELF_INSERT: i32 = 365;
+    pub const SOUND_CHISELED_BOOKSHELF_INSERT_ENCHANTED: i32 = 366;
+    pub const SOUND_CHISELED_BOOKSHELF_PICKUP: i32 = 368;
+    pub const SOUND_CHISELED_BOOKSHELF_PICKUP_ENCHANTED: i32 = 369;
     pub const SOUND_COMPOSTER_EMPTY: i32 = 384;
     pub const SOUND_COMPOSTER_READY: i32 = 387;
     pub const SOUND_COPPER_CHEST_CLOSE: i32 = 405;
@@ -3520,6 +3525,8 @@ pub mod registry {
     pub const SOUND_COPPER_CHEST_OXIDIZED_OPEN: i32 = 410;
     pub const SOUND_COPPER_CHEST_WEATHERED_CLOSE: i32 = 407;
     pub const SOUND_COPPER_CHEST_WEATHERED_OPEN: i32 = 408;
+    pub const SOUND_DECORATED_POT_INSERT: i32 = 500;
+    pub const SOUND_DECORATED_POT_INSERT_FAIL: i32 = 501;
     pub const SOUND_ENDER_CHEST_CLOSE: i32 = 587;
     pub const SOUND_ENDER_CHEST_OPEN: i32 = 588;
     pub const SOUND_HANGING_SIGN_WAXED_INTERACT_FAIL: i32 = 1759;

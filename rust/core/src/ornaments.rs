@@ -901,14 +901,7 @@ impl<F: Flash> Game<'_, F> {
         block: Option<(f32, Pos)>,
     ) -> Result<bool, Failed> {
         let is_sharp = matches!(shot.kind, ShotKind::Arrow | ShotKind::Trident { .. });
-        let is_hard = is_sharp || matches!(shot.kind, ShotKind::Snowball | ShotKind::Egg(_));
-        let may = self.clock.mob_griefing
-            || self
-                .players
-                .iter()
-                .flatten()
-                .any(|player| player.id == shot.by.into());
-        if !is_hard || !may || self.ornaments.list().next().is_none() {
+        if !self.may_break(shot) || self.ornaments.list().next().is_none() {
             return Ok(false);
         }
         let free = block.map_or(1.0, |(free, _)| free);

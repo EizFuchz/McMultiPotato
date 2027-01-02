@@ -665,8 +665,13 @@ impl<'a> Survival<'a> {
                     rows.push(plain);
                 }
             }
-            // A broken decorated pot, which can't happen here.
-            Some("dynamic") => {}
+            // The pieces of a decorated pot. All of them are bricks, because there are no sherds.
+            Some("dynamic") => rows.push(Row {
+                item: self.item("minecraft:brick")?,
+                least: 4,
+                condition,
+                ..Row::default()
+            }),
             other => return Err(format!("unknown entry {other:?}").into()),
         }
         Ok(())

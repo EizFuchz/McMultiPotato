@@ -18,14 +18,14 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, advancements, item frames, paintings, and armour stands. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, advancements, item frames, paintings, armour stands, jukeboxes, chiseled bookshelves, and decorated pots. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 50 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 45 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -358,6 +358,18 @@ Up to 64 around all players are shown at the same time, the nearest ones first. 
 8 new tests check this, and the random games use all of it now: 160 more of them, 12 hours of playing, ended without a mistake. On board 1, two simulated players hung up frames and a painting, dressed a stand, broke some of it again, and found the rest as they had left it after a restart with another firmware. The original client's own code reads everything that was recorded there. It takes 15 KB of the firmware. Nobody has looked at it with a real client yet.
 
 What is missing: stands don't burn, and they land at once instead of falling visibly.
+
+**Jukeboxes, chiseled bookshelves and decorated pots** (`rust/core/src/holders.rs`):
+
+- **Jukeboxes** play all 22 music discs for everyone within 64 blocks, and show notes. Another click takes the disc out, and so does breaking the jukebox.
+- **Creepers leave a disc** if the arrow of a skeleton, stray or parched kills them, one of the 12 that the original has for that.
+- **Chiseled bookshelves** hold six books, each in the place that a player clicks at. Enchanted ones keep their enchantments.
+- **Decorated pots** take up to a stack of one kind of thing, one with each click. By hand they stay whole. Tools, arrows, snowballs, eggs and tridents break them into bricks.
+- **Hoppers fill and empty all three**, and everything in them stays after a restart. Only a song that plays stops then.
+
+6 new tests check this. 240 more random games, 13 hours of playing, ended without a mistake. On board 1, two simulated players heard the same, and found everything again after a restart. The original client's own code reads everything that was recorded there. It takes 4.5 KB of the firmware. Nobody has looked at it with a real client yet.
+
+What is missing: pots can't be crafted with sherds yet, so they all look the same.
 
 **Nearly all trees grow** (`rust/core/src/trees.rs`):
 
@@ -1412,7 +1424,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,201 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,235 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 
