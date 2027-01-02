@@ -10,7 +10,7 @@ use common::{
 };
 use mc_core::{
     bytes::{Put, Reader},
-    crafting::{Mended, cuts, mend, repair},
+    crafting::{cuts, repair},
     generated::ids::{
         block,
         item::{self, *},
@@ -18,6 +18,7 @@ use mc_core::{
         registry::*,
     },
     inventory::{CURSOR, RESULT, Stack},
+    tables,
 };
 
 const UP: i32 = 1;
@@ -193,12 +194,13 @@ fn events(packets: &[Packet]) -> Vec<i32> {
 fn anvils_know_what_mends() {
     let ingots = |count| Stack::new(IRON_INGOT.into(), count);
     let worn = |damage| used(IRON_PICKAXE, damage);
-    let mended = |damage, levels, used| {
-        Some(Mended {
-            result: worn(damage),
-            levels,
-            used,
-        })
+    let mended = |damage, levels: u16, used: u8| Some((worn(damage), levels, used));
+    let site = Site::new();
+    let forge = |first, second| {
+        let edits = &mut site.game.borrow_mut().world.edits;
+        let work = tables::forge(edits, [first, second], "", false)?;
+        assert_eq!(work.extra.repair_cost, 1);
+        Some((work.result, work.cost, work.used))
     };
     let cases = [
         // Each ingot is good for a quarter.
@@ -220,10 +222,10 @@ fn anvils_know_what_mends() {
         (Stack::one(STICK), Stack::one(STICK), None),
     ];
     for (first, second, expected) in cases {
-        assert_eq!(mend(&grid(first, second)), expected, "{first:?} {second:?}");
+        assert_eq!(forge(first, second), expected, "{first:?} {second:?}");
     }
-    let shield = mend(&grid(used(SHIELD, 300), Stack::one(BIRCH_PLANKS)));
-    assert_eq!(shield.unwrap().result.damage, 300 - 84);
+    let shield = forge(used(SHIELD, 300), Stack::one(BIRCH_PLANKS));
+    assert_eq!(shield.unwrap().0.damage, 300 - 84);
     // A grindstone only adds 5%.
     assert_eq!(repair(&grid(worn(200), worn(100))), worn(38));
 }

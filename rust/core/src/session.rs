@@ -17,9 +17,10 @@ use crate::{
     bytes::{Put, Reader, Text, Writer},
     campfires::Campfires,
     commands::{self, write_commands},
-    edits::{Failed, Flash, place},
+    edits::{Edits, Failed, Flash, place},
     effects::Effects,
     experience::Experience,
+    extras::{self, Extra},
     feats::Notebook,
     fighting::DISARMED,
     game::{Game, MAX_PLAYERS, Mode, Name, Player, chat_message, pack, unpack},
@@ -33,7 +34,7 @@ use crate::{
             registry::{self, ATTRIBUTE_ARMOR, ATTRIBUTE_ATTACK_SPEED, ATTRIBUTE_MOVEMENT_SPEED},
         },
     },
-    inventory::{CURSOR, Click, Inventory, SLOTS, Stack, Window},
+    inventory::{CURSOR, Click, Inventory, RESULT, SLOTS, Stack, Window},
     items::Item,
     others::{
         Items, KnownBoats, KnownFalling, KnownMobs, KnownOrbs, KnownShots, Others, USES, Viewer,
@@ -42,7 +43,7 @@ use crate::{
     pets::mark,
     potions::{holds_potion, most_damage, read_potion},
     signs::Sign,
-    varint,
+    tables, varint,
     world::World,
 };
 
@@ -171,6 +172,9 @@ impl Session {
     ) -> Output {
         self.client.pass_time(now, game);
         let mut out = Writer::new(buffer);
+        if let Some(Reply::Join) = self.client.reply {
+            self.client.join(game, &mut out);
+        }
         let output = self.client.send(now, game, &mut out);
         if out.overflowed() {
             debug_assert!(false, "the send buffer is too small");
@@ -435,6 +439,9 @@ impl Client {
 
     #[inline(never)]
     fn send<F: Flash>(&mut self, now: u64, game: &mut Game<F>, out: &mut Writer) -> Output {
+        if !out.is_empty() {
+            return Output::Buffer(out.len()); // from `join`
+        }
         if self.closing {
             return Output::Close;
         }
@@ -448,20 +455,6 @@ impl Client {
         match self.reply.take() {
             Some(Reply::Configuration) => return Output::Static(CONFIGURATION),
             Some(Reply::Recipes) => return Output::Static(RECIPES),
-            Some(Reply::Join) => {
-                let news = game.news.now(); // includes that this player has joined
-                if let Some(slot) = game.join(&self.name, self.uuid) {
-                    write_join(slot, game, out);
-                    self.start_play(slot, news, game);
-                    self.reply = Some(Reply::Recipes);
-                } else {
-                    out.packet(true, |p| {
-                        p.varint(packet::play::clientbound::DISCONNECT);
-                        p.text(&["The server is full"]);
-                    });
-                    self.closing = true;
-                }
-            }
             Some(Reply::LoginSuccess) if !game.welcomes(&self.name) => {
                 out.packet(false, |p| {
                     p.varint(packet::login::clientbound::LOGIN_DISCONNECT);
@@ -497,6 +490,25 @@ impl Client {
         match out.len() {
             0 => Output::Idle,
             n => Output::Buffer(n),
+        }
+    }
+
+    /// Lets a player into the game. On its own, because that stores someone with the same name first,
+    /// which needs a lot of the stack.
+    #[inline(never)]
+    fn join<F: Flash>(&mut self, game: &mut Game<F>, out: &mut Writer) {
+        let news = game.news.now(); // includes that this player has joined
+        if let Some(slot) = game.join(&self.name, self.uuid) {
+            write_join(slot, game, out);
+            self.start_play(slot, news, game);
+            self.reply = Some(Reply::Recipes);
+        } else {
+            out.packet(true, |p| {
+                p.varint(packet::play::clientbound::DISCONNECT);
+                p.text(&["The server is full"]);
+            });
+            self.reply = None;
+            self.closing = true;
         }
     }
 
@@ -553,7 +565,7 @@ impl Client {
                     p.put(&self.uuid); // identifies the session
                 });
             }
-            Reply::Join | Reply::Configuration | Reply::Recipes => unreachable!("handled by `send`"),
+            Reply::Join | Reply::Configuration | Reply::Recipes => unreachable!("handled before"),
         }
     }
 }
@@ -870,9 +882,11 @@ impl Play {
                     && !player.has_new_window
                     && let Ok(choice) = usize::try_from(button)
                 {
-                    game.choose(self.slot, choice);
+                    let result = game.choose(self.slot, choice);
+                    self.failed = result.err().or(self.failed.take());
                 }
             }
+            RENAME_ITEM => game.rename(self.slot, packet.string()?),
             PLACE_RECIPE => {
                 let (window, number) = (packet.varint()?, packet.varint()?);
                 let all = packet.u8()? != 0;
@@ -910,7 +924,14 @@ impl Play {
             SET_CARRIED_ITEM => player.inventory.select(packet.i16()?.into()),
             SET_CREATIVE_MODE_SLOT if creative => {
                 let slot = packet.i16()?;
-                let stack = read_stack(&mut packet)?;
+                let (stack, extra) = read_stack(&mut packet)?;
+                let stack = match game.world.edits.with_extra(stack, &extra) {
+                    Ok(special) => special.unwrap_or(stack),
+                    Err(failed) => {
+                        self.failed = Some(failed);
+                        stack
+                    }
+                };
                 if slot >= 0 {
                     player.inventory.set(slot.into(), stack);
                 } else {
@@ -983,7 +1004,8 @@ impl Play {
         if let Some(click) = click
             && (slot >= 0 || slot == BESIDE)
         {
-            game.click_slot(self.slot, usize::try_from(slot).ok(), click);
+            let result = game.click_slot(self.slot, usize::try_from(slot).ok(), click);
+            self.failed = result.err().or(self.failed.take());
         }
         // The client has guessed what changed. Only what it got wrong has to be sent.
         let inventory = &mut game.players[self.slot].as_mut()?.inventory;
@@ -1112,13 +1134,12 @@ impl Play {
             }
             self.show_body(player, out);
             self.show_window(player, out);
-            self.show_inventory(&mut player.inventory, out);
+            self.show_inventory(&mut player.inventory, &mut game.world.edits, out);
             let opened = player.opened.as_ref();
             if let Some(progress) = opened.and_then(|opened| game.containers.progress(opened)) {
-                self.window.show_progress(progress, false, out);
-            } else if opened.is_some_and(|opened| opened.kind == crate::containers::Kind::Anvil) {
-                let levels = [player.inventory.cost, 0, 0, 0];
-                self.window.show_progress(levels, true, out);
+                self.window.show_progress(progress, out);
+            } else {
+                self.window.show_offers(player, out);
             }
             self.falling.send(&player.at, &game.falling, out);
             let (own, others) = (player.id, &self.others);
@@ -1331,7 +1352,12 @@ impl Play {
     }
 
     /// Tells the client what changed in its inventory.
-    fn show_inventory(&mut self, inventory: &mut Inventory, out: &mut Writer) {
+    fn show_inventory<F: Flash>(
+        &mut self,
+        inventory: &mut Inventory,
+        edits: &mut Edits<F>,
+        out: &mut Writer,
+    ) {
         use packet::play::clientbound::*;
         let window = inventory.window;
         if core::mem::take(&mut self.new_selection) {
@@ -1344,6 +1370,11 @@ impl Play {
         while new != 0 {
             let place = new.trailing_zeros() as usize;
             new &= new - 1;
+            let stack = inventory.get(place);
+            let extra = match place == RESULT && inventory.is_preview() {
+                true => tables::work(inventory, edits).map_or(Extra::default(), |work| work.extra),
+                false => edits.extra(stack),
+            };
             // What the open window doesn't show is still in the inventory.
             let (window, slot) = match window.slot(place) {
                 Some(slot) => (window, slot),
@@ -1351,7 +1382,7 @@ impl Play {
                 None if place == CURSOR => {
                     out.packet(true, |p| {
                         p.varint(SET_CURSOR_ITEM);
-                        inventory.get(CURSOR).write(p);
+                        stack.write_with(&extra, p);
                     });
                     continue;
                 }
@@ -1367,7 +1398,7 @@ impl Play {
                 p.varint(number);
                 p.varint(*update);
                 p.i16(slot as i16);
-                inventory.get(place).write(p);
+                stack.write_with(&extra, p);
             });
         }
         // Clients forget it as soon as something in the grid changes.
@@ -1484,7 +1515,7 @@ struct OpenWindow {
     number: i32,
     last_number: i32,
     /// What the client knows about the furnace.
-    progress: [u16; 4],
+    progress: [u16; 10],
 }
 
 impl OpenWindow {
@@ -1492,38 +1523,69 @@ impl OpenWindow {
     fn open(&mut self) -> i32 {
         self.last_number = self.last_number % 100 + 1;
         self.number = self.last_number;
-        self.progress = [0; 4];
+        self.progress = [0; 10];
         self.number
     }
 
     /// Tells the client how a furnace is doing, but not in every tick, because it is only shown
-    /// roughly. What an anvil costs has to be exact.
-    fn show_progress(&mut self, new: [u16; 4], is_exact: bool, out: &mut Writer) {
+    /// roughly.
+    fn show_progress(&mut self, new: [u16; 4], out: &mut Writer) {
         const STEP: u16 = 4;
         let old = self.progress;
         let changed = |i: usize| new[i] != old[i];
         let is_old = |i: usize| new[i].abs_diff(old[i]) >= STEP || changed(i) && new[i] == 0;
-        if !((0..4).any(is_old) || changed(1) || changed(3) || is_exact && changed(0)) {
+        if !((0..4).any(is_old) || changed(1) || changed(3)) {
             return;
         }
-        for i in (0..4).filter(|&i| changed(i)) {
+        self.show_numbers(&new, out);
+    }
+
+    /// Tells the client what an anvil wants, or what an enchanting table offers.
+    fn show_offers(&mut self, player: &Player, out: &mut Writer) {
+        let inventory = &player.inventory;
+        match inventory.window {
+            Window::Anvil => self.show_numbers(&[inventory.cost], out),
+            Window::Enchanting => {
+                /// Stands for no enchantment.
+                const NONE: u16 = u16::MAX;
+                let mut numbers = [0; 10];
+                // The client only needs it for the strange letters.
+                numbers[3] = player.seed as u16 & !15;
+                for (i, offer) in inventory.offers.iter().enumerate() {
+                    let clue = offer.clue.map(|(kind, level)| (kind.into(), level.into()));
+                    numbers[i] = offer.power.into();
+                    (numbers[4 + i], numbers[7 + i]) = clue.unwrap_or((NONE, NONE));
+                }
+                self.show_numbers(&numbers, out);
+            }
+            _ => {}
+        }
+    }
+
+    /// Sends those numbers of the window that have changed.
+    fn show_numbers(&mut self, new: &[u16], out: &mut Writer) {
+        for (i, (new, old)) in new.iter().zip(&mut self.progress).enumerate() {
+            if new == old {
+                continue;
+            }
+            *old = *new;
             out.packet(true, |p| {
                 p.varint(packet::play::clientbound::CONTAINER_SET_DATA);
                 p.varint(self.number);
                 p.i16(i as i16);
-                p.i16(new[i] as i16);
+                p.i16(*new as i16);
             });
         }
-        self.progress = new;
     }
 }
 
-/// Reads a stack that a player in creative mode has made up. Of all that can be special about it,
-/// only the damage matters, and what is in a bottle.
-fn read_stack(packet: &mut Reader) -> Option<Stack> {
+/// Reads a stack that a player in creative mode has made up, and what is special about it. Much of
+/// what clients can say about it is ignored.
+fn read_stack(packet: &mut Reader) -> Option<(Stack, Extra)> {
     let count = packet.varint()?;
+    let mut extra = Extra::default();
     if count <= 0 {
-        return Some(Stack::default());
+        return Some((Stack::default(), extra));
     }
     let mut stack = Stack::new(packet.varint()?, count);
     let added = packet.varint()?;
@@ -1537,12 +1599,15 @@ fn read_stack(packet: &mut Reader) -> Option<Stack> {
             registry::COMPONENT_POTION_CONTENTS if holds_potion(stack.item) => {
                 read_potion(&mut value).map(i32::from)
             }
-            _ => continue,
+            _ => {
+                extras::read(kind, &mut value, &mut extra)?;
+                continue;
+            }
         };
         let most = most_damage(stack.item);
         stack.damage = damage.unwrap_or(0).clamp(0, most.into()) as u16;
     }
-    Some(stack)
+    Some((stack, extra))
 }
 
 /// What the client expects to be in a slot after a click.
@@ -1550,6 +1615,7 @@ struct Guess {
     item: i32,
     count: i32,
     is_damaged: bool,
+    is_special: bool,
 }
 
 impl Guess {
@@ -1558,6 +1624,7 @@ impl Guess {
             item: 0,
             count: 0,
             is_damaged: false,
+            is_special: false,
         };
         if packet.u8()? == 0 {
             return Some(guess);
@@ -1567,10 +1634,13 @@ impl Guess {
         for _ in 0..packet.varint()? {
             // The value is only there as a checksum. The kind is enough, because clicks don't change
             // the damage of anything.
-            guess.is_damaged |= matches!(
-                packet.varint()?,
+            let kind = packet.varint()?;
+            let is_damage = matches!(
+                kind,
                 registry::COMPONENT_DAMAGE | registry::COMPONENT_POTION_CONTENTS
             );
+            guess.is_damaged |= is_damage;
+            guess.is_special |= !is_damage;
             packet.i32()?;
         }
         for _ in 0..packet.varint()? {
@@ -1583,7 +1653,8 @@ impl Guess {
     fn compare(&self, inventory: &mut Inventory, place: usize) {
         let stack = inventory.get(place);
         let is_right = (self.item, self.count) == (stack.item.into(), stack.count.into())
-            && self.is_damaged == (stack.damage > 0);
+            && self.is_damaged == (stack.damage > 0)
+            && self.is_special == (stack.extra > 0);
         if is_right {
             inventory.news &= !(1 << place);
         } else {

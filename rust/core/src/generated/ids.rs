@@ -3379,7 +3379,12 @@ pub mod registry {
     pub const ATTRIBUTE_ARMOR: i32 = 1;
     pub const ATTRIBUTE_ATTACK_SPEED: i32 = 5;
     pub const ATTRIBUTE_MOVEMENT_SPEED: i32 = 26;
+    pub const COMPONENT_CUSTOM_NAME: i32 = 6;
     pub const COMPONENT_DAMAGE: i32 = 3;
+    pub const COMPONENT_ENCHANTMENTS: i32 = 13;
+    pub const COMPONENT_GLINT: i32 = 21;
+    pub const COMPONENT_REPAIR_COST: i32 = 19;
+    pub const COMPONENT_STORED_ENCHANTMENTS: i32 = 45;
     pub const COMPONENT_FIREWORKS: i32 = 71;
     pub const COMPONENT_POTION_CONTENTS: i32 = 53;
     pub const DATA_CAMPFIRE: i32 = 32;
@@ -3438,6 +3443,7 @@ pub mod registry {
     pub const MENU_CHEST: i32 = 2;
     pub const MENU_CRAFTING: i32 = 12;
     pub const MENU_DOUBLE_CHEST: i32 = 5;
+    pub const MENU_ENCHANTMENT: i32 = 13;
     pub const MENU_FURNACE: i32 = 14;
     pub const MENU_HOPPER: i32 = 16;
     pub const MENU_SMITHING: i32 = 21;
@@ -3461,6 +3467,7 @@ pub mod registry {
     pub const RECIPE_SHAPED: i32 = 1;
     pub const RECIPE_SHAPELESS: i32 = 0;
     pub const RECIPE_FURNACE: i32 = 2;
+    pub const SOUND_ENCHANTMENT_TABLE_USE: i32 = 586;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_OFF: i32 = 134;
     pub const SOUND_BAMBOO_WOOD_BUTTON_CLICK_ON: i32 = 135;
     pub const SOUND_BARREL_CLOSE: i32 = 140;

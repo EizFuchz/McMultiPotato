@@ -8,6 +8,7 @@ use crate::{
     clock::{self, Rule},
     difficulty::Difficulty,
     edits::{Failed, Flash},
+    enchantments::{self, Enchantment},
     game::{Game, Mode, Player},
     generated::ids::{
         effect::{self, *},
@@ -21,7 +22,7 @@ use crate::{
 const HELP: &str = "There is only /gamemode survival or creative, /tp to a player or place, /kill, \
                     /time set day, noon, night or midnight, /time add 1d, /weather clear, rain or thunder, \
                     /difficulty peaceful, easy, normal or hard, /effect give @s or clear, \
-                    /xp add @s, /seed, /whitelist on, off, list, add or \
+                    /xp add @s, /enchant @s, /seed, /whitelist on, off, list, add or \
                     remove, and /gamerule keep_inventory, locator_bar, mob_griefing or creeper_confetti \
                     true or false";
 
@@ -63,9 +64,10 @@ pub(crate) fn write_commands(out: &mut Writer) {
     const REST: u8 = 2;
     const COMPLETE: u8 = 4;
     /// The place of the first name of an effect in the list.
-    const NAMES: usize = 49;
+    const NAMES: usize = 53;
     const PLAYER: &str = "destination";
     const PLACE: &str = "location";
+    const ENCHANTMENT: &str = "enchantment";
     /// Each with the numbers of the words that can follow.
     const WORDS: [(u8, &[u8], &str); NAMES - 1] = [
         (WORD, &[2, 3], "gamemode"),
@@ -116,6 +118,10 @@ pub(crate) fn write_commands(out: &mut Writer) {
         (WORD, &[48], "add"),
         (WORD, &[48], "remove"),
         (REST | COMPLETE, &[], "name"),
+        (WORD, &[50], "enchant"),
+        (WORD, &[51], "@s"),
+        (REST | COMPLETE, &[52], ENCHANTMENT),
+        (REST | COMPLETE, &[], "level"),
     ];
     const BEFORE_NAMES: usize = 16;
     const LAST: u8 = (NAMES + EFFECTS.len()) as u8;
@@ -131,10 +137,13 @@ pub(crate) fn write_commands(out: &mut Writer) {
             const ENTITY: u8 = 6;
             const ONE_PLAYER: u8 = 3;
             const THREE_NUMBERS: u8 = 10;
-            // The client completes names of players and places on its own.
+            /// One of a registry, and the length of its name.
+            const FROM_LIST: &[u8] = b"\x2E\x15minecraft:enchantment";
+            // The client completes names of players, places and enchantments on its own.
             p.put(match word {
                 PLAYER => &[ENTITY, ONE_PLAYER],
                 PLACE => &[THREE_NUMBERS],
+                ENCHANTMENT => FROM_LIST,
                 _ => &[STRING, GREEDY],
             });
         }
@@ -142,7 +151,7 @@ pub(crate) fn write_commands(out: &mut Writer) {
     out.packet(true, |p| {
         p.varint(packet::play::clientbound::COMMANDS);
         p.varint(i32::from(LAST) + 1);
-        p.put(&[0, 11, 1, 4, 5, 11, 14, 18, 22, 27, 30, 41, 42]); // the start, and what can follow
+        p.put(&[0, 12, 1, 4, 5, 11, 14, 18, 22, 27, 30, 41, 42, 49]); // the start, and what can follow
         for (i, (kind, next, word)) in WORDS.into_iter().enumerate() {
             let names = core::array::from_fn::<u8, { EFFECTS.len() }, _>(|i| (NAMES + i) as u8);
             write(p, kind, if i == BEFORE_NAMES { &names } else { next }, word);
@@ -253,6 +262,18 @@ pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Resu
             true
         }
         ("effect", "give") => give(game, slot, [next(), next(), next(), next()]),
+        ("enchant", who) if is_self(who) => {
+            let (kind, level) = (enchantments::by_name(next()), next());
+            let level = if level.is_empty() {
+                Some(1)
+            } else {
+                level.parse().ok()
+            };
+            match (kind, level) {
+                (Some(kind), Some(level)) => enchant(game, slot, kind, level)?,
+                _ => false,
+            }
+        }
         ("xp" | "experience", "add") => {
             let (who, amount, unit) = (next(), next().parse::<u16>(), next());
             match (is_self(who), amount) {
@@ -269,6 +290,33 @@ pub(crate) fn run<F: Flash>(game: &mut Game<F>, slot: usize, text: &str) -> Resu
         player.hint = Some(HELP);
     }
     Ok(())
+}
+
+/// Adds an enchantment to what a player holds. Returns whether that makes sense.
+#[inline(never)]
+fn enchant<F: Flash>(game: &mut Game<F>, slot: usize, kind: u8, level: u8) -> Result<bool, Failed> {
+    let held = game.players[slot]
+        .as_ref()
+        .map(|player| player.inventory.held());
+    let held = held.unwrap_or_default();
+    let mut extra = game.world.edits.extra(held);
+    let goes = |(other, _): (u8, u8)| enchantments::go_together(kind, other);
+    let most = Enchantment::of(kind).most;
+    if !enchantments::fits(kind, held.item)
+        || !(1..=most).contains(&level)
+        || !extra.enchantments.iter().all(goes)
+    {
+        return Ok(false);
+    }
+    extra.enchantments.set(kind, level);
+    let Some(new) = game.world.edits.with_extra(held, &extra)? else {
+        return Ok(false);
+    };
+    if let Some(player) = &mut game.players[slot] {
+        let hand = player.inventory.hand(false);
+        player.inventory.put(hand, new);
+    }
+    Ok(true)
 }
 
 /// Writes a number as text.

@@ -36,6 +36,7 @@ fn clients_can_complete_commands() {
                     5 => assert!(p.varint().unwrap() < 3), // text
                     6 => assert!(p.u8().unwrap() < 4),     // players
                     10 => {}                               // a place
+                    46 => assert_eq!(p.string(), Some("minecraft:enchantment")),
                     other => panic!("unknown kind of argument: {other}"),
                 }
             }

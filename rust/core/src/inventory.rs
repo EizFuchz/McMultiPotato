@@ -5,18 +5,17 @@
 
 use crate::{
     book::Recipe,
-    bytes::{Put, Writer},
     containers::{ADDED, BOTTLES, FUEL, INPUT, Kind, OUTPUT, POWDER},
-    crafting::{Grid, craft, cuts, fits_smithing, items_of, matches, mend, repair, upgrade},
+    crafting::{Grid, craft, cuts, fits_smithing, items_of, matches, upgrade},
+    enchantments::Offer,
+    extras::Extra,
     generated::{
         blocks::ITEMS,
-        ids::{
-            item::{BLAZE_POWDER, BUCKET},
-            registry::COMPONENT_DAMAGE,
-        },
+        ids::item::{BLAZE_POWDER, BUCKET, LAPIS_LAZULI},
     },
     items::Item,
-    potions::{fits_stand, holds_potion, is_added, is_bottle, write_potion},
+    potions::{fits_stand, is_added, is_bottle, most_damage},
+    tables::Work,
 };
 
 /// Slots as the inventory window numbers them. The first ones are for crafting.
@@ -37,6 +36,13 @@ const SHELF: usize = CURSOR + 1;
 /// Enough for a double chest.
 pub const SHELF_SLOTS: usize = 54;
 const PLACES: usize = SHELF + SHELF_SLOTS;
+/// Stands for what is special about a result that nobody has taken yet.
+const PREVIEW: u16 = u16::MAX;
+
+/// What an item and a count need when they are stored.
+const ITEM_BITS: u32 = 11;
+const COUNT_BITS: u32 = 7;
+const _: () = assert!(ITEMS.len() <= 1 << ITEM_BITS);
 
 /// Some items of one kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +52,8 @@ pub struct Stack {
     pub count: u8,
     /// How much it has been used already. For bottles, what is in them: see [`crate::potions`].
     pub damage: u16,
+    /// What else is special about it: see [`crate::extras`]. 0 for nothing.
+    pub extra: u16,
 }
 
 impl Stack {
@@ -56,6 +64,7 @@ impl Stack {
                 item,
                 count: count.min(Item::of(item).most.into()) as u8,
                 damage: 0,
+                extra: 0,
             },
             _ => Self::default(),
         }
@@ -78,30 +87,35 @@ impl Stack {
         }
     }
 
-    /// Whether both are the same kind and used equally.
+    /// Whether both are the same kind, used equally, and equally special.
     pub fn is_like(self, other: Self) -> bool {
-        (self.item, self.damage) == (other.item, other.damage)
+        (self.item, self.damage, self.extra) == (other.item, other.damage, other.extra)
+    }
+
+    /// The numbers that store it. What is special takes the bits that the others never need.
+    pub(crate) fn numbers(self) -> [u16; 3] {
+        let (high, low) = (self.extra >> 8, self.extra & 0xFF);
+        [
+            high << ITEM_BITS | self.item,
+            low << COUNT_BITS | u16::from(self.count),
+            self.damage,
+        ]
+    }
+
+    pub(crate) fn from_numbers([item, count, damage]: [u16; 3]) -> Self {
+        let (high, low) = (item >> ITEM_BITS, count >> COUNT_BITS);
+        let item = item & ((1 << ITEM_BITS) - 1);
+        let count = count & ((1 << COUNT_BITS) - 1);
+        let mut stack = Self::new(item.into(), count.into());
+        if !stack.is_empty() {
+            stack.damage = damage.min(most_damage(stack.item));
+            stack.extra = high << 8 | low;
+        }
+        stack
     }
 
     pub fn most(self) -> u8 {
         Item::of(self.item).most
-    }
-
-    pub fn write(self, p: &mut Writer) {
-        p.varint(self.count.into());
-        if self.is_empty() {
-            return;
-        }
-        p.varint(self.item.into());
-        // What is special about it: how many things are added, and how many are removed.
-        p.put(&[u8::from(self.damage > 0), 0]);
-        if self.damage == 0 {
-        } else if holds_potion(self.item) {
-            write_potion(self.damage, p);
-        } else {
-            p.varint(COMPONENT_DAMAGE);
-            p.varint(self.damage.into());
-        }
     }
 }
 
@@ -125,6 +139,8 @@ pub enum Window {
     Anvil,
     /// Places for two used things of the same kind.
     Grindstone,
+    /// Places for an item and for lapis lazuli. There is no result, because the item changes.
+    Enchanting,
 }
 
 impl Window {
@@ -135,7 +151,7 @@ impl Window {
             Self::CraftingTable => 10,
             Self::Chest { slots } => slots.into(),
             Self::Furnace(kind) => kind.slots(),
-            Self::Stonecutter => 2,
+            Self::Stonecutter | Self::Enchanting => 2,
             Self::Smithing => 4,
             Self::Anvil | Self::Grindstone => 3,
         }
@@ -148,7 +164,7 @@ impl Window {
             Self::Stonecutter => Some(1),
             Self::Smithing => Some(3),
             Self::Anvil | Self::Grindstone => Some(2),
-            Self::Chest { .. } | Self::Furnace(_) => None,
+            Self::Chest { .. } | Self::Furnace(_) | Self::Enchanting => None,
         }
     }
 
@@ -195,6 +211,7 @@ impl Window {
         match self {
             Self::Own | Self::CraftingTable => 1..self.own_slots(),
             Self::Chest { .. } | Self::Furnace(_) => 0..0,
+            Self::Enchanting => 0..2,
             _ => 0..self.own_slots() - 1,
         }
     }
@@ -295,6 +312,14 @@ pub struct Inventory {
     pub cost: u16,
     /// The levels that something has cost since the game has looked.
     pub paid: u16,
+    /// How many of the second item an anvil or a grindstone needs.
+    used: u8,
+    /// Whether something in the open table has changed, and the game has to work out what it offers.
+    pub(crate) is_stale: bool,
+    /// What the open enchanting table offers.
+    pub offers: [Offer; 3],
+    /// The name that was typed at the open anvil.
+    pub(crate) typed: Extra,
     /// Places the client has to be told about.
     pub news: Places,
 }
@@ -311,6 +336,10 @@ impl Default for Inventory {
             levels: 0,
             cost: 0,
             paid: 0,
+            used: 0,
+            is_stale: false,
+            offers: [Offer::default(); _],
+            typed: Extra::default(),
             news: 0,
         }
     }
@@ -524,6 +553,9 @@ impl Inventory {
         self.drag = Drag::default();
         self.choice = None;
         self.cost = 0;
+        self.is_stale = false;
+        self.offers = [Offer::default(); _];
+        self.typed = Extra::default();
         if self.window != Window::Own {
             // The client has forgotten these places along with the window.
             self.news &= !(1 << RESULT) & ((1 << GRID) - 1);
@@ -707,7 +739,7 @@ impl Inventory {
             return;
         };
         let is_sold = !matches!(click, Click::Copy | Click::Collect { .. });
-        if is_sold && place == RESULT && self.cost > self.levels {
+        if is_sold && place == RESULT && self.window == Window::Anvil && self.cost > self.levels {
             return;
         }
         let cursor = self.stacks[CURSOR];
@@ -761,7 +793,10 @@ impl Inventory {
                 fits_smithing(place - GRID, stack.item)
             }
             GRID..CURSOR if self.window == Window::Grindstone => {
-                Item::of(stack.item).durability > 0
+                Item::of(stack.item).durability > 0 || stack.is_enchanted()
+            }
+            place if self.window == Window::Enchanting && place == GRID + 1 => {
+                stack.item == LAPIS_LAZULI
             }
             _ => match self.furnace_slot(place) {
                 Some(slot) if self.window == STAND => fits_stand(slot, stack.item),
@@ -776,6 +811,7 @@ impl Inventory {
     fn limit(&self, place: usize, stack: Stack) -> u8 {
         match place {
             HELMET..MAIN => 1,
+            GRID if self.window == Window::Enchanting => 1,
             _ => match self.furnace_slot(place) {
                 Some(..BOTTLES) if self.window == STAND => 1,
                 Some(FUEL) if stack.item == BUCKET => 1,
@@ -793,7 +829,7 @@ impl Inventory {
     }
 
     fn update_result(&mut self) {
-        let grid: &Grid = self.stacks[GRID..].first_chunk().expect("it is there");
+        let grid = self.grid();
         let result = match self.window {
             Window::Stonecutter => {
                 let input = grid[0].item;
@@ -805,15 +841,52 @@ impl Inventory {
                 })
             }
             Window::Smithing => upgrade(grid),
-            Window::Grindstone => repair(grid),
-            Window::Anvil => {
-                let mended = mend(grid);
-                self.cost = mended.map_or(0, |mended| mended.levels);
-                mended.map_or(Stack::default(), |mended| mended.result)
+            // The game does this right after each click, because it needs the storage.
+            Window::Grindstone | Window::Anvil | Window::Enchanting => {
+                self.cost = 0;
+                self.is_stale = true;
+                Stack::default()
             }
             _ => craft(grid),
         };
         self.put(RESULT, result);
+    }
+
+    /// What is in the open table.
+    pub(crate) fn grid(&self) -> &Grid {
+        self.stacks[GRID..].first_chunk().expect("it is there")
+    }
+
+    /// Shows what an anvil or a grindstone makes. Until someone takes it, what is special about it
+    /// is not stored.
+    pub(crate) fn offer(&mut self, work: Option<&Work>) {
+        let result = work.map_or(Stack::default(), |work| {
+            let is_special = work.extra != Extra::default() && !work.result.is_empty();
+            let extra = if is_special { PREVIEW } else { 0 };
+            Stack {
+                extra,
+                ..work.result
+            }
+        });
+        self.cost = work.map_or(0, |work| work.cost);
+        self.used = work.map_or(0, |work| work.used);
+        self.put(RESULT, result);
+        self.news |= 1 << RESULT; // previews all look the same here
+    }
+
+    pub(crate) fn is_preview(&self) -> bool {
+        self.stacks[RESULT].extra == PREVIEW
+    }
+
+    /// Replaces a preview with the real thing.
+    pub(crate) fn settle(&mut self, result: Stack) {
+        self.put(RESULT, result);
+    }
+
+    /// Changes what is in the open enchanting table.
+    pub(crate) fn set_pair(&mut self, item: Stack, lapis: Stack) {
+        self.change(GRID, item);
+        self.change(GRID + 1, lapis);
     }
 
     /// Chooses what the stonecutter makes, by its number in the list for the item.
@@ -863,12 +936,10 @@ impl Inventory {
     /// Removes what one round of crafting needs.
     fn use_ingredients(&mut self, thrown: Thrown) {
         self.has_made = true;
-        if self.window == Window::Anvil {
-            let grid: &Grid = self.stacks[GRID..].first_chunk().expect("it is there");
-            let used = mend(grid).map_or(0, |mended| mended.used);
+        if matches!(self.window, Window::Anvil | Window::Grindstone) {
             self.paid = self.cost;
             self.put(GRID, Stack::default());
-            self.take(GRID + 1, used);
+            self.take(GRID + 1, self.used);
             return self.update_result();
         }
         for place in GRID..CURSOR {
@@ -991,7 +1062,10 @@ impl Inventory {
         } else if place == RESULT {
             self.spread(&mut stack, storage, true);
         } else if grid.contains(&slot) {
-            self.spread(&mut stack, storage, false);
+            self.spread(&mut stack, storage, self.window == Window::Enchanting);
+        } else if self.window == Window::Enchanting {
+            let own = usize::from(stack.item == LAPIS_LAZULI);
+            self.spread(&mut stack, own..own + 1, false);
         } else if !matches!(self.window, Window::Own | Window::CraftingTable) {
             let fits = match self.window {
                 Window::Stonecutter => !cuts(stack.item).is_empty(),

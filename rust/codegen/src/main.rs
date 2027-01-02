@@ -10,6 +10,7 @@
 //! Then run `cargo run -p codegen` in `rust/`.
 
 mod blocks;
+mod enchantments;
 mod feats;
 mod survival;
 
@@ -78,6 +79,7 @@ const EXTRA_STATES: &[(&str, &str, &str, &str)] =
     &[("SNOWY_GRASS_BLOCK", "grass_block", "snowy", "true")];
 
 const SOUNDS: &[&str] = &[
+    "block.enchantment_table.use",
     "block.bamboo_wood_button.click_off",
     "block.bamboo_wood_button.click_on",
     "block.barrel.close",
@@ -257,6 +259,8 @@ fn main() -> Result<()> {
     let table = blocks::blocks(&blocks, &data.join("tags"), &built_in, &survival)?;
     fs::write(out.join("blocks.rs"), table)?;
     fs::write(out.join("feats.rs"), feats::feats(&data, &built_in)?)?;
+    let enchantments = enchantments::enchantments(&reports, &data, &synchronized, &built_in)?;
+    fs::write(out.join("enchantments.rs"), enchantments)?;
     let configuration = configuration(&packets, &data, &synchronized, &built_in)?;
     fs::write(out.join("configuration.bin"), &configuration)?;
     println!("configuration.bin: {} bytes", configuration.len());
@@ -444,7 +448,32 @@ fn ids(
         ("ATTRIBUTE_ARMOR", "attribute", "armor"),
         ("ATTRIBUTE_ATTACK_SPEED", "attribute", "attack_speed"),
         ("ATTRIBUTE_MOVEMENT_SPEED", "attribute", "movement_speed"),
+        (
+            "COMPONENT_CUSTOM_NAME",
+            "data_component_type",
+            "custom_name",
+        ),
         ("COMPONENT_DAMAGE", "data_component_type", "damage"),
+        (
+            "COMPONENT_ENCHANTMENTS",
+            "data_component_type",
+            "enchantments",
+        ),
+        (
+            "COMPONENT_GLINT",
+            "data_component_type",
+            "enchantment_glint_override",
+        ),
+        (
+            "COMPONENT_REPAIR_COST",
+            "data_component_type",
+            "repair_cost",
+        ),
+        (
+            "COMPONENT_STORED_ENCHANTMENTS",
+            "data_component_type",
+            "stored_enchantments",
+        ),
         ("COMPONENT_FIREWORKS", "data_component_type", "fireworks"),
         (
             "COMPONENT_POTION_CONTENTS",
@@ -515,6 +544,7 @@ fn ids(
         ("MENU_CHEST", "menu", "generic_9x3"),
         ("MENU_CRAFTING", "menu", "crafting"),
         ("MENU_DOUBLE_CHEST", "menu", "generic_9x6"),
+        ("MENU_ENCHANTMENT", "menu", "enchantment"),
         ("MENU_FURNACE", "menu", "furnace"),
         ("MENU_HOPPER", "menu", "hopper"),
         ("MENU_SMITHING", "menu", "smithing"),

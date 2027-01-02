@@ -34,7 +34,7 @@ use crate::{
     },
     growing::{Growth, is_near},
     hoppers::{Hoppers, is_hopper},
-    inventory::{self, ARMOUR, Inventory, OTHER_HAND, Stack, Thrown},
+    inventory::{self, ARMOUR, Inventory, OTHER_HAND, RESULT, Stack, Thrown, Window},
     items::{Item, special::BLOCKS},
     later::Later,
     leaves::holds_leaves,
@@ -166,6 +166,8 @@ pub struct Player {
     pub loading: Option<u32>,
     /// Until when nothing can hurt the player, if they have just joined.
     pub safe_until: Option<u32>,
+    /// Decides what enchanting tables offer, or 0 if nothing does yet.
+    pub(crate) seed: i32,
     /// The advancements that the player has made, one bit each. See [`feats`](crate::feats).
     pub feats: u32,
     /// Those that the others know of.
@@ -196,6 +198,7 @@ impl Player {
             effects: self.effects,
             gold: self.body.gold,
             feats: self.feats,
+            seed: self.seed,
         };
         places::save(edits, &self.name, &place, &self.inventory, &condition)
     }
@@ -484,6 +487,7 @@ impl<'a, F: Flash> Game<'a, F> {
         let mut experience = Experience::default();
         let mut effects = Effects::default();
         let mut feats = 0;
+        let mut seed = 0;
         if let Some(condition) = condition {
             mode = condition.mode;
             body.health = condition.health;
@@ -494,6 +498,7 @@ impl<'a, F: Flash> Game<'a, F> {
             experience = condition.experience;
             effects = condition.effects;
             feats = condition.feats;
+            seed = condition.seed;
         }
         self.players[slot] = Some(Player {
             _mark: WideMark::Used,
@@ -541,6 +546,7 @@ impl<'a, F: Flash> Game<'a, F> {
             loading: Some(self.ticks),
             feats,
             praised: feats,
+            seed,
             safe_until: Some(self.ticks.wrapping_add(LONGEST_LOADING)),
         });
         self.say(&[name.as_str(), " joined the game"]);
@@ -994,10 +1000,21 @@ impl<'a, F: Flash> Game<'a, F> {
     }
 
     /// Handles a click in the inventory or the window that is open.
-    pub fn click_slot(&mut self, slot: usize, target: Option<usize>, click: inventory::Click) {
+    pub fn click_slot(
+        &mut self,
+        slot: usize,
+        target: Option<usize>,
+        click: inventory::Click,
+    ) -> Result<(), Failed> {
+        if let (Some(target), Some(player)) = (target, &self.players[slot])
+            && player.inventory.window.place(target) == Some(RESULT)
+        {
+            self.settle_result(slot)?;
+        }
         self.rearrange(slot, &mut |inventory, creative, thrown| {
             inventory.click(target, click, creative, thrown);
         });
+        Ok(())
     }
 
     /// Brings the ingredients of a recipe to where they belong, and as many as possible with `all`.
@@ -1025,6 +1042,7 @@ impl<'a, F: Flash> Game<'a, F> {
         self.with_inventory(slot, |inventory, thrown| {
             act(inventory, creative, thrown);
         });
+        self.update_table(slot);
         self.hear_work(slot);
         if let (Some(opened), Some(player)) = (&opened, &self.players[slot]) {
             let earned = (self.containers).update(opened, |slot| player.inventory.shelf(slot));
@@ -1052,7 +1070,16 @@ impl<'a, F: Flash> Game<'a, F> {
                 self.sound(None, SOUND_STONECUTTER_TAKE_RESULT, opened.at, 1.0, 1.0);
             }
             Kind::SmithingTable => self.event(None, SMITHING_TABLE_USED, opened.at, 0),
-            Kind::Grindstone => self.event(None, GRINDSTONE_USED, opened.at, 0),
+            Kind::Grindstone => {
+                let points = u32::from(core::mem::take(&mut player.inventory.paid)).div_ceil(2);
+                if points > 0 {
+                    let more = self.random.below(points);
+                    let Pos { x, y, z } = opened.at;
+                    let middle = [x, y, z].map(|c| f64::from(c) + 0.5);
+                    self.award(middle, points + more);
+                }
+                self.event(None, GRINDSTONE_USED, opened.at, 0);
+            }
             Kind::Anvil => {
                 let paid = core::mem::take(&mut player.inventory.paid);
                 let creative = player.mode == Mode::Creative;
@@ -1088,11 +1115,16 @@ impl<'a, F: Flash> Game<'a, F> {
         self.change(at, worn.unwrap_or(AIR))
     }
 
-    /// Chooses what the open stonecutter makes.
-    pub fn choose(&mut self, slot: usize, choice: usize) {
-        if let Some(player) = &mut self.players[slot] {
-            player.inventory.choose(choice);
+    /// Chooses what the open stonecutter makes, or what an enchanting table does.
+    pub fn choose(&mut self, slot: usize, choice: usize) -> Result<(), Failed> {
+        let Some(player) = &mut self.players[slot] else {
+            return Ok(());
+        };
+        if player.inventory.window == Window::Enchanting {
+            return self.enchant(slot, choice);
         }
+        player.inventory.choose(choice);
+        Ok(())
     }
 
     /// The chunks that players are in.

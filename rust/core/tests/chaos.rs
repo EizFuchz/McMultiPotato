@@ -15,6 +15,7 @@ use common::{
 use mc_core::{
     blocks::{Block, Pos, Property},
     bytes::{Put, Reader},
+    extras::Extra,
     game::MAX_PLAYERS,
     generated::{
         blocks::ITEMS,
@@ -115,6 +116,10 @@ const BUSY: &[u16] = &[
     WITCH_SPAWN_EGG,
     HOPPER,
     STRAY_SPAWN_EGG,
+    ENCHANTING_TABLE,
+    BOOKSHELF,
+    LAPIS_LAZULI,
+    ENCHANTED_BOOK,
 ];
 
 const COMMANDS: &[&str] = &[
@@ -147,6 +152,10 @@ const COMMANDS: &[&str] = &[
     "effect clear",
     "xp add @s 1000 levels",
     "xp add @s -30",
+    "enchant @s sharpness 3",
+    "enchant @s unbreaking 3",
+    "enchant @s mending",
+    "enchant @s nonsense 300",
     "kill",
     "seed",
     "whitelist list",
@@ -184,6 +193,14 @@ enum Step {
     Sneak(bool),
     /// Clicks on something in the open window.
     Click,
+    /// Gets many levels, and special things into the hotbar.
+    Stock,
+    /// Clicks with shift on a slot of the open window.
+    Move(i16),
+    /// Presses a button in the open window.
+    Press(i32),
+    /// Types a name at an anvil.
+    Rename(&'static str),
     Wait,
 }
 
@@ -329,7 +346,27 @@ impl Chaos {
             [Hold(food)].into_iter().chain(feed.flatten()).collect()
         };
         let wait = self.random.below(60) as usize;
-        match self.random.below(10) {
+        match self.random.below(12) {
+            10.. => {
+                let (x, y, z) = ground;
+                let (block, hotbar) =
+                    self.one_of(&[(ANVIL, 30), (GRINDSTONE, 30), (ENCHANTING_TABLE, 29)]);
+                let mut plan = vec![Hold(block), UseOn(ground), Stock, UseOn((x, y + 1, z))];
+                for _ in 0..12 {
+                    let name = self.one_of(&["", "Bob", "A name that is a bit longer \u{1F600}"]);
+                    let more = [
+                        Move(hotbar + self.random.below(5) as i16),
+                        Move(hotbar + self.random.below(5) as i16),
+                        Rename(name),
+                        Press(self.random.below(3) as i32),
+                        Move(2),
+                        Move(0),
+                        Move(1),
+                    ];
+                    plan.extend(more);
+                }
+                plan
+            }
             9 => {
                 let block = self.one_of(&[
                     CHEST,
@@ -424,6 +461,7 @@ impl Chaos {
         };
         let player = &mut self.players[number];
         let client = &mut player.client;
+        let window = client.window;
         match step {
             Step::Hold(item) => {
                 let name = client.session.name();
@@ -435,6 +473,43 @@ impl Chaos {
                     player.inventory.put(9, Stack::new(ARROW.into(), 16));
                 }
             }
+            Step::Stock => {
+                let name = client.session.name();
+                let game = &mut *self.game.borrow_mut();
+                let mut players = game.players.iter_mut().flatten();
+                let Some(player) = players.find(|p| p.name.as_str() == name) else {
+                    return;
+                };
+                player.experience.level = 60;
+                let lapis = Stack::new(LAPIS_LAZULI.into(), 64);
+                player.inventory.put(40, lapis);
+                for slot in 36..40 {
+                    let all = [DIAMOND_SWORD, DIAMOND_SWORD, ENCHANTED_BOOK, BOOK, BOW];
+                    let item = all[self.random.below(all.len() as u32) as usize];
+                    let mut extra = Extra::default();
+                    for _ in 0..self.random.below(3) {
+                        let (kind, level) = (self.random.below(43), self.random.below(5));
+                        extra.enchantments.set(kind as u8, 1 + level as u8);
+                    }
+                    let stack = game.world.edits.with_extra(Stack::one(item), &extra);
+                    player
+                        .inventory
+                        .put(slot, stack.unwrap().unwrap_or_default());
+                }
+            }
+            Step::Move(slot) => client.write(sb::CONTAINER_CLICK, |p| {
+                p.varint(window);
+                p.varint(0);
+                p.i16(slot);
+                p.u8(0);
+                p.varint(1);
+                p.put(&[0, 0]);
+            }),
+            Step::Press(button) => client.write(sb::CONTAINER_BUTTON_CLICK, |p| {
+                p.varint(window);
+                p.varint(button);
+            }),
+            Step::Rename(name) => client.write(sb::RENAME_ITEM, |p| p.string(name)),
             Step::GoTo(_) | Step::Run => {
                 if let Some([x, y, z]) = place {
                     player.at = [x + 0.2, y, z];

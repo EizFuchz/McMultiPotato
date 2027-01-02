@@ -16,7 +16,7 @@ use crate::{
     inventory::{Stack, Window},
     items::Item,
     mark::Mark,
-    potions::{brew, most_damage},
+    potions::brew,
     terrain::MIN_Y,
     world::World,
 };
@@ -53,6 +53,7 @@ pub enum Kind {
     SmithingTable,
     Anvil,
     Grindstone,
+    EnchantingTable,
     Chest,
     EnderChest,
     Barrel,
@@ -72,6 +73,7 @@ impl Kind {
             block::SMITHING_TABLE => Self::SmithingTable,
             block::ANVIL | block::CHIPPED_ANVIL | block::DAMAGED_ANVIL => Self::Anvil,
             block::GRINDSTONE => Self::Grindstone,
+            block::ENCHANTING_TABLE => Self::EnchantingTable,
             block::ENDER_CHEST => Self::EnderChest,
             block::BARREL => Self::Barrel,
             block::HOPPER => Self::Hopper,
@@ -112,6 +114,7 @@ impl Kind {
                 | Self::SmithingTable
                 | Self::Anvil
                 | Self::Grindstone
+                | Self::EnchantingTable
         )
     }
 
@@ -196,6 +199,7 @@ impl Opened {
             Kind::SmithingTable => Window::Smithing,
             Kind::Anvil => Window::Anvil,
             Kind::Grindstone => Window::Grindstone,
+            Kind::EnchantingTable => Window::Enchanting,
             Kind::Hopper => Window::Chest {
                 slots: hoppers::SLOTS as u8,
             },
@@ -214,6 +218,7 @@ impl Opened {
             Kind::SmithingTable => (MENU_SMITHING, "container.upgrade"),
             Kind::Anvil => (MENU_ANVIL, "container.repair"),
             Kind::Grindstone => (MENU_GRINDSTONE, "container.grindstone_title"),
+            Kind::EnchantingTable => (MENU_ENCHANTMENT, "container.enchant"),
             Kind::Chest if self.other.is_some() => (MENU_DOUBLE_CHEST, "container.chestDouble"),
             Kind::Chest => (MENU_CHEST, "container.chest"),
             Kind::EnderChest => (MENU_CHEST, "container.enderchest"),
@@ -852,14 +857,8 @@ pub(crate) fn position(&[is_there, x, x_high, z, z_high, y]: &[u16; ENTRY]) -> O
 
 fn write_stacks(stacks: &[Stack], numbers: &mut [u16]) {
     for (stack, numbers) in stacks.iter().zip(numbers.as_chunks_mut::<PARTS>().0) {
-        *numbers = [stack.item, stack.count.into(), stack.damage];
+        *numbers = stack.numbers();
     }
-}
-
-pub(crate) fn read_stack(&[item, count, damage]: &[u16; PARTS]) -> Stack {
-    let mut stack = Stack::new(item.into(), count.into());
-    stack.damage = damage.min(most_damage(stack.item));
-    stack
 }
 
 fn load_stacks<F: Flash>(edits: &mut Edits<F>, key: Chunk) -> Result<[Stack; CHEST_SLOTS], Failed> {
@@ -872,7 +871,7 @@ fn load_stacks<F: Flash>(edits: &mut Edits<F>, key: Chunk) -> Result<[Stack; CHE
 
 fn read_stacks(numbers: &[u16], stacks: &mut [Stack]) {
     for (stack, numbers) in stacks.iter_mut().zip(numbers.as_chunks().0) {
-        *stack = read_stack(numbers);
+        *stack = Stack::from_numbers(*numbers);
     }
 }
 

@@ -8,7 +8,7 @@
 use crate::{
     blocks::{Block, Blocks, Pos, flags},
     boats::MAX_BOATS,
-    containers::{entry_for, position, read_stack},
+    containers::{entry_for, position},
     edits::{Edits, Failed, Flash, kept},
     flowing::{current, is_fluid},
     generated::ids::block::{CACTUS, FIRE, SOUL_FIRE},
@@ -161,19 +161,15 @@ impl Loose {
         let [_, x, x_high, z, z_high, y] = entry_for(self.spot.cell);
         let part = |i: usize| (self.spot.part[i] * 32.0) as u16 & 31;
         let parts = part(1) << 10 | part(2) << 5 | part(0);
-        let Stack {
-            item,
-            count,
-            damage,
-        } = self.stack;
-        [item, count.into(), damage, x, x_high, z, z_high, y, parts]
+        let [item, count, damage] = self.stack.numbers();
+        [item, count, damage, x, x_high, z, z_high, y, parts]
     }
 
     /// The item that some stored numbers stand for.
     fn from_numbers(id: i32, numbers: &[u16; PARTS]) -> Option<Self> {
         let &[item, count, damage, x, x_high, z, z_high, y, parts] = numbers;
         let cell = position(&[item, x, x_high, z, z_high, y])?;
-        let stack = read_stack(&[item, count, damage]);
+        let stack = Stack::from_numbers([item, count, damage]);
         let part = |shift: u32| f32::from(parts >> shift & 31) / 32.0;
         let part = [part(0), part(10), part(5)];
         (!stack.is_empty()).then(|| Self {

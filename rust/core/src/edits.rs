@@ -78,6 +78,8 @@ pub mod kept {
     pub const WHITELIST: Chunk = (i32::MAX - 8, 0);
     /// Where hoppers are.
     pub const HOPPERS: Chunk = (i32::MAX - 9, 0);
+    /// What is special about items, some at each number.
+    pub const EXTRAS_X: i32 = i32::MAX - 10;
 }
 type Page = [u32; PAGE_WORDS];
 

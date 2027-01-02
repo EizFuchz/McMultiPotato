@@ -70,6 +70,7 @@ fn soak(grid: &Grid) -> Option<Stack> {
     fits.then_some(Stack {
         item: TIPPED_ARROW,
         count: 8,
+        extra: 0,
         ..potion
     })
 }
@@ -106,47 +107,10 @@ pub fn upgrade(grid: &Grid) -> Stack {
     }
 }
 
-/// What an anvil offers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Mended {
-    pub result: Stack,
-    /// What it costs.
-    pub levels: u16,
-    /// How many of the second item it takes.
-    pub used: u8,
-}
-
-/// Repairs the first item with what it is made of, or with another one of its kind.
-pub fn mend(grid: &Grid) -> Option<Mended> {
-    let (tool, other) = (grid[0], grid[1]);
-    let most = Item::of(tool.item).durability;
-    if tool.is_empty() || other.is_empty() || most == 0 {
-        return None;
-    }
-    let (mut damage, mut used) = (tool.damage, 0);
-    let is_material = |row: &&(&[u16], &[u16])| row.0.contains(&tool.item);
-    let row = REPAIRS.iter().find(is_material);
-    let levels = if row.is_some_and(|row| row.1.contains(&other.item)) {
-        while damage > 0 && used < other.count {
-            damage -= damage.min(most / 4);
-            used += 1;
-        }
-        used.into()
-    } else if other.item == tool.item {
-        const LEVELS: u16 = 2;
-        let left = |stack: Stack| u32::from(most.saturating_sub(stack.damage));
-        let sum = left(tool) + left(other) + u32::from(most) * 12 / 100;
-        damage = u32::from(most).saturating_sub(sum) as u16;
-        used = 1;
-        LEVELS
-    } else {
-        return None;
-    };
-    (damage < tool.damage).then_some(Mended {
-        result: Stack { damage, ..tool },
-        levels,
-        used,
-    })
+/// Whether an item is what another one is made of, so that an anvil can repair it with that.
+pub fn fits_repair(tool: u16, other: u16) -> bool {
+    let row = REPAIRS.iter().find(|row| row.0.contains(&tool));
+    row.is_some_and(|row| row.1.contains(&other))
 }
 
 fn result(recipe: &[u16]) -> Stack {
@@ -187,7 +151,8 @@ fn is_made_of(ingredients: &[u16], items: &mut [u16]) -> bool {
     false
 }
 
-/// Two used tools of the same kind make one that is as good as both together, and a bit more.
+/// Two used tools of the same kind make one that is as good as both together, and a bit more. That
+/// takes away what is special about them.
 pub fn repair(grid: &Grid) -> Stack {
     let mut tools = grid.iter().filter(|stack| stack.count > 0);
     let (Some(a), Some(b), None) = (tools.next(), tools.next(), tools.next()) else {
@@ -201,6 +166,7 @@ pub fn repair(grid: &Grid) -> Stack {
     let sum = left(a) + left(b) + u32::from(durability) / 20;
     Stack {
         damage: u32::from(durability).saturating_sub(sum) as u16,
+        extra: 0,
         ..*a
     }
 }

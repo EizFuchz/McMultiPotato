@@ -209,7 +209,19 @@ Each item that moves is stored at once, so nearly nothing gets lost when the pow
 
 On board 1, 32 hoppers moved 8,192 items from 16 chests into 16 others, with a restart in between, and none was missing. 99% of ticks were late by at most 39 ms meanwhile, and by 38 ms with four players and no hoppers. The original client's own code reads everything that was recorded there. Nobody has looked at it with a real client yet. They take 0.5 KB of memory and 9 KB of the firmware.
 
-**Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 82 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
+**Items can be special** (`rust/core/src/enchantments.rs`, `extras.rs` and `tables.rs`): they have enchantments, a name, and a repair cost that grows with each use of an anvil.
+
+- **Enchanting tables** make the same three offers as the original for the same item, bookshelves and seed. They take lapis lazuli and levels, and the seed belongs to the player, so nobody can get other offers by putting the item in again.
+- **Anvils** repair, combine, rename and add books. **Grindstones** take enchantments away and give experience for them.
+- **`/enchant @s <name> [level]`** and the creative inventory work too. What is special survives in chests, on the ground and after a restart.
+- **An item only holds a number.** What it stands for is in a table in the storage that has space for 4,095 different combinations, half of them with enchantments. Equal items share one. Nothing is ever removed from the table. If it is full, tables refuse to make something new and say so.
+- **Names** are cut off after 67 bytes, which is enough for the original's 50 characters unless many of them are not English letters.
+
+Two programs compared this with the original game's own code. 22,320 enchantments in tables for all 93 items were the same. Of 20,000 random pairs in anvils and grindstones, one was different: a stack of 62 items in creative mode with a book whose enchantments exclude each other, where the original goes through them in no fixed order.
+
+On board 1, a simulated player enchanted a pickaxe, a helmet and five books, made a sword with a name in an anvil and ground it. The original client's own code reads everything that was recorded there. 99% of ticks were late by at most 39 ms with four players. Nobody has looked at it with a real client yet. It takes 2 KB of memory and 13 KB of the firmware, which leaves 61 KB. The buffer for sending is now in memory that only the bootloader used before, so there is more left for the stack than before.
+
+**Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 86 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
 
 ### v0.8.0: faster, experience, effects, weather, fishing, boats, fire, life in the sea, potions and more
 

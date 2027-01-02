@@ -3,7 +3,7 @@
 #![no_std]
 #![no_main]
 
-use core::sync::atomic::Ordering::Relaxed;
+use core::{mem::MaybeUninit, sync::atomic::Ordering::Relaxed};
 
 use embassy_executor::Spawner;
 use embassy_futures::{join::join, yield_now};
@@ -70,7 +70,7 @@ async fn main(spawner: Spawner) {
         log::warn!("The flash chip stays at 40 MHz");
     }
     const HEAP_BYTES: usize =
-        esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE - chunks::RECLAIMED_BYTES;
+        esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE - chunks::RECLAIMED_BYTES - SEND_BUFFER;
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: HEAP_BYTES);
     esp_rtos::start(TimerGroup::new(peripherals.TIMG0).timer0);
 
@@ -103,11 +103,20 @@ async fn main(spawner: Spawner) {
     // contain them if they are all zeros. Otherwise, the section lets the build fail.
     #[unsafe(link_section = ".bss.parts")]
     static PARTS: ConstStaticCell<Parts> = ConstStaticCell::new(Parts::new());
-    static BUFFER: ConstStaticCell<[u8; SEND_BUFFER]> = ConstStaticCell::new([0; _]);
     static SHARED: StaticCell<SharedMutex> = StaticCell::new();
+    // This one is in memory that only the bootloader has used, so there is more for the stack.
+    #[esp_hal::ram(reclaimed)]
+    static mut BUFFER: MaybeUninit<[u8; SEND_BUFFER]> = MaybeUninit::uninit();
+    // SAFETY: This runs once, and nothing else uses the memory. Any bytes are fine in there, but
+    // they have to be written once.
+    let buffer = unsafe {
+        let buffer = &raw mut BUFFER;
+        buffer.write_bytes(0, 1);
+        (*buffer).assume_init_mut()
+    };
     let shared = SHARED.init(Mutex::new(Shared {
         game: Game::new(settings.seed, edits, PARTS.take()),
-        buffer: BUFFER.take(),
+        buffer,
     }));
     chunks::start(peripherals.CPU_CTRL, Terrain::new(settings.seed));
 

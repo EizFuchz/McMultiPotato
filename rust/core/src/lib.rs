@@ -34,8 +34,10 @@ pub mod deflate;
 pub mod difficulty;
 pub mod edits;
 pub mod effects;
+pub mod enchantments;
 mod endermen;
 pub mod experience;
+pub mod extras;
 pub mod falling;
 pub mod feats;
 pub mod fighting;
@@ -73,6 +75,7 @@ mod sight;
 pub mod signs;
 pub mod spears;
 pub mod swimming;
+pub mod tables;
 pub mod terrain;
 pub mod tnt;
 mod uses;
@@ -87,6 +90,7 @@ pub mod world;
 /// Numbers from the official server's data reports. See the `codegen` crate.
 pub mod generated {
     pub mod blocks;
+    pub mod enchantments;
     pub mod feats;
     pub mod ids;
     pub mod items;

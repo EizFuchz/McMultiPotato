@@ -458,6 +458,7 @@ fn power_cuts_lose_nothing() {
 }
 
 const FRESH: Condition = Condition {
+    seed: 0,
     mode: Mode::Survival,
     health: 20.0,
     food: 20,

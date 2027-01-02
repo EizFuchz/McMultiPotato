@@ -15,7 +15,6 @@ use crate::{
     game::{Mode, Name},
     inventory::{Inventory, SLOTS, Stack},
     math::Turn,
-    potions::most_damage,
     terrain::MIN_Y,
 };
 
@@ -35,7 +34,10 @@ const HOME_NUMBERS: usize = 5;
 /// The player's advancements, in two parts.
 const FEATS: usize = HOME + HOME_NUMBERS;
 const FEAT_BITS: usize = feats::BITS / 2;
-const _: () = assert!(FEATS + 2 <= ITEMS);
+/// Decides what enchanting tables offer, in two parts.
+const SEED: usize = FEATS + 2;
+const SEED_BITS: u32 = 15;
+const _: () = assert!(SEED + 2 <= ITEMS);
 
 /// Further numbers for the inventory: the item in each slot, how many, and the selected place.
 ///
@@ -78,6 +80,8 @@ pub struct Condition {
     pub gold: f32,
     /// See [`feats`].
     pub feats: u32,
+    /// What decides the offers of enchanting tables, or 0 if nothing does yet.
+    pub seed: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -185,9 +189,8 @@ pub fn load<F: Flash>(
         return (None, inventory, None);
     }
     for slot in 0..SLOTS {
-        let mut stack = Stack::new(numbers[ITEMS + slot].into(), numbers[COUNTS + slot].into());
-        stack.damage = numbers[DAMAGES + slot].min(most_damage(stack.item));
-        inventory.set(slot as i32, stack);
+        let stored = [ITEMS, COUNTS, DAMAGES].map(|first| numbers[first + slot]);
+        inventory.set(slot as i32, Stack::from_numbers(stored));
     }
     inventory.select(numbers[SELECTED].into());
 
@@ -217,6 +220,7 @@ pub fn load<F: Flash>(
         })),
         gold: f32::from(numbers[GOLD]) / GOLD_STEPS,
         feats: u32::from(numbers[FEATS + 1]) << FEAT_BITS | u32::from(numbers[FEATS]),
+        seed: i32::from(numbers[SEED + 1]) << SEED_BITS | i32::from(numbers[SEED]),
     });
     (place.filter(is_fine), inventory, condition)
 }
@@ -235,16 +239,18 @@ pub fn save<F: Flash>(
     let mut numbers = [0; ALL];
     numbers[..NUMBERS].copy_from_slice(&place.numbers(name));
     for slot in 0..SLOTS {
-        let stack = inventory.get(slot);
-        numbers[ITEMS + slot] = stack.item;
-        numbers[COUNTS + slot] = stack.count.into();
-        numbers[DAMAGES + slot] = stack.damage;
+        let stored = inventory.get(slot).numbers();
+        for (first, number) in [ITEMS, COUNTS, DAMAGES].into_iter().zip(stored) {
+            numbers[first + slot] = number;
+        }
     }
     if let Some(home) = &condition.home {
         numbers[HOME..][..HOME_NUMBERS].copy_from_slice(&numbers_of_home(home));
     }
     numbers[FEATS] = (condition.feats & ((1 << FEAT_BITS) - 1)) as u16;
     numbers[FEATS + 1] = (condition.feats >> FEAT_BITS) as u16;
+    numbers[SEED] = (condition.seed & ((1 << SEED_BITS) - 1)) as u16;
+    numbers[SEED + 1] = (condition.seed >> SEED_BITS) as u16 & ((1 << SEED_BITS) - 1);
     numbers[SURVIVAL] = 1 + u16::from(condition.mode == Mode::Survival);
     numbers[HEALTH] = 1 + (condition.health * 100.0) as u16;
     numbers[FOOD] = 1 + u16::from(condition.food);
