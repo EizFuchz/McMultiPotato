@@ -209,6 +209,7 @@ const SOUNDS: &[&str] = &[
     "entity.fox.bite",
     "entity.fox.eat",
     "entity.fox.sleep",
+    "entity.fox.sniff",
     "entity.glow_item_frame.add_item",
     "entity.glow_item_frame.break",
     "entity.glow_item_frame.place",

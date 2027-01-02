@@ -2,17 +2,35 @@
 
 use crate::{
     blocks::{Block, NONE, flags},
-    generated::ids::item::SHEARS,
+    generated::{
+        blocks::{CONDITIONS, DROPS},
+        ids::item::SHEARS,
+    },
     inventory::Stack,
     items::Item,
 };
 
-/// What a block drops.
-pub enum Drops {
-    Nothing,
-    /// One of this item.
-    One(u16),
-    Rows(&'static [Drop]),
+/// What a block drops. Packed into one number, because there are so many blocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drops(u16);
+
+impl Drops {
+    pub const NOTHING: Self = Self(u16::MAX);
+    /// Above the number of an item.
+    const ONE: u16 = 1 << 15;
+    /// The bits for how many rows there are. Above them is where they begin.
+    const COUNT: u32 = 5;
+
+    pub const fn one(item: u16) -> Self {
+        assert!(item < Self::ONE);
+        Self(Self::ONE | item)
+    }
+
+    /// So many rows of [`DROPS`], from here on.
+    pub const fn rows(first: u16, count: u16) -> Self {
+        assert!(count < 1 << Self::COUNT && first < Self::ONE >> Self::COUNT);
+        Self(first << Self::COUNT | count)
+    }
 }
 
 /// Something that a block drops under some conditions.
@@ -29,8 +47,8 @@ pub struct Drop {
     pub luck: Luck,
     /// Never more than this.
     pub most: u8,
-    /// The state must meet all of these.
-    pub when: &'static [When],
+    /// What the state must be, as an index of [`CONDITIONS`].
+    pub when: u8,
     /// Only possible if the row before it dropped nothing.
     pub otherwise: bool,
 }
@@ -192,9 +210,14 @@ pub(crate) fn leftovers(state: u16, by: Breaker, random: &mut Random, mut give: 
     let fortune = by.fortune.min(3);
     let block = Block::of(state);
     let rows = match block.drops {
-        Drops::Nothing => return,
-        Drops::One(item) => return give(Stack::new(item.into(), 1)),
-        Drops::Rows(rows) => rows,
+        Drops::NOTHING => return,
+        Drops(item @ Drops::ONE..) => {
+            return give(Stack::new((item & !Drops::ONE).into(), 1));
+        }
+        Drops(rows) => {
+            let first = usize::from(rows >> Drops::COUNT);
+            &DROPS[first..first + usize::from(rows & ((1 << Drops::COUNT) - 1))]
+        }
     };
     let mut done = false;
     for row in rows {
@@ -203,7 +226,7 @@ pub(crate) fn leftovers(state: u16, by: Breaker, random: &mut Random, mut give: 
             (state - block.first) / stride % u16::from(count) == value.into()
         };
         let applies = !done
-            && row.when.iter().all(is_so)
+            && CONDITIONS[usize::from(row.when)].iter().all(is_so)
             && by.is(row.needs)
             && random.happens(match row.luck {
                 Luck::Chance(i) if fortune > 0 => LUCKY[i as usize][fortune as usize - 1],

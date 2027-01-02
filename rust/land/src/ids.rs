@@ -3624,6 +3624,7 @@ pub mod registry {
     pub const SOUND_FOX_BITE: i32 = 654;
     pub const SOUND_FOX_EAT: i32 = 656;
     pub const SOUND_FOX_SLEEP: i32 = 659;
+    pub const SOUND_FOX_SNIFF: i32 = 660;
     pub const SOUND_GLOW_ITEM_FRAME_ADD_ITEM: i32 = 730;
     pub const SOUND_GLOW_ITEM_FRAME_BREAK: i32 = 731;
     pub const SOUND_GLOW_ITEM_FRAME_PLACE: i32 = 732;

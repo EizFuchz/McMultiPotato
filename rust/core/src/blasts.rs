@@ -290,7 +290,7 @@ fn hold(state: u16) -> u8 {
 /// Whether nothing happens to a block when the one beside it disappears.
 fn is_quiet(block: &Block) -> bool {
     let is_whole = block.has(flags::OPAQUE) && block.rule == Rule::Plain;
-    let has_one_look = || (block.properties.iter()).all(|info| info.0 == Property::Axis);
+    let has_one_look = || (block.properties().iter()).all(|info| info.0 == Property::Axis);
     is_whole && block.need == Need::Nothing && has_one_look() && !is_loose(block.default)
 }
 
@@ -368,7 +368,7 @@ impl<F: Flash> Game<'_, F> {
         }
         self.blow_things(&middle, strength);
         self.blow_boats(&middle, strength);
-        if matches!(foe.who, Who::Monster(_)) && !self.clock.mob_griefing {
+        if matches!(foe.who, Who::Monster(..)) && !self.clock.mob_griefing {
             self.blast.step = Step::Rest; // all blocks stay
         } else {
             result = result.and(self.blow_down(&middle, strength));
@@ -402,7 +402,7 @@ impl<F: Flash> Game<'_, F> {
             return Ok(());
         };
         // Only monsters are gone, but not players who lit TNT.
-        let is_gone = matches!(foe.who, Who::Monster(_)) && self.id_of(target) == Some(foe.id);
+        let is_gone = matches!(foe.who, Who::Monster(..)) && self.id_of(target) == Some(foe.id);
         if is_gone {
             return Ok(());
         }

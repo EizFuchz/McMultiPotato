@@ -4,10 +4,14 @@
 //! without a carrot in their hand.
 
 use crate::{
-    blocks::{Blocks as _, Pos},
+    blocks::{Block, Blocks as _, Pos, Property, TRUE},
     edits::{Failed, Flash},
     game::Game,
-    generated::ids::{block::CARROTS, registry::SOUND_RABBIT_JUMP},
+    generated::ids::{
+        block::{CARROTS, SWEET_BERRY_BUSH},
+        registry::SOUND_RABBIT_JUMP,
+    },
+    herds::Species,
     mining::Random,
     mobs::{Mob, NEUTRAL},
     terrain::Kind as Land,
@@ -25,6 +29,16 @@ const SALT: u8 = 5;
 
 /// What grown carrots are, and what is left of them after a bite.
 const RIPE: u16 = CARROTS + 7;
+
+/// Whether an animal likes what is on a plant: ripe carrots, or the berries that foxes pick.
+pub(crate) fn tempts(species: Species, state: u16) -> bool {
+    let block = Block::of(state);
+    match species {
+        Species::Rabbit => state == RIPE,
+        _ if block.default == SWEET_BERRY_BUSH => block.get(state, Property::Age) >= Some(2),
+        _ => block.get(state, Property::Berries) == Some(TRUE),
+    }
+}
 
 /// How a new rabbit looks.
 pub(crate) fn new_looks(land: Land, random: &mut Random) -> u8 {
@@ -101,12 +115,13 @@ impl<F: Flash> Game<'_, F> {
         parents[self.random.below(2) as usize]
     }
 
-    /// Lets a rabbit look for ripe carrots now and then, and returns where they are. Ways can be
-    /// too long to be found in one go, so it may take a few walks.
+    /// Lets a rabbit look for ripe carrots now and then, or a fox for berries, and returns where
+    /// they are. Ways can be too long to be found in one go, so it may take a few walks.
     #[inline(never)]
     pub(crate) fn find_garden(&mut self, mob: &mut Mob) -> Result<Option<Pos>, Failed> {
-        const REACH: i32 = 16;
-        const SIDE: i32 = 2 * REACH + 1;
+        let species = mob.species;
+        let reach = if species == Species::Fox { 12 } else { 16 };
+        let side = 2 * reach + 1;
         const WALKS: u8 = 4;
         let walks = core::mem::take(&mut mob.hunger);
         let is_bored = walks == 0 && self.random.below(2) == 0;
@@ -115,13 +130,13 @@ impl<F: Flash> Game<'_, F> {
         }
         let here = mob.motion.spot.cell;
         let corner = Pos {
-            x: here.x - REACH,
+            x: here.x - reach,
             y: here.y - 1,
-            z: here.z - REACH,
+            z: here.z - reach,
         };
         let mut nearest: Option<(u32, Pos)> = None;
-        // Only players plant carrots, so they are among the changed blocks.
-        for chunk in chunks(corner, [SIDE, 3, SIDE]) {
+        // Only players plant these, so they are among the changed blocks.
+        for chunk in chunks(corner, [side, 3, side]) {
             // One bit for each place, because only the newest change there counts.
             let mut known = [0u32; 3 * 256 / 32];
             let heights = corner.y..=corner.y + 2;
@@ -134,7 +149,7 @@ impl<F: Flash> Game<'_, F> {
                 known[i / 32] |= 1 << (i % 32);
                 let away = at.x.abs_diff(here.x).max(at.z.abs_diff(here.z));
                 let is_nearer = nearest.is_none_or(|(near, _)| away < near);
-                if state == RIPE && !is_old && is_nearer && away <= REACH as u32 {
+                if tempts(species, state) && !is_old && is_nearer && away <= reach as u32 {
                     nearest = Some((away, at));
                 }
             })?;

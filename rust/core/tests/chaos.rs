@@ -407,7 +407,51 @@ impl Chaos {
             let horse = all.find(|mob| mob.species == Species::Horse);
             horse.map(|mob| mob.id.into())
         };
-        match self.random.below(26) {
+        match self.random.below(27) {
+            26 => {
+                // Something that bone meal lets grow or spread, and maybe something in its way.
+                let (x, y, z) = ground;
+                let (soil, plant) = self.one_of(&[
+                    (MOSS_BLOCK, None),
+                    (PALE_MOSS_BLOCK, None),
+                    (CRIMSON_NYLIUM, None),
+                    (WARPED_NYLIUM, None),
+                    (CRIMSON_NYLIUM, Some(CRIMSON_FUNGUS)),
+                    (WARPED_NYLIUM, Some(WARPED_FUNGUS)),
+                    (GRASS_BLOCK, Some(BAMBOO)),
+                    (CLAY, Some(SMALL_DRIPLEAF)),
+                    (CLAY, Some(BIG_DRIPLEAF)),
+                    (NETHERRACK, Some(TWISTING_VINES)),
+                    (GRASS_BLOCK, Some(SUNFLOWER)),
+                    (GRASS_BLOCK, Some(WILDFLOWERS)),
+                    (GRASS_BLOCK, Some(FIREFLY_BUSH)),
+                    (SAND, Some(SHORT_DRY_GRASS)),
+                    (FARMLAND, Some(PITCHER_POD)),
+                    (FARMLAND, Some(TORCHFLOWER_SEEDS)),
+                    (OAK_LOG, Some(PALE_HANGING_MOSS)),
+                    (MANGROVE_LEAVES, None),
+                    (ROOTED_DIRT, None),
+                ]);
+                let way = self.one_of(&[STONE, WATER_BUCKET, GLASS, TORCH]);
+                let fed = match plant {
+                    Some(_) => (x, y + 2, z),
+                    None => (x, y + 1, z),
+                };
+                let end = match self.random.below(3) {
+                    0 => [Dig(START_DIGGING, fed), Dig(FINISH, fed)],
+                    1 => [Dig(START_DIGGING, ground), Dig(FINISH, ground)],
+                    _ => [Hold(way), UseOn(fed)],
+                };
+                [
+                    &[Hold(soil), UseOn(ground), Hold(plant.unwrap_or(0))][..],
+                    &[UseOn((x, y + 1, z)), Hold(BONE_MEAL)],
+                    &[UseOn(fed); 6],
+                    &vec![Wait; wait],
+                    &end,
+                    &[Hold(BONE_MEAL), UseOn(fed), UseOn((x, y + 3, z))],
+                ]
+                .concat()
+            }
             25 => {
                 // Something that gives signals, and things around that listen.
                 let (x, y, z) = ground;

@@ -7,8 +7,7 @@
 
 use crate::{
     blocks::{
-        Block, Blocks, Direction, Draft, FALSE, Pos, Property, Rule, TRUE, flags, gives_shade,
-        is_wet,
+        Block, Blocks, Direction, Draft, FALSE, Pos, Property, Rule, TRUE, gives_shade, is_wet,
     },
     copper::weathered,
     edits::{Failed, Flash, PLACES, place},
@@ -34,6 +33,13 @@ const CHANGE: u32 = 1;
 const LIGHT: u8 = 9;
 /// At this age, kelp and vines only get longer with bone meal.
 const OLDEST: u8 = 25;
+/// The most parts that bamboo has.
+const TALLEST: i32 = 16;
+
+// The leaves of bamboo.
+const BARE: u8 = 0;
+const SMALL: u8 = 1;
+const LARGE: u8 = 2;
 
 /// How far the way through the storage has come.
 pub struct Growth {
@@ -109,6 +115,10 @@ fn has_turns(state: u16) -> bool {
         CAVE_VINES,
         RED_MUSHROOM,
         BROWN_MUSHROOM,
+        BAMBOO,
+        BAMBOO_SAPLING,
+        PITCHER_CROP,
+        MANGROVE_PROPAGULE,
     ];
     ripe_age(block).is_some()
         || is_loose_leaf(state)
@@ -119,11 +129,21 @@ fn has_turns(state: u16) -> bool {
 }
 
 /// The highest age of a crop that needs farmland, if it is one.
-fn ripe_age(crop: &Block) -> Option<u8> {
+pub(crate) fn ripe_age(crop: &Block) -> Option<u8> {
     match crop.default {
         WHEAT | CARROTS | POTATOES | MELON_STEM | PUMPKIN_STEM => Some(7),
         BEETROOTS => Some(3),
+        TORCHFLOWER_CROP => Some(2),
         _ => None,
+    }
+}
+
+/// A plant at some age. The crop of a torchflower turns into another block in the end.
+pub(crate) fn aged(state: u16, age: u8) -> u16 {
+    let block = Block::of(state);
+    match block.default {
+        TORCHFLOWER_CROP if age > 1 => TORCHFLOWER,
+        _ => block.with(state, Property::Age, age),
     }
 }
 
@@ -271,12 +291,30 @@ impl<F: Flash> Game<'_, F> {
         let older = |by| block.with(state, Property::Age, age + by);
         // First whether anything happens at all, because looking around takes longer.
         match block.default {
-            WHEAT | CARROTS | POTATOES | BEETROOTS | MELON_STEM | PUMPKIN_STEM => {
-                if block.default == BEETROOTS && self.random.below(3) == 0 {
+            BEETROOTS | TORCHFLOWER_CROP if self.random.below(3) == 0 => Ok(()),
+            _ if ripe_age(block).is_some() => self.ripen(at, state, false),
+            PITCHER_CROP => {
+                const LEAST_LIGHT: u8 = 8;
+                let is_lower = block.get(state, Property::Tall) == Some(1);
+                if is_lower && self.has_luck(at, block) && self.world.is_lit(at, LEAST_LIGHT)? {
+                    self.grow_pitcher(at, state)?;
+                }
+                Ok(())
+            }
+            BAMBOO_SAPLING | BAMBOO if self.random.below(3) == 0 => {
+                if !self.world.is_lit(at.next(Direction::Up), LIGHT)? {
                     return Ok(());
                 }
-                self.ripen(at, state, false)
+                match block.default {
+                    BAMBOO => self.raise_bamboo(at),
+                    _ => self.sprout_bamboo(at),
+                }
+                .map(|_| ())
             }
+            MANGROVE_PROPAGULE => match block.get(state, Property::Hanging) {
+                Some(TRUE) if age < 4 => self.change(at, older(1)),
+                _ => Ok(()),
+            },
             NETHER_WART if age < 3 && self.random.below(10) == 0 => self.change(at, older(1)),
             COCOA if age < 2 && self.random.below(5) == 0 => self.change(at, older(1)),
             SWEET_BERRY_BUSH if age < 3 && self.random.below(5) == 0 => {
@@ -336,8 +374,7 @@ impl<F: Flash> Game<'_, F> {
     /// Lets a crop or stem get riper if it is lucky, or a ripe stem grow a fruit. With
     /// `is_certain`, it needs no luck.
     #[inline(never)]
-    fn ripen(&mut self, at: Pos, state: u16, is_certain: bool) -> Result<(), Failed> {
-        const ALL: u32 = 1 << 16;
+    pub(crate) fn ripen(&mut self, at: Pos, state: u16, is_certain: bool) -> Result<(), Failed> {
         let block = Block::of(state);
         let (Some(age), Some(ripe)) = (block.get(state, Property::Age), ripe_age(block)) else {
             return Ok(());
@@ -346,19 +383,11 @@ impl<F: Flash> Game<'_, F> {
         if age >= ripe && !is_stem {
             return Ok(());
         }
-        if !is_certain {
-            // Even in the best place, the chance is only one in three.
-            let luck = self.random.below(ALL);
-            if luck * 3 >= ALL {
-                return Ok(());
-            }
-            let speed = growth_speed(&mut self.world, block, at);
-            if luck * ((25.0 / speed) as u32 + 1) >= ALL || !self.world.is_lit(at, LIGHT)? {
-                return Ok(());
-            }
+        if !is_certain && !(self.has_luck(at, block) && self.world.is_lit(at, LIGHT)?) {
+            return Ok(());
         }
         if age < ripe {
-            return self.change(at, block.with(state, Property::Age, age + 1));
+            return self.change(at, aged(state, age + 1));
         }
 
         let sides = [North, East, South, West];
@@ -378,9 +407,97 @@ impl<F: Flash> Game<'_, F> {
         self.change(at, stem)
     }
 
+    /// Whether a crop is lucky enough to grow now, which depends on the ground around it.
+    fn has_luck(&mut self, at: Pos, crop: &Block) -> bool {
+        const ALL: u32 = 1 << 16;
+        // Even in the best place, the chance is only one in three.
+        let luck = self.random.below(ALL);
+        luck * 3 < ALL && {
+            let speed = growth_speed(&mut self.world, crop, at);
+            luck * ((25.0 / speed) as u32 + 1) < ALL
+        }
+    }
+
+    /// Lets the crop of a pitcher plant grow. Returns whether it can.
+    #[inline(never)]
+    pub(crate) fn grow_pitcher(&mut self, at: Pos, state: u16) -> Result<bool, Failed> {
+        const RIPE: u8 = 4;
+        /// From this age on, it is two blocks high.
+        const TALL: u8 = 3;
+        let block = Block::of(state);
+        let age = block.get(state, Property::Age).unwrap_or(0) + 1;
+        let above = at.next(Direction::Up);
+        let is_free = {
+            let other = self.world.block(above);
+            other == AIR || Block::of(other).is(block)
+        };
+        if age > RIPE || !above.is_in_world() || age >= TALL && !is_free {
+            return Ok(false);
+        }
+        let new = block.with(state, Property::Age, age);
+        self.change(at, new)?;
+        if age >= TALL {
+            self.change(above, block.with(new, Property::Tall, 0))?;
+        }
+        Ok(true)
+    }
+
+    /// Lets the first real part of bamboo grow out of a shoot. Returns whether it can.
+    pub(crate) fn sprout_bamboo(&mut self, at: Pos) -> Result<bool, Failed> {
+        let above = at.next(Direction::Up);
+        if !above.is_in_world() || self.world.block(above) != AIR {
+            return Ok(false);
+        }
+        let new = Block::of(BAMBOO).with(BAMBOO, Property::Leaves, SMALL);
+        self.change(above, new)?;
+        Ok(true)
+    }
+
+    /// Lets bamboo grow by one, if this is its highest part. Returns whether it does.
+    #[inline(never)]
+    pub(crate) fn raise_bamboo(&mut self, top: Pos) -> Result<bool, Failed> {
+        /// From this height on, it may stop.
+        const HIGH: i32 = 11;
+        let block = Block::of(BAMBOO);
+        let state = self.world.block(top);
+        let above = top.next(Direction::Up);
+        let is_done = block.get(state, Property::Stage) != Some(0);
+        if is_done || !above.is_in_world() || self.world.block(above) != AIR {
+            return Ok(false);
+        }
+        let below = |y: i32| Pos {
+            y: top.y - y,
+            ..top
+        };
+        let mut height = 1;
+        while height < TALLEST && Block::of(self.world.block(below(height))).is(block) {
+            height += 1;
+        }
+        if height >= TALLEST {
+            return Ok(false);
+        }
+        let first = self.world.block(below(1));
+        let has_leaves = height > 1 && block.get(first, Property::Leaves) != Some(BARE);
+        if has_leaves && height > 2 {
+            let second = self.world.block(below(2));
+            self.change(below(1), block.with(first, Property::Leaves, SMALL))?;
+            self.change(below(2), block.with(second, Property::Leaves, BARE))?;
+        }
+        let is_thick = height > 2 || block.get(state, Property::Age) == Some(1);
+        let is_last = height == TALLEST - 1 || height >= HIGH && self.random.below(4) == 0;
+        let new = block.with(BAMBOO, Property::Age, u8::from(is_thick));
+        let new = block.with(
+            new,
+            Property::Leaves,
+            if has_leaves { LARGE } else { SMALL },
+        );
+        self.change(above, block.with(new, Property::Stage, u8::from(is_last)))?;
+        Ok(true)
+    }
+
     /// Lets the end of kelp or vines grow by one block. Returns whether there was space for that.
     #[inline(never)]
-    fn lengthen(&mut self, at: Pos, state: u16) -> Result<bool, Failed> {
+    pub(crate) fn lengthen(&mut self, at: Pos, state: u16) -> Result<bool, Failed> {
         let block = Block::of(state);
         let (way, space) = match block.default {
             KELP => (Direction::Up, WATER),
@@ -440,7 +557,7 @@ impl<F: Flash> Game<'_, F> {
         Ok(())
     }
 
-    fn fits(&mut self, at: Pos, plant: u16) -> bool {
+    pub(crate) fn fits(&mut self, at: Pos, plant: u16) -> bool {
         Draft::new(&mut self.world).can_grow(at, plant)
     }
 
@@ -572,7 +689,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Lets a sapling grow, in two steps.
-    fn advance_tree(&mut self, at: Pos, sapling: u16) -> Result<(), Failed> {
+    pub(crate) fn advance_tree(&mut self, at: Pos, sapling: u16) -> Result<(), Failed> {
         let block = Block::of(sapling);
         if block.get(sapling, Property::Stage) == Some(0) {
             return self.change(at, block.with(sapling, Property::Stage, 1));
@@ -619,122 +736,6 @@ impl<F: Flash> Game<'_, F> {
             }
         }
         to.map_or(Ok(()), |to| self.change(to, state))
-    }
-
-    /// Lets a plant grow with bone meal. Returns whether that is possible.
-    pub(crate) fn fertilise(&mut self, at: Pos) -> Result<bool, Failed> {
-        let state = self.world.block(at);
-        let block = Block::of(state);
-        let age = block.get(state, Property::Age).unwrap_or(0);
-        let above = at.next(Direction::Up);
-        let is_free = above.is_in_world() && self.world.block(above) == AIR;
-        let last = ripe_age(block).or(match block.default {
-            SWEET_BERRY_BUSH => Some(3),
-            COCOA => Some(2),
-            _ => None,
-        });
-        if let Some(last) = last {
-            if age >= last {
-                return Ok(false);
-            }
-            let much = 2 + self.random.below(4) as u8;
-            let more = match block.default {
-                BEETROOTS => much / 3,
-                COCOA | SWEET_BERRY_BUSH => 1,
-                _ => much,
-            };
-            let new = block.with(state, Property::Age, (age + more).min(last));
-            if more > 0 {
-                self.change(at, new)?;
-            }
-            if age + more >= last && matches!(block.default, MELON_STEM | PUMPKIN_STEM) {
-                self.ripen(at, new, true)?;
-            }
-        } else if is_sapling(block) {
-            if self.random.below(100) < 45 {
-                self.advance_tree(at, state)?;
-            }
-        } else if matches!(block.default, AZALEA | FLOWERING_AZALEA) {
-            if self.random.below(100) < 45 {
-                self.plant(at, block.default)?;
-            }
-        } else if matches!(block.default, RED_MUSHROOM | BROWN_MUSHROOM) {
-            if self.random.below(100) < 40 {
-                self.plant(at, block.default)?;
-            }
-        } else if block.get(state, Property::Berries) == Some(FALSE) {
-            self.change(at, block.with(state, Property::Berries, TRUE))?;
-        } else if matches!(block.default, KELP | KELP_PLANT) {
-            let mut end = at;
-            while self.world.block(end) == KELP_PLANT {
-                end = end.next(Direction::Up);
-            }
-            let state = self.world.block(end);
-            if Block::of(state).default != KELP || !self.lengthen(end, state)? {
-                return Ok(false);
-            }
-        } else if block.default == GRASS_BLOCK && is_free {
-            self.spread_plants(above)?;
-        } else if let (SHORT_GRASS | FERN, true) = (block.default, is_free) {
-            let tall = if state == FERN {
-                LARGE_FERN
-            } else {
-                TALL_GRASS
-            };
-            let block = Block::of(tall);
-            self.change(at, block.with(tall, Property::Tall, 1))?;
-            self.change(above, block.with(tall, Property::Tall, 0))?;
-        } else {
-            return Ok(false);
-        }
-        const FERTILISED: i32 = 1505;
-        const PARTICLES: i32 = 15;
-        self.event(None, FERTILISED, at, PARTICLES);
-        Ok(true)
-    }
-
-    /// Lets grass and flowers grow on the grass around a place.
-    fn spread_plants(&mut self, middle: Pos) -> Result<(), Failed> {
-        const REACH: i32 = 4;
-        const TRIES: u32 = 128;
-        const EMPTY: u8 = 1;
-        const GRASS: u8 = 2;
-        const WALL: u8 = 3;
-        let corner = Pos {
-            x: middle.x - REACH,
-            y: middle.y - REACH,
-            z: middle.z - REACH,
-        };
-        let around = self.world.survey(corner, [2 * REACH + 1; 3], &|state| {
-            let block = Block::of(state);
-            match block.default {
-                AIR => EMPTY,
-                GRASS_BLOCK => GRASS,
-                _ if block.has(flags::FULL) => WALL,
-                _ => 0,
-            }
-        })?;
-        let mut plan = Grid::new(corner, [2 * REACH + 1; 3]);
-        for i in 0..TRIES {
-            let mut at = middle;
-            let mut step = || self.random.below(3) as i32 - 1;
-            let on_grass = (0..i / 16).all(|_| {
-                at.x += step();
-                at.y += step() * (step() + 1) / 2;
-                at.z += step();
-                let ground = around.get(at.next(Direction::Down));
-                ground == GRASS && !matches!(around.get(at), GRASS | WALL)
-            });
-            if on_grass && around.get(at) == EMPTY && plan.get(at) == 0 {
-                let flower = 2 + self.random.below(2) as u8;
-                let is_flower = self.random.below(8) == 0;
-                plan.set(at, if is_flower { flower } else { 1 });
-            }
-        }
-        let states = [SHORT_GRASS, DANDELION, POPPY];
-        self.world.fill(&plan, &states)?;
-        self.show_all(&plan, &states);
-        Ok(())
     }
 
     /// Shows everyone many blocks that were stored with [`World::fill`](crate::world::World::fill).

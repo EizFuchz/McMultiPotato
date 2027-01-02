@@ -6,21 +6,23 @@ use crate::{
     blocks::{Blocks, is_climbable, is_wet},
     body::{Body, Cause},
     bytes::{Put, Word, Writer},
-    edits::{Failed, Flash},
+    edits::{Edits, Failed, Flash},
     effects::Effects,
     enchantments::{
         Enchantments,
         kind::{BREACH, KNOCKBACK, SWEEPING_EDGE, VANISHING_CURSE},
     },
+    extras::Extra,
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
     generated::feats::STORY_DEFLECT_ARROW,
     generated::ids::{
         effect::{FIRE_RESISTANCE, INVISIBILITY},
+        item::NAME_TAG,
         packet::play::clientbound,
         registry::*,
     },
     herds::Species,
-    inventory::{ARMOUR, HELMET},
+    inventory::{ARMOUR, HELMET, Stack},
     items::{
         Item,
         special::{BLOCKS, DISARMS, FIREPROOF, SWEEPS},
@@ -49,7 +51,8 @@ pub(crate) const LONGEST_LOADING: u32 = 30 * 20;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Who {
     Player(Name),
-    Monster(Species),
+    /// With the number of what is special about its name tag, or 0.
+    Monster(Species, u16),
     /// An arrow from someone who isn't there any more.
     Arrow,
     /// The same for TNT, or if nobody lit it.
@@ -57,10 +60,16 @@ pub enum Who {
 }
 
 impl Who {
-    fn word(&self) -> Word<'_> {
+    pub(crate) fn of(mob: &Mob) -> Self {
+        Self::Monster(mob.species, mob.tag.name)
+    }
+
+    /// `own` is the name that a monster has from a name tag.
+    fn word<'a>(&'a self, own: &'a Extra) -> Word<'a> {
         match self {
             Self::Player(name) => Word::Name(name.as_str()),
-            Self::Monster(species) => Word::Entity(species.name()),
+            Self::Monster(_, 1..) => Word::Name(own.name()),
+            Self::Monster(species, 0) => Word::Entity(species.name()),
             Self::Arrow => Word::Entity("arrow"),
             Self::Tnt => Word::Entity("tnt"),
         }
@@ -119,11 +128,37 @@ pub struct Death {
     pub since: u32,
     /// All the points that the player had.
     pub score: u32,
+    /// Whether it was at the end of a fall of more than 5 blocks.
+    is_deep: bool,
+    /// The number of what is special about the weapon of whoever did it, if it has a name.
+    weapon: u16,
+}
+
+/// The names that someone gave to those who had to do with a death.
+pub struct Names {
+    by: Extra,
+    weapon: Extra,
 }
 
 impl Death {
+    pub fn names<F: Flash>(&self, edits: &mut Edits<F>) -> Names {
+        let mut of = |name: u16| {
+            edits.extra(Stack {
+                extra: name,
+                ..Stack::one(NAME_TAG)
+            })
+        };
+        Names {
+            by: match self.by {
+                Some(Who::Monster(_, name)) => of(name),
+                _ => Extra::default(),
+            },
+            weapon: of(self.weapon),
+        }
+    }
+
     /// Writes the story in the client's own words and language.
-    pub fn tell(&self, name: &Name, p: &mut Writer) {
+    pub fn tell(&self, name: Word, names: &Names, p: &mut Writer) {
         let is_direct = matches!(
             self.cause,
             Cause::Player
@@ -135,16 +170,29 @@ impl Death {
                 | Cause::Thorns
                 | Cause::Trident
         );
+        let (group, story) = match self.by {
+            None if self.is_deep => ("fell.", "accident.generic"),
+            Some(_) if self.is_deep => ("fell.", "assist"),
+            _ => ("attack.", self.cause.story()),
+        };
         let ending = match self.by {
-            Some(who) if !is_direct && who != Who::Tnt => ".player",
+            Some(who) if !is_direct && !self.is_deep && who != Who::Tnt => ".player",
             _ => "",
         };
-        let name = Word::Name(name.as_str());
-        let key = ["death.attack.", self.cause.story(), ending];
-        match &self.by {
-            Some(by) => p.translated(&key, &[name, by.word()]),
-            None => p.translated(&key, &[name]),
+        let has_weapon =
+            self.weapon != 0 && (is_direct || self.is_deep || self.cause == Cause::Explosion);
+        let weapon = if has_weapon { ".item" } else { "" };
+        let key = ["death.", group, story, ending, weapon];
+        let Some(by) = &self.by else {
+            return p.translated(&key, &[name]);
+        };
+        let by = by.word(&names.by);
+        if has_weapon {
+            let is_charmed = !names.weapon.enchantments.is_empty();
+            let weapon = Word::Thing(names.weapon.name(), is_charmed);
+            return p.translated(&key, &[name, by, weapon]);
         }
+        p.translated(&key, &[name, by])
     }
 }
 
@@ -345,7 +393,7 @@ impl<F: Flash> Game<'_, F> {
         let is_shot = matches!(cause, Cause::Arrow | Cause::Trident);
         let is_by_monster = by.is_some_and(|foe| {
             let is_there = || self.mobs.index(foe.id as u16).is_some();
-            matches!(foe.who, Who::Monster(_)) && (!is_shot || is_there())
+            matches!(foe.who, Who::Monster(..)) && (!is_shot || is_there())
         });
         if is_by_monster || cause == Cause::Explosion {
             amount = self.clock.difficulty.scale(amount);
@@ -506,6 +554,29 @@ impl<F: Flash> Game<'_, F> {
         self.fall_dead(slot, cause);
     }
 
+    /// What there is to tell about a death. `harm` is the blow that it ended with.
+    pub(crate) fn death_by(&mut self, cause: Cause, by: Option<Who>, harm: f32) -> Death {
+        // Only the part of a fall beyond 3 blocks hurts.
+        const DEEP: f32 = 2.0;
+        let mut weapon = 0;
+        if let Some(Who::Player(name)) = by {
+            let mut players = self.players.iter().flatten();
+            let player = players.find(|player| player.name == name);
+            let held = player.map_or(Stack::default(), |player| player.inventory.held());
+            if !self.world.edits.extra(held).name().is_empty() {
+                weapon = held.extra;
+            }
+        }
+        Death {
+            cause,
+            by,
+            since: self.ticks,
+            score: 0,
+            is_deep: cause == Cause::Fall && harm > DEEP,
+            weapon,
+        }
+    }
+
     /// On its own, because closing a chest before this needs a lot of the stack already.
     #[inline(never)]
     fn fall_dead(&mut self, slot: usize, cause: Cause) {
@@ -515,11 +586,14 @@ impl<F: Flash> Game<'_, F> {
         };
         let foe = player.stance.foe;
         let foe = foe.filter(|(_, since)| self.ticks.wrapping_sub(*since) < MEMORY);
+        let (score, harm) = (player.experience.total, player.body.last_harm);
         let death = Death {
-            cause,
-            by: foe.map(|(who, _)| who),
-            since: self.ticks,
-            score: player.experience.total,
+            score,
+            ..self.death_by(cause, foe.map(|(who, _)| who), harm)
+        };
+        let names = death.names(&mut self.world.edits);
+        let Some(player) = &mut self.players[slot] else {
+            return;
         };
         player.death = Some(death);
         if let Some(sleep) = &mut player.sleeping {
@@ -552,7 +626,7 @@ impl<F: Flash> Game<'_, F> {
         });
         self.news.publish(None, |p| {
             p.varint(clientbound::SYSTEM_CHAT);
-            death.tell(&name, p);
+            death.tell(Word::Name(name.as_str()), &names, p);
             p.bool(false); // in the chat
         });
         self.note_death(slot, death.by);

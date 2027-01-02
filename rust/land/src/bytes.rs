@@ -83,11 +83,32 @@ pub trait Put {
                 match word {
                     Word::Name(name) => {
                         self.nbt_string(&["text"]);
-                        self.nbt_string(&[name]);
+                        self.java_string(&[name]);
                     }
                     Word::Entity(name) => {
                         self.nbt_string(&["translate"]);
                         self.nbt_string(&["entity.minecraft.", name]);
+                    }
+                    Word::Thing(name, is_charmed) => {
+                        self.nbt_string(&["text"]);
+                        self.nbt_string(&["["]);
+                        self.u8(nbt::STRING);
+                        self.nbt_string(&["color"]);
+                        self.nbt_string(&[if *is_charmed { "aqua" } else { "white" }]);
+                        self.u8(nbt::LIST);
+                        self.nbt_string(&["extra"]);
+                        self.u8(nbt::COMPOUND);
+                        self.i32(2);
+                        self.u8(nbt::BYTE);
+                        self.nbt_string(&["italic"]);
+                        self.u8(1);
+                        self.u8(nbt::STRING);
+                        self.nbt_string(&["text"]);
+                        self.java_string(&[name]);
+                        self.put(&[nbt::END, nbt::STRING]);
+                        self.nbt_string(&["text"]);
+                        self.nbt_string(&["]"]);
+                        self.u8(nbt::END);
                     }
                 }
                 self.u8(nbt::END);
@@ -114,8 +135,10 @@ pub mod nbt {
 
 /// A word in a text that the client translates.
 pub enum Word<'a> {
-    /// The name of a player.
+    /// The name of a player, or one from a name tag.
     Name(&'a str),
+    /// The name of a thing, and whether it is enchanted.
+    Thing(&'a str, bool),
     /// The kind of an entity, which the client translates too.
     Entity(&'a str),
 }

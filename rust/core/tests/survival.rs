@@ -306,7 +306,7 @@ fn falling_hurts_and_kills() {
     let mut kill = find(&packets, clientbound::PLAYER_COMBAT_KILL).unwrap();
     assert_eq!(kill.varint(), Some(1));
     let story = String::from_utf8_lossy(kill.0);
-    assert!(story.contains("death.attack.fall\t\0\u{4}with"));
+    assert!(story.contains("death.fell.accident.generic\t\0\u{4}with"));
     assert!(story.contains("Tester_1"));
     other.now = site.client.now;
     let packets = other.read();

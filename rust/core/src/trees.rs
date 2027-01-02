@@ -46,6 +46,8 @@ enum Shape {
     Dome,
     /// A mushroom with a flat cap.
     Plate,
+    /// A huge fungus of the Nether.
+    Fungus,
 }
 
 /// A kind of tree.
@@ -120,6 +122,8 @@ static POPLARS: [Kind; 3] = [
     poplar(YELLOW_POPLAR_LEAVES),
 ];
 static HUGE_RED: Kind = mushroom(Shape::Dome, RED_MUSHROOM_BLOCK, [0, 0, 0]);
+static HUGE_CRIMSON: Kind = fungus(CRIMSON_STEM, NETHER_WART_BLOCK);
+static HUGE_WARPED: Kind = fungus(WARPED_STEM, WARPED_WART_BLOCK);
 static HUGE_BROWN: Kind = mushroom(Shape::Plate, BROWN_MUSHROOM_BLOCK, [4, 0, 3]);
 
 const fn giant_spruce(least: u32, more: u32) -> Kind {
@@ -136,6 +140,10 @@ const fn mushroom(shape: Shape, cap: u16, space: [i32; 3]) -> Kind {
 }
 
 /// Whether a tree can grow from a block, maybe only together with three others.
+const fn fungus(stem: u16, hat: u16) -> Kind {
+    kind(Shape::Fungus, stem, hat, [4, 9, 0], [0, 0, 0])
+}
+
 pub(crate) fn is_sapling(block: &Block) -> bool {
     matches!(
         block.default,
@@ -169,6 +177,8 @@ fn kind_of(sapling: u16, is_square: bool, random: &mut Random) -> Option<&'stati
         (AZALEA | FLOWERING_AZALEA, _) => &AZALEA_TREE,
         (RED_MUSHROOM, _) => &HUGE_RED,
         (BROWN_MUSHROOM, _) => &HUGE_BROWN,
+        (CRIMSON_FUNGUS, _) => &HUGE_CRIMSON,
+        (WARPED_FUNGUS, _) => &HUGE_WARPED,
         _ => return None,
     })
 }
@@ -773,6 +783,69 @@ impl Sketch<'_> {
             false => self.layer([0, height, 0], 3, false, Edge::Cut),
         }
     }
+
+    /// A fungus of the Nether: a hat with a soft edge that lights shine through. Vines hang from
+    /// the crimson one.
+    #[inline(never)]
+    fn fungus(&mut self, height: i32, has_vines: bool) {
+        const MOST: i32 = 3;
+        const WIDE: i32 = 2 * MOST + 1;
+        self.trunk(height);
+        let hat = (5 + self.random.below(1 + height as u32 / 3) as i32).min(height);
+        let start = height - hat;
+        // The height of the last block in each column.
+        let mut last = [-1i8; (WIDE * WIDE) as usize];
+        for y in start..=height {
+            let radius: i32 = if hat > 8 && y < start + 4 {
+                3
+            } else if y < height - self.random.below(3) as i32 {
+                2
+            } else {
+                1
+            };
+            for x in -radius..=radius {
+                for z in -radius..=radius {
+                    let edges = u8::from(x.abs() == radius) + u8::from(z.abs() == radius);
+                    let is_inside = edges == 0 && y != height;
+                    let last = &mut last[((z + MOST) * WIDE + x + MOST) as usize];
+                    // In thousandths: lights, the hat itself, and vines below it.
+                    let chances = match edges {
+                        _ if y < start + 3 && is_inside => continue,
+                        // The edge below the rest goes straight down where it began.
+                        _ if y < start + 3 && y > start && i32::from(*last) == y - 1 => {
+                            [0, 1000, 0]
+                        }
+                        _ if y < start + 3 => [0, 150, 91],
+                        _ if is_inside => [100, 200, 100],
+                        2 => [10, 700, 83],
+                        _ => [0, 980, 70], // and very few lights
+                    };
+                    let [light, block, vines] = chances;
+                    if self.random.below(1000) < light {
+                        (self.draw)([x, y, z], BLOSSOM);
+                        *last = y as i8;
+                        continue;
+                    }
+                    if self.random.below(1000) >= block {
+                        continue;
+                    }
+                    (self.draw)([x, y, z], LEAF);
+                    let space = y - 1 - i32::from(*last);
+                    *last = y as i8;
+                    if has_vines && space > 0 && (x, z) != (0, 0) && self.random.below(1000) < vines
+                    {
+                        let long = 1 + self.random.below(5) as i32;
+                        let long = long * if self.random.below(7) == 0 { 2 } else { 1 };
+                        let long = (long + 1).min(space);
+                        for part in 1..=long {
+                            let kind = u8::from(part == long);
+                            (self.draw)([x, y - part, z], HANGING + kind);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// A tree that is growing.
@@ -827,7 +900,7 @@ impl Tree {
     /// Tells all parts of the tree and the ground below it, some places more than once.
     #[inline(never)]
     fn draw(&self, draw: &mut dyn FnMut(Place, u8)) {
-        if !self.is_mushroom() {
+        if !self.is_mushroom() && self.kind.shape != Shape::Fungus {
             let wide = i32::from(self.is_thick());
             (0..=wide).for_each(|x| (0..=wide).for_each(|z| draw([x, -1, z], UPRIGHT)));
         }
@@ -850,6 +923,7 @@ impl Tree {
             Shape::Poplar => sketch.poplar(height),
             Shape::Dome => sketch.mushroom(height, true),
             Shape::Plate => sketch.mushroom(height, false),
+            Shape::Fungus => sketch.fungus(height, self.kind.leaves == NETHER_WART_BLOCK),
         }
     }
 
@@ -871,7 +945,13 @@ impl Tree {
             ALONG_X => log.with(self.kind.log, Property::Axis, 0),
             ALONG_Z => log.with(self.kind.log, Property::Axis, 2),
             LEAF => held(self.kind.leaves),
+            BLOSSOM if self.kind.shape == Shape::Fungus => SHROOMLIGHT,
             BLOSSOM => held(FLOWERING_AZALEA_LEAVES),
+            HANGING if self.kind.shape == Shape::Fungus => WEEPING_VINES_PLANT,
+            _ if self.kind.shape == Shape::Fungus => {
+                // It doesn't get any longer.
+                Block::of(WEEPING_VINES).with(WEEPING_VINES, Property::Age, 25)
+            }
             _ if self.kind.shape == Shape::Poplar => {
                 let side = match (x, z) {
                     (1.., _) => Direction::East,
@@ -952,7 +1032,8 @@ impl Tree {
             next: 0,
         };
         let is_mushroom = tree.is_mushroom();
-        if is_mushroom && random.below(12) == 0 {
+        let is_fungus = kind.shape == Shape::Fungus;
+        if (is_mushroom || is_fungus) && random.below(12) == 0 {
             tree.height *= 2;
         }
 
@@ -975,7 +1056,9 @@ impl Tree {
                 (-reach..=reach).flat_map(|x| (-reach..=reach).map(move |z| [x, y, z]));
             places.all(|place| tree.is_base(place) || space.get(tree.place(place)) == 1)
         };
-        if let Some(blocked) = (0..layers).find(|&y| !is_open(y)) {
+        if is_fungus {
+            // It doesn't ask for space.
+        } else if let Some(blocked) = (0..layers).find(|&y| !is_open(y)) {
             let left = blocked - 2;
             if kind.shape != Shape::Large || left < LOWEST_LARGE {
                 return Ok(None);
@@ -1117,7 +1200,7 @@ impl<F: Flash> Game<'_, F> {
         })?;
         let groups = match tree.kind.shape {
             Shape::Jungle => 4,
-            Shape::Poplar => 3,
+            Shape::Poplar | Shape::Fungus => 3,
             _ => 2,
         };
         for group in 0..groups {

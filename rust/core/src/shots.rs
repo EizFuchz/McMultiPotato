@@ -844,19 +844,27 @@ impl<F: Flash> Game<'_, F> {
         let mut players = self.players.iter().flatten();
         let who = match players.find(|player| player.id == by) {
             Some(player) => Who::Player(player.name),
-            None if shot.keep == Keep::Nobody => Who::Monster(match shot.tip {
-                _ if matches!(shot.kind, Kind::Potion(_)) => Species::Witch,
-                _ if matches!(shot.kind, Kind::Trident { .. }) => Species::Drowned,
-                _ if shot.kind == Kind::Snowball => Species::SnowGolem,
-                Tip::Effect(SLOWNESS) => Species::Stray,
-                Tip::Effect(WEAKNESS) => Species::Parched,
-                _ => Species::Skeleton,
-            }),
+            None if shot.keep == Keep::Nobody => match self.mobs.index(shot.by) {
+                Some(i) => self.mobs.list()[i].as_ref().map_or(Who::Arrow, Who::of),
+                None => Who::Monster(Self::archer(shot), 0),
+            },
             None => Who::Arrow,
         };
         Foe {
             pierces: shot.passes > 0,
             ..Foe::new(by, who, shot.spot)
+        }
+    }
+
+    /// What kind of monster has shot something, if that one is gone already.
+    fn archer(shot: &Shot) -> Species {
+        match shot.tip {
+            _ if matches!(shot.kind, Kind::Potion(_)) => Species::Witch,
+            _ if matches!(shot.kind, Kind::Trident { .. }) => Species::Drowned,
+            _ if shot.kind == Kind::Snowball => Species::SnowGolem,
+            Tip::Effect(SLOWNESS) => Species::Stray,
+            Tip::Effect(WEAKNESS) => Species::Parched,
+            _ => Species::Skeleton,
         }
     }
 

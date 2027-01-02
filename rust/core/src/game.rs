@@ -2162,7 +2162,7 @@ impl News {
     }
 
     /// Adds a packet for everyone who doesn't have a bit in `deaf`.
-    fn publish_except(&mut self, deaf: u8, contents: impl FnOnce(&mut Writer)) {
+    pub(crate) fn publish_except(&mut self, deaf: u8, contents: impl FnOnce(&mut Writer)) {
         let mut bytes = [0; LONGEST_NEWS];
         let mut out = Writer::new(&mut bytes);
         out.u8(deaf);

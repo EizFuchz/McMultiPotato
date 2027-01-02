@@ -91,6 +91,36 @@ impl Cause {
         }
     }
 
+    /// The one with this number. Nothing else kills a pet.
+    pub(crate) fn from_number(number: i32) -> Self {
+        const ALL: [Cause; 22] = [
+            Cause::Anvil,
+            Cause::Arrow,
+            Cause::Burning,
+            Cause::Cactus,
+            Cause::Campfire,
+            Cause::Crowd,
+            Cause::Drowning,
+            Cause::Explosion,
+            Cause::Fall,
+            Cause::Fire,
+            Cause::HotFloor,
+            Cause::Lava,
+            Cause::Lightning,
+            Cause::Mace,
+            Cause::Magic,
+            Cause::Monster,
+            Cause::Player,
+            Cause::Spear,
+            Cause::Spell,
+            Cause::Trident,
+            Cause::Wall,
+            Cause::Wither,
+        ];
+        let found = ALL.into_iter().find(|cause| cause.number() == number);
+        found.unwrap_or(Cause::Void)
+    }
+
     /// What a block does to everyone who touches it: how much it hurts, and for how many ticks they
     /// burn afterwards.
     pub fn of_block(state: u16) -> Option<(Self, f32, u16)> {

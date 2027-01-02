@@ -648,7 +648,7 @@ impl<F: Flash> Game<'_, F> {
         };
         // Nobody gets angry about it.
         const NOBODY: i32 = -1;
-        let foe = Foe::new(NOBODY, Who::Monster(mob.species), mob.motion.spot);
+        let foe = Foe::new(NOBODY, Who::of(mob), mob.motion.spot);
         let slot = usize::from(slot);
         let target = match slot.checked_sub(MAX_PLAYERS) {
             Some(i) => Target::Mob(i),

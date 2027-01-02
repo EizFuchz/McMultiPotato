@@ -113,7 +113,7 @@ fn the_tables_make_sense() {
     assert!(BLOCKS.is_sorted_by_key(|b| b.first));
     for block in &BLOCKS {
         assert_eq!(Block::of(block.default).first, block.first);
-        for info in block.properties {
+        for info in block.properties() {
             for value in 0..info.1 {
                 let state = block.with(block.default, info.0, value);
                 assert_eq!(Block::of(state).first, block.first);

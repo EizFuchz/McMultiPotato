@@ -5,6 +5,8 @@
 
 use crate::{
     blocks::{Blocks as _, Direction},
+    body::Cause,
+    bytes::{Put, Word},
     crafting::{Grid, craft},
     edits::{Failed, Flash},
     fighting::{Foe, Target, Who},
@@ -12,7 +14,7 @@ use crate::{
     game::{Game, MAX_PLAYERS, Mode, Name, Player},
     generated::{
         feats::HUSBANDRY_TAME_AN_ANIMAL,
-        ids::{item::*, registry::*},
+        ids::{item::*, packet::play::clientbound, registry::*},
     },
     herds::Species,
     horses::Build,
@@ -144,13 +146,13 @@ impl<F: Flash> Game<'_, F> {
         mob.bond.sits
     }
 
-    /// Lets a wolf notice something to hunt: skeletons, and sheep if it is a wild one. Returns
-    /// whether it did.
+    /// Lets a wolf notice something to hunt: skeletons, and sheep if it is a wild one. Wild cats
+    /// hunt rabbits. Returns whether it did.
     pub(crate) fn scents(&mut self, mob: &mut Mob) -> bool {
         const SELDOM: u32 = 5;
         let hunts = matches!(
             mob.species,
-            Species::Wolf | Species::Fox | Species::PolarBear
+            Species::Wolf | Species::Cat | Species::Fox | Species::PolarBear
         );
         if !hunts || mob.idle > 0 || self.random.below(SELDOM) != 0 {
             return false;
@@ -164,6 +166,7 @@ impl<F: Flash> Game<'_, F> {
             let is_prey = match mob.species {
                 Wolf if is_wild && matches!(other.species, Sheep | Rabbit | Fox) => true,
                 Wolf => other.species.is_archer(),
+                Cat => is_wild && other.species == Rabbit,
                 Fox => matches!(other.species, Chicken | Rabbit),
                 PolarBear => other.species == Fox,
                 _ => false,
@@ -404,8 +407,8 @@ impl<F: Flash> Game<'_, F> {
                 self.players.iter().position(is_it)
             }
             // While a monster has its turn, it is not in the list.
-            Who::Monster(Species::Creeper) => None,
-            Who::Monster(_) => {
+            Who::Monster(Species::Creeper, _) => None,
+            Who::Monster(..) => {
                 (self.mobs.index(foe.id as u16).or(self.mobs.away)).map(|place| MAX_PLAYERS + place)
             }
             _ => None,
@@ -415,23 +418,34 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// Tells a player that one of their pets has died.
-    pub(crate) fn mourn(&mut self, mob: &Mob) {
-        if !mob.species.is_pet() {
+    /// Tells a player how one of their pets has died.
+    #[inline(never)]
+    pub(crate) fn mourn(&mut self, mob: &Mob, kind: i32, by: Option<&Foe>) {
+        let mut slots = self.players.iter();
+        let is_owner = |player: &Option<Player>| {
+            let player = player.as_ref();
+            player.is_some_and(|player| mark(&player.name) == mob.bond.owner)
+        };
+        let Some(slot) = slots.position(is_owner).filter(|_| mob.species.is_pet()) else {
             return;
-        }
-        let is_owner = |player: &&mut Player| mark(&player.name) == mob.bond.owner;
-        if let Some(player) = self.players.iter_mut().flatten().find(is_owner) {
-            player.hint = Some(match mob.species {
-                Species::Wolf => "Your wolf has died",
-                _ => "Your cat has died",
-            });
-        }
+        };
+        let by = by.map(|foe| foe.who);
+        let death = self.death_by(Cause::from_number(kind), by, mob.last_harm);
+        let names = death.names(&mut self.world.edits);
+        let own = self.world.edits.extra(mob.tag.label());
+        let word = match mob.tag.name {
+            0 => Word::Entity(mob.species.name()),
+            _ => Word::Name(own.name()),
+        };
+        self.news.publish_except(!(1 << slot), |p| {
+            p.varint(clientbound::SYSTEM_CHAT);
+            death.tell(word, &names, p);
+            p.bool(false); // in the chat
+        });
     }
 
     /// Lets a monster or a wolf hit whom it hunts. Returns whether that was felt.
     pub(crate) fn bite(&mut self, mob: &Mob, person: &Person, harm: f32) -> Result<bool, Failed> {
-        use crate::body::Cause;
         let foe = Self::foe(mob);
         let Some(i) = person.slot.checked_sub(MAX_PLAYERS) else {
             return Ok(self.hurt(person.slot, Cause::Monster, harm, Some(&foe)));

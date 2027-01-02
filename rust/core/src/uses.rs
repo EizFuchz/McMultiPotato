@@ -4,7 +4,7 @@ use crate::{
     beds,
     blocks::{
         Block, Blocks, Changes, Click, Direction, FALSE, FIRST_HEAD, Need, Pos, Property, TRUE,
-        flags, is_replaceable, is_sign, is_source, is_wet,
+        flags, is_firm, is_replaceable, is_sign, is_source, is_wet,
     },
     bytes::Put,
     campfires::{self, is_campfire},
@@ -282,7 +282,10 @@ impl<F: Flash> Game<'_, F> {
             0 | LILY_PAD | FROGSPAWN => return Ok(()),
             POTION => return self.soak(slot, hand, at, click.face),
             BONE_MEAL => {
-                if self.fertilise(at)? {
+                let is_firm = is_firm(state, click.face);
+                let has_grown =
+                    self.fertilise(at)? || is_firm && self.sow_seagrass(at.next(click.face))?;
+                if has_grown {
                     self.consume(slot, hand, 0);
                 }
                 return Ok(());
@@ -482,8 +485,16 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Takes the berries of a plant.
-    fn pick(&mut self, at: Pos, berries: Stack, left: u16, sound: i32) -> Result<(), Failed> {
-        self.drop_from(at, berries);
+    pub(crate) fn pick(
+        &mut self,
+        at: Pos,
+        berries: Stack,
+        left: u16,
+        sound: i32,
+    ) -> Result<(), Failed> {
+        if !berries.is_empty() {
+            self.drop_from(at, berries);
+        }
         let pitch = self.any_pitch();
         self.sound(None, sound, at, 1.0, pitch);
         self.change(at, left)

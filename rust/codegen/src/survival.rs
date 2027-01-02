@@ -548,7 +548,12 @@ impl<'a> Survival<'a> {
     }
 
     /// The fields of a block that matter for breaking it, and whether it needs a tool.
-    pub fn block(&self, number: usize, report: &Value) -> Result<(String, bool)> {
+    pub fn block(
+        &self,
+        number: usize,
+        report: &Value,
+        lists: &mut DropLists,
+    ) -> Result<(String, bool)> {
         let name = &self.built_in["block"][number];
         let full_name = format!("minecraft:{name}");
         let hardness = self.facts["hardness"][&full_name].as_f64();
@@ -568,12 +573,9 @@ impl<'a> Survival<'a> {
             Vec::new()
         };
         let drops = match drops.as_slice() {
-            [] => "Nothing".into(),
-            [row] if row.is_plain() => format!("One({})", row.item),
-            rows => {
-                let rows: Vec<_> = rows.iter().map(Row::code).collect();
-                format!("Rows(&[{}])", rows.join(", "))
-            }
+            [] => "Drops::NOTHING".into(),
+            [row] if row.is_plain() => format!("Drops::one({})", row.item),
+            rows => format!("Drops::rows({}, {})", lists.place_of(rows), rows.len()),
         };
         let groups = self.memberships[number];
         let code = format!(
@@ -1389,13 +1391,44 @@ struct Row {
     is_part: bool,
 }
 
+/// The rows that say what blocks drop, one after the other, as source code. Blocks that drop the
+/// same share them.
+#[derive(Default)]
+pub struct DropLists {
+    pub rows: Vec<String>,
+    /// What the state of a block has to be for some of the rows. Few lists are different.
+    pub conditions: Vec<String>,
+}
+
+impl DropLists {
+    /// Where these rows begin.
+    fn place_of(&mut self, rows: &[Row]) -> usize {
+        let rows: Vec<String> = rows.iter().map(|row| row.code(self)).collect();
+        let mut known = self.rows.windows(rows.len());
+        let place = known.position(|known| known == rows);
+        place.unwrap_or_else(|| {
+            let place = self.rows.len();
+            self.rows.extend(rows);
+            place
+        })
+    }
+
+    fn condition(&mut self, states: &str) -> usize {
+        let place = self.conditions.iter().position(|known| known == states);
+        place.unwrap_or_else(|| {
+            self.conditions.push(states.to_owned());
+            self.conditions.len() - 1
+        })
+    }
+}
+
 impl Row {
     fn is_plain(&self) -> bool {
         let is_one = (self.least, self.more, &self.luck) == (1, 0, &None);
         self.condition == Condition::default() && is_one
     }
 
-    fn code(&self) -> String {
+    fn code(&self, lists: &mut DropLists) -> String {
         let part = |share: f64| (share * 65535.0).round() as u16;
         let [chance, lucky @ ..] = self.condition.chances.map(part);
         let luck = match &self.luck {
@@ -1410,7 +1443,7 @@ impl Row {
             None => "Nothing".to_owned(),
         };
         format!(
-            "D {{ item: {}, least: {}, more: {}, each: {}, chance: {}, needs: N::{:?}, luck: L::{luck}, most: {}, when: &[{}], otherwise: {} }}",
+            "D {{ item: {}, least: {}, more: {}, each: {}, chance: {}, needs: N::{:?}, luck: L::{luck}, most: {}, when: {}, otherwise: {} }}",
             self.item,
             self.least,
             self.more,
@@ -1418,7 +1451,7 @@ impl Row {
             chance,
             self.condition.needs,
             self.most.unwrap_or(64),
-            self.condition.states.join(", "),
+            lists.condition(&self.condition.states.join(", ")),
             self.otherwise,
         )
     }

@@ -9,6 +9,8 @@ use common::{
 };
 use mc_core::{
     bytes::{Put, Reader},
+    enchantments::kind::SHARPNESS,
+    extras::Extra,
     generated::feats::ADVENTURE_ROOT,
     generated::ids::{
         block,
@@ -554,4 +556,40 @@ fn running_with_a_spear_hurts_more() {
     duel.wait(6);
     let [x, y, z] = above(duel.site.floor);
     assert!(duel.with(1, |p| p.use_flags() != 0) && x + y + z != 0.0);
+}
+
+#[test]
+fn named_weapons_are_in_the_story() {
+    let mut duel = Duel::new();
+    for (is_charmed, colour) in [(false, "white"), (true, "aqua")] {
+        let mut extra = Extra::default();
+        extra.set_name("Brot & Käse");
+        if is_charmed {
+            assert!(extra.enchantments.set(SHARPNESS, 1));
+        }
+        {
+            let game = &mut *duel.site.game.borrow_mut();
+            let sword = Stack::one(DIAMOND_SWORD);
+            let sword = game.world.edits.with_extra(sword, &extra).unwrap().unwrap();
+            let player = game.players[0].as_mut().unwrap();
+            player.inventory.put(HAND, sword);
+        }
+        duel.with(1, |p| p.body.health = 1.0);
+        duel.wait(20);
+        duel.hit();
+        let [own, _] = duel.wait(1);
+        let text = find(&own, clientbound::SYSTEM_CHAT).unwrap().0;
+        let text = String::from_utf8_lossy(text).into_owned();
+        assert!(text.contains("death.attack.player.item"), "{text:?}");
+        assert!(text.contains(colour) && text.contains("Brot & Käse"));
+        duel.other
+            .write(serverbound::CLIENT_COMMAND, |p| p.varint(0));
+        duel.other.read();
+        duel.other
+            .write(serverbound::ACCEPT_TELEPORTATION, |p| p.varint(2));
+        let place = above(duel.site.beside(0, 0, 2));
+        duel.other.stand(place, NORTH, 0.0);
+        duel.other.write(serverbound::PLAYER_LOADED, |_| {});
+        duel.wait(20);
+    }
 }

@@ -67,6 +67,7 @@ pub mod loose;
 mod maces;
 pub mod mark;
 mod math;
+mod meal;
 pub mod mining;
 pub mod mobs;
 pub mod monsters;

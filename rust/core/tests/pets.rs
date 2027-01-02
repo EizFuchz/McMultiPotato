@@ -503,8 +503,13 @@ fn stray_cats_are_shy() {
     site.client.wait(100);
     let far = away(&site, &cat);
     assert!(far > 7.0, "{far}");
-    // Fish changes that.
+    // Fish changes that, if it is close enough to smell it.
     site.give(36, COD, 1);
+    let place = above(site.beside(7, 0, 1));
+    adjust(&site, &cat, |mob| {
+        mob.motion.spot = Spot::new(place);
+        mob.give_up();
+    });
     let mut nearest = far;
     for _ in 0..600 {
         site.client.wait(1);
@@ -600,4 +605,35 @@ fn only_owners_see_that_it_is_theirs() {
     assert!(contains(&own, &[&[19, 13, 1], &uuid[..]].concat()));
     assert!(contains(&others, &[19, 13, 0]));
     assert!(!contains(&others, &uuid));
+}
+
+#[test]
+fn wild_cats_hunt_rabbits() {
+    for (prey, is_tame, expected) in [
+        (Species::Rabbit, false, true),
+        (Species::Rabbit, true, false),
+        (Species::Chicken, false, false),
+    ] {
+        let mut site = yard();
+        site.client.command("gamemode creative");
+        let (at, other) = (site.beside(1, 0, 1), site.beside(9, 0, 1));
+        let cat = match is_tame {
+            true => pet(&mut site, Species::Cat, at),
+            false => hatch(&mut site, Species::Cat, at),
+        };
+        let prey = hatch(&mut site, prey, other);
+        site.client.command("gamemode creative");
+        site.client.stand(above(site.beside(0, 0, 20)), 0.0, 0.0);
+        let (mut lowest, mut leaps) = (prey.health, 0);
+        for _ in 0..1500 {
+            site.client.wait(1);
+            lowest = now(&site, &prey).map_or(0.0, |prey| prey.health.min(lowest));
+            leaps += usize::from(now(&site, &cat).is_some_and(|cat| !cat.motion.on_ground));
+        }
+        println!(
+            "{:?}: {lowest} left, {leaps} ticks in the air",
+            prey.species
+        );
+        assert_eq!(lowest < prey.health, expected, "{:?}", prey.species);
+    }
 }

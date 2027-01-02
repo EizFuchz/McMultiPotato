@@ -321,7 +321,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     pub(crate) fn foe(mob: &Mob) -> Foe {
-        Foe::new(mob.id.into(), Who::Monster(mob.species), mob.motion.spot)
+        Foe::new(mob.id.into(), Who::of(mob), mob.motion.spot)
     }
 
     /// Lets a monster or a wolf get angry at someone who hurt it, together with other zombies or
@@ -584,7 +584,7 @@ impl<F: Flash> Game<'_, F> {
         }
     }
 
-    /// How zombies, spiders, wolves and iron golems attack.
+    /// How zombies, spiders, wolves, cats and iron golems attack.
     fn pounce(&mut self, mob: &mut Mob, hunt: &mut Hunt, person: &Person) -> Result<(), Failed> {
         const REACH: f32 = 0.828;
         const PAUSE: u8 = 20;
@@ -618,7 +618,11 @@ impl<F: Flash> Game<'_, F> {
                 self.give_effect(person.slot, HUNGER, 1, HUNGRY * whole);
             }
         }
-        let leaps = matches!(mob.species, Species::Spider | Species::Wolf)
+        let is_cat = mob.species == Species::Cat;
+        if is_cat {
+            hunt.watched = i8::from(away < 16.0);
+        }
+        let leaps = matches!(mob.species, Species::Spider | Species::Wolf | Species::Cat)
             && mob.motion.on_ground
             && (4.0..16.0).contains(&away)
             && self.random.below(6) == 0;
@@ -629,7 +633,7 @@ impl<F: Flash> Game<'_, F> {
             let speed = &mut mob.motion.speed;
             speed[0] = speed[0] * 0.2 + x / long * FAR;
             speed[2] = speed[2] * 0.2 + z / long * FAR;
-            speed[1] = HIGH;
+            speed[1] = if is_cat { 0.3 } else { HIGH };
             mob.motion.on_ground = false;
         }
         let is_raised = mob.species.is_zombie() && hunt.pause < PAUSE / 2;

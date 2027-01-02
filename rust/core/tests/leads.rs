@@ -439,3 +439,63 @@ fn leads_fall_when_nothing_holds_them() {
     assert!(now(&site, &cows[1]).held_by().is_none());
     assert_eq!(leads_around(&site), 4);
 }
+
+/// What a player reads in the chat.
+fn chat(packets: &[Packet]) -> String {
+    let all = packets.iter().filter(|p| p.0 == clientbound::SYSTEM_CHAT);
+    all.map(|p| String::from_utf8_lossy(&p.1)).collect()
+}
+
+#[test]
+fn names_are_in_stories_about_deaths() {
+    let mut site = yard(&Ram::new());
+    let mut other = TestClient::enter(&site.game, "Tester_2");
+    other.stand(above(site.beside(-9, 0, 0)), 0.0, 0.0);
+    other.command("time set midnight");
+
+    // A wolf with a name tells its owner, and nobody else.
+    let place = site.beside(2, 0, 0);
+    for name in [None, Some("Rex")] {
+        let wolf = hatch(&mut site, Species::Wolf, place);
+        if let Some(name) = name {
+            give_tag(&site, name);
+            interact(&mut site.client, wolf.id.into());
+        }
+        let owner = mark(&site.game.borrow().players[0].as_ref().unwrap().name);
+        adjust(&site, &wolf, |mob| {
+            (mob.bond.owner, mob.health) = (owner, 0.5);
+        });
+        site.give(HAND, IRON_AXE, 1);
+        site.client.read();
+        other.read();
+        site.client
+            .write(serverbound::ATTACK, |p| p.varint(wolf.id.into()));
+        let story = chat(&site.client.wait(5));
+        assert!(story.contains("death.attack.player"), "{story}");
+        assert!(story.contains(name.unwrap_or("entity.minecraft.wolf")));
+        assert!(story.contains("Tester_1"));
+        assert!(chat(&other.read()).is_empty());
+    }
+
+    // A zombie with a name kills its first player.
+    let zombie = hatch(&mut site, Species::Zombie, place);
+    give_tag(&site, "Größe 9");
+    interact(&mut site.client, zombie.id.into());
+    site.give(HAND, 0, 0);
+    site.game.borrow_mut().players[0]
+        .as_mut()
+        .unwrap()
+        .body
+        .health = 0.5;
+    site.client.wait(1);
+    site.client.read();
+    let packets = site.client.wait(200);
+    let story = chat(&packets);
+    assert!(story.contains("death.attack.mob\t"), "{story}");
+    assert!(story.contains("Größe 9"), "{story}");
+    let screen = packets
+        .iter()
+        .find(|p| p.0 == clientbound::PLAYER_COMBAT_KILL);
+    let screen = String::from_utf8_lossy(&screen.unwrap().1).into_owned();
+    assert!(screen.contains("Größe 9"));
+}

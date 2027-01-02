@@ -368,7 +368,7 @@ impl<F: Flash> Game<'_, F> {
         {
             player.achieve(ADVENTURE_ROOT);
         }
-        if matches!(by, Some(Who::Player(_) | Who::Monster(_))) {
+        if matches!(by, Some(Who::Player(_) | Who::Monster(..))) {
             self.achieve(slot, ADVENTURE_ROOT);
         }
     }

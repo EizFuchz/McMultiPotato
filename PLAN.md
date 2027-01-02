@@ -18,14 +18,14 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 - **v0.7.0** (2026-12-31) adds sleeping in beds, bows and things to throw, and TNT. Explosions take less time. All of it works with a real 26.3 client on the board, see below.
 - **v0.7.1** (2026-12-31) brings an installer for Windows and Linux, so that nobody needs a compiler to set up a board. It works from both, see below.
 - **v0.8.0** (2026-12-31) is about twice as fast where a lot was built. It adds experience and levels, effects, leaves that wither, husks, strays, parched, stonecutters, smithing tables, rain, thunderstorms, more wild plants, fishing, boats, fire, plants and animals in the sea, potions, anvils and grindstones. Items on the ground survive a restart. Simulated players tried most of it on the board, and some of it was tried with a real 26.3 client. See below.
-- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, advancements, item frames, paintings, armour stands, jukeboxes, chiseled bookshelves, decorated pots, name tags, leads, and signals from levers, buttons and pressure plates. See below.
+- **v0.8.1** is in progress and not released: the notes from a playtest with two players, among them difficulties, a bar that shows the others, monsters with armour and weapons, spears, a whitelist, the recipe book, wolves, cats, horses, rabbits, foxes, goats, polar bears, all kinds of trees, endermen, witches, hoppers, enchantments, advancements, item frames, paintings, armour stands, jukeboxes, chiseled bookshelves, decorated pots, name tags, leads, signals from levers, buttons and pressure plates, and bone meal on nearly all plants. See below.
 - **After that:** the ESP32-S31, as soon as it is here (milestone 8). Milestone 7 is deferred and may never be built.
 
 ### What still fits on the current board
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 33 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: more kinds of animals. About 48 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone circuits, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -119,7 +119,7 @@ Nobody has looked at it with a real client yet. It takes no more memory and 8 KB
 
 - **Wolves live in forests and taigas**, also in worlds that exist, in places where there were no animals before. In taigas they are of the ashen kind, and elsewhere of the woods kind. Wild ones hunt sheep, all of them hunt skeletons, and whoever hits one has all wolves around after them, except in creative mode.
 - **Bones tame them**, each with a chance of one in three. They then have 20 hearts instead of 4, follow their owner, and appear next to them when they are more than 12 blocks behind. They bite whoever hurts their owner and whoever their owner hits, but no creepers. Meat heals them, dyes colour their collars, and a click lets them sit or get up.
-- **Cats only come out of spawn eggs**, because there are no villages. They run away from players in survival mode who don't hold cod or salmon, which also tame them. Creepers keep 6 blocks away from cats, and skeletons from wolves.
+- **Cats only come out of spawn eggs**, because there are no villages. They run away from players in survival mode who don't hold cod or salmon, which also tame them. Wild ones hunt rabbits. Creepers keep 6 blocks away from cats, and skeletons from wolves.
 - **Young ones** belong to the same player. Their collars mix the colours of both parents.
 - **Everything about them is stored** in the same six numbers as for other animals. In place of the exact age and direction, they tell who the owner is. Pets always get a place among the 32 animals, and the furthest wild one goes for that. They sit while their owner isn't there. A message tells the owner when one dies.
 
@@ -153,7 +153,7 @@ On board 1, a simulated player saw a creeper burst into confetti and another one
 - **Nobody floats above their bed any more.** Clients put a player into bed as soon as they hear of it. But they had already heard of the movement to the bed, and added both. Now the bed comes first. A test checks the order, but nobody has looked at it with a real client yet.
 - **Wild sugar cane is 2 to 4 blocks high**, mostly 2, as in the original. This also applies to existing worlds.
 - **Wild sugar cane and cactuses grow back** after someone has harvested the upper part. Only what is stored can grow, and wild plants are not.
-- **Kelp and the three kinds of vines in caves and the Nether grow**, with the chances of the original. Bone meal works on kelp.
+- **Kelp and the three kinds of vines in caves and the Nether grow**, with the chances of the original. Bone meal works on all of them.
 
 Because of the taller plants, making a chunk takes 4.30 instead of 4.23 ms (three and two runs of a minute on board 1, compared with v0.8.0).
 
@@ -311,19 +311,18 @@ What is missing: donkeys, mules and llamas, leads, and the sound of single steps
 
 6 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake, and rabbits hopped, fled, ate and had young ones in them. On board 1, two rabbits came to a simulated player, had a young one, ate its carrots and fled when it changed to survival mode. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 37 ms. It takes 2.4 KB of the firmware. Nobody has looked at it with a real client yet.
 
-What is missing: wild cats don't hunt rabbits.
-
 **Foxes** (`rust/core/src/foxes.rs`):
 
 - **They live in taigas**, in groups of two to four, also in worlds that exist. Those in snowy taigas are white. The third and fourth of a group are young ones.
 - **They hunt chickens and rabbits:** they sneak up, crouch, and jump at their prey from up to six blocks away. Sometimes they get stuck in the snow with their head first.
+- **They pick sweet berries and glow berries** from bushes and vines, if `/gamerule mob_griefing` allows it.
 - **They carry things in their mouth**, which everyone sees. They pick up what lies around, prefer food to other things, eat it after a while, and drop what they carry when they die.
 - **They sleep during the day** if there is something above them, sit down now and then, and wake up when someone comes close without sneaking.
 - **They run away** from players and wolves. Two of them have a young one after sweet berries or glow berries, and it trusts the player who fed them.
 
 6 new tests check this. 160 more random games, 12 hours of playing, ended without a mistake, and foxes did all of this in them. On board 1, a fox crouched, jumped at a chicken, took what it left and ate it while two simulated players watched, and two foxes had a young one. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 36 ms. It takes 6.3 KB of the firmware. Nobody has looked at it with a real client yet.
 
-What is missing: foxes don't eat berries from bushes, hunt fish, look for shelter, screech at night or defend the player they trust, and only 15 kinds of things fit into their mouth.
+What is missing: foxes don't hunt fish, look for shelter, screech at night or defend the player they trust, and only 15 kinds of things fit into their mouth.
 
 **Goats** (`rust/core/src/goats.rs`):
 
@@ -372,18 +371,32 @@ One of the tests found an older mistake: items on the ground treated every block
 
 What is missing: redstone dust, repeaters, pistons, droppers and everything else that makes a circuit, and torches that go out. If the board restarts while a button is pressed, a door stays open until the next signal.
 
+**Bone meal works on nearly all plants** (`rust/core/src/meal.rs`), by the rules of the original:
+
+- **Bamboo grows**, by itself and with bone meal, with its leaves at the top and thicker stems from four blocks on.
+- **Huge fungi** of both kinds grow from small ones on their own nylium, with shroomlights and weeping vines.
+- **Ground turns green:** moss spreads over stone and carries azaleas, grass and carpets. Nylium grows roots, fungi and sprouts, and spreads over netherrack. On the ground of the sea, seagrass appears, and sea pickles multiply on corals.
+- **Plants get larger:** dripleaves, twisting, weeping and glow berry vines, pitcher plants, torchflowers, wildflowers, pink petals, dry grass, bushes, and the hanging seeds of mangroves. Tall flowers drop another one of themselves.
+
+11 new tests check this and the names in messages. 160 more random games, 12 hours of playing, ended without a mistake. On board 1, two simulated players saw the same after each of 11 experiments, among them a huge fungus 15 blocks high, and nothing was left after they had broken it all. The original client's own code reads everything that was recorded there. Nobody has looked at it with a real client yet.
+
+All of this took 14 KB of the firmware. To make up for it, the table of all blocks is packed now: what a block drops, the groups it belongs to and its properties take 30 KB less. A comparison of the old and the new table found the same for all 1,286 blocks. With four players, 99% of ticks were late by at most 47 and 56 ms with the packed table, and by 53 ms without, which is no more than chance.
+
+What is missing: mangroves don't become trees, because of their roots. Bone meal does nothing on glow lichen and carpets of pale moss, and it grows no corals in warm seas.
+
 **Name tags and leads** (`rust/core/src/leads.rs`):
 
 - **Name tags** with a name from an anvil work on all animals and monsters. Clients turn a "Dinnerbone" upside down and let the colours of "jeb_" change on their own.
 - **Leads** work on all animals except fish and squid. An animal on a lead walks to whoever holds it, and it is pulled when it is more than 6 blocks away. Beyond 12 blocks the lead breaks, and it lies on the ground.
 - **Fences hold leads:** a click ties all animals that a player leads to it, a click on the knot takes them along again. Shears or a blow untie them.
+- **Messages about deaths** tell the name of a monster or an animal, and that of the weapon. If a pet with a name dies, its owner reads how. Falls have their own messages too.
 - **Names and knots stay after a restart**, and animals that have one of them always get a place, like pets. Monsters with a name still disappear when nobody is near.
 
 5 new tests check this. 208 more random games, 15 hours of playing, ended without a mistake, and each client had to know the right names and leads in them. Before that, they found one: if a player left and someone else joined within the same tick, animals stayed tied to a player who wasn't there. On board 1, a simulated player led a cow and a wolf around and tied them to a fence, and both were still tied after a restart. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 51 ms. It takes 7.5 KB of the firmware. Nobody has looked at it with a real client yet.
 
 Animals now come a few at a time when a player gets close to them, and not a whole region in one tick. That needs less of the stack, so there is more of it left than before, although leads and names need some memory too.
 
-What is missing: leads on boats and squid, leads from one animal to another, and names in messages about deaths.
+What is missing: leads on boats and squid, and leads from one animal to another.
 
 **Jukeboxes, chiseled bookshelves and decorated pots** (`rust/core/src/holders.rs`):
 
@@ -1000,7 +1013,7 @@ Works with a real 26.3 client on the board. Also tested with simulated players o
 - **Bone meal** works on all of these, and on grass, where it makes grass and flowers grow.
 - **Hunger takes players down to half a heart** on normal difficulty, now that there is something to eat.
 
-What is missing: only blocks that somebody placed or changed grow, not the plants of the generated world. Carrots, potatoes and bone meal only come from creative mode so far. Bamboo and mangroves don't grow (the other trees and mushrooms came in v0.8.1). Light from the sky only falls straight down here, and light from torches goes through walls.
+What is missing: only blocks that somebody placed or changed grow, not the plants of the generated world. Carrots, potatoes and bone meal only come from creative mode so far. Mangroves don't grow (the other trees, mushrooms and bamboo came in v0.8.1). Light from the sky only falls straight down here, and light from torches goes through walls.
 
 | Check | Result |
 |---|---|
@@ -1450,7 +1463,7 @@ Still open: a partition table for more than 4 MB of flash, a bootloader that goe
 | Unclear whether light data can be left out | Test it; compression makes it cheap anyway |
 | Flash wear and slow erases | Append-only log that uses all sectors in turn and erases while nothing else happens |
 | No login check in offline mode | Keep it on the local network, add a name allowlist |
-| The firmware fills 1,247 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
+| The firmware fills 1,231 of its 1,280 KB | Look for large parts before each new step. Bigger ones wait for the ESP32-S31 |
 
 ## Sources
 

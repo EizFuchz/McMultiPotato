@@ -215,6 +215,8 @@ static CAT_TRAITS: Traits = Traits {
     comes: 0.6,
     food: &[COD, SALMON],
     voice: SOUND_CAT_AMBIENT,
+    harm: 3.0,
+    sight: 16.0,
     ..ANIMAL
 };
 
@@ -698,7 +700,7 @@ pub struct Mob {
     pub dying: u8,
     /// Ticks until it can be hurt again, and how much it was hurt the last time.
     guard: u8,
-    last_harm: f32,
+    pub(crate) last_harm: f32,
     /// Ticks until it calms down after it was hurt.
     pub(crate) fright: u8,
     /// For how many ticks a player still gets something for its death.
@@ -995,6 +997,12 @@ impl Mob {
             Task::Court { .. } if self.species == Species::Rabbit => 0.8,
             Task::Stroll if self.species == Species::Rabbit && self.hunger > 0 => 0.7,
             Task::Stroll if self.species == Species::Rabbit => 0.6,
+            Task::Stroll if self.species == Species::Fox && self.hunger > 0 => 1.2,
+            // Cats creep up until they are close.
+            Task::Hunt(hunt) if self.species == Species::Cat => match hunt.watched {
+                0 => 0.6,
+                _ => 1.33,
+            },
             Task::Stroll if self.species == Species::IronGolem => 0.6,
             Task::Stroll if self.species == Species::Horse => 0.7,
             Task::Hunt(_) if matches!(self.species, Species::SnowGolem | Species::PolarBear) => {
@@ -1815,7 +1823,9 @@ impl<F: Flash> Game<'_, F> {
                 let species = mob.species;
                 let goal = match species {
                     Species::Drowned => self.place_for_drowned(mob),
-                    Species::Rabbit if let Some(at) = self.find_garden(mob)? => Some(at),
+                    Species::Rabbit | Species::Fox if let Some(at) = self.find_garden(mob)? => {
+                        Some(at)
+                    }
                     _ => self.random_place(cell, reach, 7),
                 };
                 if let Some(goal) = goal {
@@ -1875,6 +1885,9 @@ impl<F: Flash> Game<'_, F> {
                 }
             }
             Task::LookAround { time, .. } => *time = time.saturating_sub(1),
+            Task::Stroll if mob.hunger > 0 && mob.species == Species::Fox => {
+                return self.pick_berries(mob);
+            }
             Task::Stroll if mob.hunger > 0 => return self.raid(mob),
             Task::Heel => self.heel(mob, people),
             Task::Avoid { .. } => {
@@ -2403,9 +2416,9 @@ impl<F: Flash> Game<'_, F> {
         mob.stop();
         mob.task = Task::Nothing;
         self.tell(mob.id, event::DEATH);
-        self.mourn(mob);
+        self.mourn(mob, kind, by);
         if mob.species == Species::Creeper
-            && by.is_some_and(|foe| matches!(&foe.who, Who::Monster(other) if other.is_archer()))
+            && by.is_some_and(|foe| matches!(&foe.who, Who::Monster(other, _) if other.is_archer()))
         {
             const DISCS: [u16; 12] = [
                 MUSIC_DISC_13,

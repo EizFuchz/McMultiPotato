@@ -6,7 +6,7 @@
 use crate::{
     falling::hardened,
     generated::{
-        blocks::{BLOCKS, BURNING, HOLDS, ITEMS, LIGHTS, SIDE_KINDS, SIDES as SIDE_LISTS},
+        blocks::{BLOCKS, BURNING, HOLDS, ITEMS, LIGHTS, SCHEMAS, SIDE_KINDS, SIDES as SIDE_LISTS},
         ids::block::*,
     },
     items::{Change, Way},
@@ -152,6 +152,8 @@ pub enum Property {
     Hinge,
     InWall,
     Instrument,
+    /// Those of bamboo.
+    Leaves,
     Level,
     Lit,
     Moisture,
@@ -176,6 +178,8 @@ pub enum Property {
     /// How far away a log is that holds these leaves. 0 stands for one step.
     Steps,
     Tall,
+    /// Whether it is the lowest part of hanging moss.
+    Tip,
     Up,
     Waterlogged,
     West,
@@ -205,13 +209,14 @@ pub struct Block {
     pub holds: u8,
     /// How well it burns, as an index of [`BURNING`].
     pub burning: u8,
-    pub properties: &'static [PropertyInfo],
+    /// Which properties it has, as an index of [`SCHEMAS`].
+    pub schema: u8,
     /// In hundredths. [`NONE`] means that players can't break it.
     pub hardness: u16,
     /// How much of an explosion it holds, in tenths. That is also the most that fits here.
     pub resistance: u8,
     /// The groups it is in that tools differ on, one bit each.
-    pub groups: u32,
+    pub groups: u16,
     pub drops: Drops,
 }
 
@@ -260,8 +265,12 @@ impl Block {
         self.flags & flag != 0
     }
 
+    pub fn properties(&self) -> &'static [PropertyInfo] {
+        SCHEMAS[usize::from(self.schema)]
+    }
+
     fn info(&self, property: Property) -> Option<&PropertyInfo> {
-        self.properties.iter().find(|info| info.0 == property)
+        self.properties().iter().find(|info| info.0 == property)
     }
 
     pub fn knows(&self, property: Property) -> bool {
@@ -989,7 +998,7 @@ impl<'a, W: Blocks> Draft<'a, W> {
             _ => click.is_in_upper_half(),
         };
         let hangs = face == Down && block.default != MANGROVE_PROPAGULE;
-        for &PropertyInfo(property, ..) in block.properties {
+        for &PropertyInfo(property, ..) in block.properties() {
             let value = match property {
                 Axis => face.axis(),
                 Half | Slab => u8::from(!upper),
@@ -1241,7 +1250,9 @@ impl<'a, W: Blocks> Draft<'a, W> {
             let (at, state) = self.changes[number];
             // Of what changes here, only what is gone matters for others, and what loses some of
             // its sides.
-            let matters = matches!(Block::of(state).rule, Rule::Chorus | Rule::Vine);
+            let block = Block::of(state);
+            let matters =
+                matches!(block.rule, Rule::Chorus | Rule::Vine) || block.default == BAMBOO;
             if number >= first && !matters && !matches!(state, AIR | WATER) {
                 self.open &= !(1 << number);
                 continue;
@@ -1421,6 +1432,9 @@ impl<'a, W: Blocks> Draft<'a, W> {
             let lower = Block::of(ground).get(ground, Property::Tall) == Some(1);
             return lower && Block::of(ground).is(block);
         }
+        if block.get(plant, Property::Hanging) == Some(TRUE) {
+            return Block::of(self.block(at.next(Up))).default == MANGROVE_LEAVES;
+        }
         let mut around =
             |at: Pos, is: fn(u16) -> bool| SIDES.iter().any(|&side| is(self.block(at.next(side))));
         let is_free = match block.default {
@@ -1462,10 +1476,13 @@ impl<'a, W: Blocks> Draft<'a, W> {
             let next = Block::of(self.block(at.next(way)));
             let goes_on = next.default == head || next.default == body;
             let new = Block::of(if goes_on { body } else { head });
-            let berries = block.get(state, Property::Berries).unwrap_or(FALSE);
+            let kept = [Property::Berries, Property::Facing, Property::Waterlogged];
+            let values = kept.map(|kept| (kept, block.get(state, kept).unwrap_or(u8::MAX)));
             return match new.is(block) {
                 true => state,
-                false => new.with(new.default, Property::Berries, berries),
+                false => (values.into_iter()).fold(new.default, |state, (kept, value)| {
+                    new.with(state, kept, value)
+                }),
             };
         }
         if block.default == BAMBOO_SAPLING {
@@ -1475,6 +1492,20 @@ impl<'a, W: Blocks> Draft<'a, W> {
             } else {
                 state
             };
+        }
+        if block.default == BAMBOO {
+            // It gets thicker from above.
+            let above = self.block(at.next(Up));
+            let is_thick = Block::of(above).is(block) && block.get(above, Property::Age) == Some(1);
+            return if is_thick {
+                block.with(state, Property::Age, 1)
+            } else {
+                state
+            };
+        }
+        if block.knows(Property::Tip) {
+            let goes_on = Block::of(self.block(at.next(Down))).is(block);
+            return block.with(state, Property::Tip, if goes_on { FALSE } else { TRUE });
         }
         if block.knows(Property::Instrument) {
             let instrument = |state| Block::of(state).instrument;
@@ -1659,7 +1690,7 @@ fn sides(block: &Block, click: &Click, at: Pos) -> Option<[Option<Direction>; 7]
 }
 
 /// The end of a plant that grows like a chain, the rest of it, and where it grows.
-fn column(state: u16) -> Option<(u16, u16, Direction)> {
+pub(crate) fn column(state: u16) -> Option<(u16, u16, Direction)> {
     Some(match state {
         BIG_DRIPLEAF | BIG_DRIPLEAF_STEM => (BIG_DRIPLEAF, BIG_DRIPLEAF_STEM, Up),
         KELP | KELP_PLANT => (KELP, KELP_PLANT, Up),
@@ -1713,7 +1744,7 @@ fn is_cross(wire: u16) -> bool {
 }
 
 /// What is left in the place of a block that breaks: air, or the water that it stood in.
-fn without(state: u16) -> u16 {
+pub(crate) fn without(state: u16) -> u16 {
     let is_water = Block::of(state).is(Block::of(WATER));
     if is_wet(state) && !is_water {
         WATER

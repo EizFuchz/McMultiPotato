@@ -14,7 +14,7 @@ use crate::{
     body::MAX_AIR,
     book::{self, Recipe},
     bows::PEARL_PAUSE,
-    bytes::{Put, Reader, Text, Writer},
+    bytes::{Put, Reader, Text, Word, Writer},
     campfires::Campfires,
     charms::Charms,
     commands::{self, write_commands},
@@ -1182,7 +1182,7 @@ impl Play {
                 let has_turned = core::mem::take(&mut player.has_turned);
                 write_position(player, self.teleports, has_turned, out);
             }
-            self.show_body(player, out);
+            self.show_body(player, &mut game.world.edits, out);
             self.show_window(player, out);
             self.show_inventory(&mut player.inventory, &mut game.world.edits, out);
             let opened = player.opened.as_ref();
@@ -1252,7 +1252,7 @@ impl Play {
     }
 
     /// Tells the client what changed about its player.
-    fn show_body(&mut self, player: &mut Player, out: &mut Writer) {
+    fn show_body<F: Flash>(&mut self, player: &mut Player, edits: &mut Edits<F>, out: &mut Writer) {
         use packet::play::clientbound::*;
         let shown = &mut self.shown;
         if shown.mode != player.mode {
@@ -1275,10 +1275,11 @@ impl Play {
                 p.varint(death.score as i32);
                 p.u8(0xFF); // the end
             });
+            let names = death.names(edits);
             out.packet(true, |p| {
                 p.varint(PLAYER_COMBAT_KILL);
                 p.varint(player.id);
-                death.tell(&player.name, p);
+                death.tell(Word::Name(player.name.as_str()), &names, p);
             });
         }
         if let Some(impact) = player.stance.impact.take() {

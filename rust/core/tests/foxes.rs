@@ -4,7 +4,7 @@ mod common;
 
 use common::{
     client::{Packet, Ram, SharedGame, TestClient, start_with_animals},
-    site::{At, Site, above, put},
+    site::{At, Site, above, look, put},
 };
 use mc_core::{
     bytes::{Put, Reader},
@@ -380,4 +380,69 @@ fn foxes_live_in_taigas() {
     // Only those right next to a taiga are red.
     assert!(white > all * 8 / 10);
     assert!(groups > 20 && young > groups / 2 && full > groups / 4);
+}
+
+#[test]
+fn foxes_pick_berries() {
+    use mc_core::blocks::{Block, Property};
+    let mut site = yard();
+    site.client.command("time set midnight");
+    let fox = {
+        let at = site.beside(0, 0, 0);
+        fox(&mut site, at)
+    };
+    site.client.stand(above(site.beside(0, 0, 14)), 0.0, 0.0);
+    let bush = site.beside(7, 1, 2);
+    put(&site.game, (bush.0, bush.1 - 1, bush.2), block::GRASS_BLOCK);
+    let age = |site: &Site| look(&site.game, bush) - block::SWEET_BERRY_BUSH;
+
+    // Not if monsters and animals must not change anything, and not before they are ripe.
+    for (rule, ripe) in [("false", 3), ("true", 1)] {
+        site.client
+            .command(&format!("gamerule mob_griefing {rule}"));
+        put(&site.game, bush, block::SWEET_BERRY_BUSH + ripe);
+        site.client.wait(1500);
+        assert_eq!(age(&site), ripe);
+    }
+
+    for ripe in [3, 2] {
+        adjust(&site, &fox, |mob| mob.coat.colour = 0);
+        put(&site.game, bush, block::SWEET_BERRY_BUSH + ripe);
+        let before = lying(&site, SWEET_BERRIES);
+        let mut packets = Vec::new();
+        let mut ticks = 0;
+        while age(&site) == ripe {
+            packets.extend(site.client.wait(1));
+            ticks += 1;
+            assert!(ticks < 6000);
+        }
+        let mob = now(&site, &fox).unwrap();
+        assert_eq!((age(&site), mob.mouthful()), (1, SWEET_BERRIES));
+        assert!(away(&site, &fox, bush) < 2.0);
+        // One is in the mouth.
+        let new = lying(&site, SWEET_BERRIES) - before;
+        let least = u32::from(ripe) - 2;
+        assert!((least..=least + 1).contains(&new), "{new}");
+        assert_eq!(sounds(&packets, SOUND_SWEET_BERRY_BUSH_PICK_BERRIES), 1);
+        println!(
+            "{ticks} ticks, {} sniffs",
+            sounds(&packets, SOUND_FOX_SNIFF)
+        );
+    }
+
+    // Glow berries all fall down.
+    let roof = site.beside(-5, 3, 2);
+    put(&site.game, roof, block::STONE);
+    let vine = (roof.0, roof.1 - 1, roof.2);
+    let vines = Block::of(block::CAVE_VINES);
+    let ripe = vines.with(block::CAVE_VINES, Property::Berries, 0);
+    put(&site.game, vine, ripe);
+    let mut ticks = 0;
+    while look(&site.game, vine) == ripe {
+        site.client.wait(1);
+        ticks += 1;
+        assert!(ticks < 6000);
+    }
+    assert_eq!(look(&site.game, vine), block::CAVE_VINES);
+    assert_eq!(lying(&site, GLOW_BERRIES), 1);
 }
