@@ -50,6 +50,8 @@ pub enum Cause {
     Spell,
     /// The armour of someone who was hit.
     Thorns,
+    /// One that was thrown.
+    Trident,
     Void,
     Wall,
     Wither,
@@ -80,6 +82,7 @@ impl Cause {
             Self::Spear => DAMAGE_SPEAR,
             Self::Spell => DAMAGE_INDIRECT_MAGIC,
             Self::Thorns => DAMAGE_THORNS,
+            Self::Trident => DAMAGE_TRIDENT,
             Self::Wall => DAMAGE_IN_WALL,
             Self::Wither => DAMAGE_WITHER,
         }
@@ -122,6 +125,7 @@ impl Cause {
             Self::Spear => "spear",
             Self::Spell => "indirectMagic",
             Self::Thorns => "thorns",
+            Self::Trident => "trident",
             Self::Void => "outOfWorld",
             Self::Wall => "inWall",
             Self::Wither => "wither",

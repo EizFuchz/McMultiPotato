@@ -5,7 +5,9 @@ use crate::{
     boats::{Boats, MAX_BOATS, SEATS, crew},
     body::{MAX_HEALTH, pos},
     bytes::{Put, Writer},
-    clouds, effects,
+    clouds,
+    drowned::SHAKES,
+    effects,
     experience::{MAX_ORBS, Orb, Orbs},
     falling::{Falling, FallingBlocks, MAX_FALLING},
     game::{MAX_PLAYERS, Player, pack},
@@ -18,7 +20,7 @@ use crate::{
             ENTITY_EXPERIENCE_BOTTLE, ENTITY_EXPERIENCE_ORB, ENTITY_FALLING_BLOCK,
             ENTITY_FISHING_BOBBER, ENTITY_ITEM, ENTITY_LINGERING_POTION, ENTITY_PLAYER,
             ENTITY_SNOWBALL, ENTITY_SPECTRAL_ARROW, ENTITY_SPLASH_POTION, ENTITY_TNT,
-            PARTICLE_ENTITY_EFFECT,
+            ENTITY_TRIDENT, PARTICLE_ENTITY_EFFECT,
         },
     },
     herds::{Climate, Species},
@@ -564,6 +566,7 @@ impl KnownShots {
                     Kind::Cloud { .. } => ENTITY_AREA_EFFECT_CLOUD,
                     Kind::Tnt(_) => ENTITY_TNT,
                     Kind::Bobber { .. } => ENTITY_FISHING_BOBBER,
+                    Kind::Trident { .. } => ENTITY_TRIDENT,
                 };
                 add_entity(id, kind, &at, shot.speed, directions, by, out);
             } else if !is_cloud {
@@ -609,6 +612,26 @@ impl KnownShots {
                     p.bool(shot.critical);
                     p.put(&STUCK);
                     p.bool(shot.stuck);
+                    p.u8(0xFF); // the end
+                });
+            }
+            if let Kind::Trident { extra, loyalty, .. } = shot.kind {
+                out.packet(true, |p| {
+                    const WAY: [u8; 2] = [8, 0];
+                    const THROUGH_WALLS: u8 = 2;
+                    const STUCK: [u8; 2] = [10, 8];
+                    const LOYALTY: [u8; 2] = [11, 0];
+                    const SHINES: [u8; 2] = [12, 8];
+                    p.varint(SET_ENTITY_DATA);
+                    p.varint(id);
+                    p.put(&WAY);
+                    p.u8(if shot.returns() { THROUGH_WALLS } else { 0 });
+                    p.put(&STUCK);
+                    p.bool(shot.stuck);
+                    p.put(&LOYALTY);
+                    p.u8(loyalty);
+                    p.put(&SHINES);
+                    p.bool(extra & 1 != 0);
                     p.u8(0xFF); // the end
                 });
             }
@@ -934,11 +957,14 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
     const ANGRY: [u8; 2] = [17, 8];
     const STARED: [u8; 2] = [18, 8];
     const DRINKS: [u8; 2] = [17, 8];
+    const SOAKED: [u8; 2] = [18, 8];
     out.packet(true, |p| {
         p.varint(SET_ENTITY_DATA);
         p.varint(mob.id.into());
         p.put(&FLAGS);
-        p.u8(u8::from(mob.burns()) | mob.effects.flags());
+        const SWIMS: u8 = 0x10;
+        let swims = if mob.is_in(mood::SWIMS) { SWIMS } else { 0 };
+        p.u8(u8::from(mob.burns()) | mob.effects.flags() | swims);
         write_swirls(mob.effects.kinds(), p);
         if mob.species.is_monster() {
             p.put(&HANDS);
@@ -960,9 +986,11 @@ fn show_looks(mob: &Mob, viewer: &Viewer, out: &mut Writer) {
                 p.u8(coat.colour | if coat.sheared { SHEARED } else { 0 });
             }
             Species::Wolf | Species::Cat => write_pet(mob, viewer, p),
-            Species::Zombie | Species::Husk => {
+            Species::Zombie | Species::Husk | Species::Drowned => {
                 p.put(&YOUNG);
                 p.bool(mob.is_young());
+                p.put(&SOAKED);
+                p.bool(mob.soaked >= SHAKES);
             }
             Species::Creeper => {
                 p.put(&SWELLING);

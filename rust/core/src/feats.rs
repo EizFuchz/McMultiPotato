@@ -51,7 +51,9 @@ pub struct Feat {
 }
 
 /// One bit for each of them, as many as are stored with a player.
-pub const BITS: usize = 30;
+pub const BITS: usize = 45;
+/// What someone has done, one bit for each of them.
+pub type Done = u64;
 const _: () = assert!(FEATS.len() <= BITS);
 
 impl Feat {
@@ -158,7 +160,7 @@ fn entry(p: &mut Writer, key: &str, parts: &[&str]) {
 const THING: &str = "x";
 
 /// Which ones a player can see: those they have done, all before these, and the next two after.
-fn visible(done: u32) -> u32 {
+fn visible(done: Done) -> Done {
     let mut seen = done;
     for (number, feat) in FEATS.iter().enumerate().rev() {
         if seen >> number & 1 != 0
@@ -182,17 +184,17 @@ fn visible(done: u32) -> u32 {
 #[derive(Default)]
 pub struct Notebook {
     /// What the player had done when they joined. The client doesn't make a fuss about these.
-    old: u32,
-    shown: u32,
+    old: Done,
+    shown: Done,
     /// Those that the client knows to be done.
-    done: u32,
+    done: Done,
     is_open: bool,
 }
 
 impl Notebook {
     /// Tells a client what is new, as far as there is space.
     #[inline(never)]
-    pub fn send(&mut self, done: u32, out: &mut Writer) {
+    pub fn send(&mut self, done: Done, out: &mut Writer) {
         const SPACE: usize = 640;
         if self.is_open && self.done == done {
             return;
@@ -422,6 +424,7 @@ mod tests {
             STORY_IRON_TOOLS,
             STORY_MINE_DIAMOND,
             STORY_SHINY_GEAR,
+            STORY_ENCHANT_ITEM,
         ];
         assert_eq!(visible(bits(&[STORY_MINE_DIAMOND])), bits(&all));
         assert_eq!(visible((1 << FEATS.len()) - 1), (1 << FEATS.len()) - 1);

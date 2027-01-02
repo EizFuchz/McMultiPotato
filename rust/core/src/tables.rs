@@ -12,6 +12,7 @@ use crate::{
     enchantments::{self, Enchantment, MOST_SHELVES, Offer},
     extras::Extra,
     game::{Game, Mode},
+    generated::feats::STORY_ENCHANT_ITEM,
     generated::ids::{
         block::BOOKSHELF,
         item::{BOOK, ENCHANTED_BOOK},
@@ -339,6 +340,7 @@ impl<F: Flash> Game<'_, F> {
             return Ok(());
         };
         player.experience.level = level.saturating_sub(price.into());
+        player.achieve(STORY_ENCHANT_ITEM);
         player.seed = seed(&mut self.random);
         let lapis = if creative {
             lapis

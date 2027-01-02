@@ -25,7 +25,7 @@ Researched 2026-12-30. Figures marked *(est.)* are calculations or models, not m
 
 Researched on 2026-12-31. What is done since then is no longer in this list. One player can test all of it alone. The compiler setting, the mistakes in placing blocks and the small things that a click does came out of the same research, and are in v0.6.1 below.
 
-All the larger steps from that research are done. Enchanting was the last one. What could come next: drowned with tridents, golems, and more kinds of animals. About 100 KB of the firmware's space are left for that.
+All the larger steps from that research are done. Enchanting was the last one. What could come next: crossbows, golems, and more kinds of animals. About 90 KB of the firmware's space are left for that.
 
 **Better on the ESP32-S31:** redstone, caves, the Nether, villagers and minecarts. They need more memory, or they touch everything else.
 
@@ -127,14 +127,14 @@ What is missing: cats that sit on chests, lie on beds and bring gifts, armour fo
 
 On board 1, a wolf and a cat were tamed, coloured, and followed a simulated player, and the wolf helped to kill a zombie within 7 seconds. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 45 to 48 ms instead of 34 to 38 ms, and a chunk took 3% longer. Nobody has looked at it with a real client yet. It takes 240 bytes of memory and 11 KB of the firmware, which leaves 25 KB.
 
-**Players can make 29 advancements** (`rust/core/src/feats.rs`), all that are possible here and need one thing only. A click on the button in the pause menu or the key `L` shows them, and everyone reads in the chat who has made one.
+**Players can make 31 advancements** (`rust/core/src/feats.rs`), all that are possible here and need one thing only. A click on the button in the pause menu or the key `L` shows them, and everyone reads in the chat who has made one.
 
-- **They belong to three tabs:** 11 about the way from the first cobblestone to diamond armour, 8 about adventures such as killing a monster, a shot into the middle of a target or a fall from the top of the world to its bottom, and 10 about plants, animals, fishing, signs and copper.
+- **They belong to three tabs:** 12 about the way from the first cobblestone to enchanted things, 9 about adventures such as killing a monster, a shot into the middle of a target or a fall from the top of the world to its bottom, and 10 about plants, animals, fishing, signs and copper.
 - **As in the original**, clients see what someone has done and the next two after that, three hard ones give 50 or 100 experience, and the first one of each tab comes without a message.
 - **Only one bit for each of them is stored**, with the player. Clients get the names, pictures and places when they can see them, 0.2 KB each. A program makes the table out of the original's data.
 - **Two things are simpler:** the advancement for a kill goes to the last player who has hit the animal or monster within 5 seconds, and there is no game rule that turns off the messages.
 
-What is missing: the ones for enchanting, the Nether, the End, villagers, and trims, and the advancements that need many things, such as visiting all landscapes.
+What is missing: the ones for the Nether, the End, villagers, and trims, and the advancements that need many things, such as visiting all landscapes.
 
 On board 1, a simulated player made 4 of them, another one read the messages, and they were still there after joining again and after a restart. The original client's own code reads all of it. Ticks and chunks take no longer than before. Nobody has looked at it with a real client yet. It takes 544 bytes of memory and 13 KB of the firmware, which leaves 12 KB.
 
@@ -237,7 +237,19 @@ Only what matters all the time is kept in memory, 72 bytes for each player. The 
 
 17 new tests check this. The four random players below now also wear and use enchanted things, and 180 more games of theirs ended without a mistake. On board 1, two simulated players hit, shot and stabbed each other, mined, and ran over soul sand. 99% of ticks were late by at most 33 ms with four players. It takes 17 KB of the firmware. Nobody has looked at it with a real client yet.
 
-What is missing: what maces, tridents and crossbows can have, because these don't do anything special yet.
+What is missing: what maces and crossbows can have, because these don't do anything special yet.
+
+**Drowned and tridents** (`rust/core/src/drowned.rs`, `rust/core/src/tridents.rs`):
+
+- **Drowned come out of the deep sea** where it is dark. They walk on the ground of the sea, or swim: after players in the water, and up to the surface at night. Then they look for a beach. By day, they leave everyone alone who isn't in the water, and those on land go back.
+- **Zombies that stay under water for 45 seconds turn into drowned**, and husks into zombies. They shake for the last 15 seconds.
+- **Some carry something:** a trident, which they throw every 2 seconds, a fishing rod, or a shell, which they always drop. Drowned also drop copper ingots.
+- **Players throw tridents** and fetch them again. Nobody else can take one as long as its owner is there.
+- **All their enchantments work:** loyalty lets a trident fly back, riptide throws the player instead while in water or rain, channeling calls lightning in a thunderstorm, and impaling hurts animals of the sea more.
+
+22 new tests check this, and 180 more games of the random players below, 17 hours of playing in total, ended without a mistake. On board 1, a simulated player threw a plain trident and an enchanted one at another player. The second one came back each time and called lightning in the storm, and a spin with a third one hit as well. At night, 9 drowned swam in the sea around them. The original client's own code reads everything that was recorded there. With four players, 99% of ticks were late by at most 37 ms. It takes 9 KB of the firmware. Nobody has looked at it with a real client yet.
+
+What is missing: ruins of the sea, drowned in rivers, and turtles, whose eggs they would trample.
 
 **Four random players check the server** (`rust/core/tests/chaos.rs`). They build, dig, fight, trade clicks in windows, use 104 kinds of items, type commands, leave, and follow short plans such as fishing or riding in a boat. Every 10 seconds, each client has to see the same blocks as the server, nothing that isn't there, and every animal or monster next to it. Every 2 minutes, the server restarts, and all blocks have to be there again. The usual tests play four such games of 2.5 minutes. 300 longer ones, 62 hours of playing in total, ended without a mistake. They only found one so far, a number that got too large when copying a full stack in creative mode, which did no harm on the board.
 
@@ -329,7 +341,7 @@ Half of the strays and parched that a player kills drop an arrow of slowness or 
 
 **Creepers can be lit** with flint and steel or a fire charge. They explode 1.5 seconds later, even if everyone runs away.
 
-What is missing: husks don't turn into zombies under water.
+Since v0.8.1, husks turn into zombies under water.
 
 | Check | Result |
 |---|---|

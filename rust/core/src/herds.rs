@@ -56,6 +56,8 @@ pub enum Species {
     Parched,
     Enderman,
     Witch,
+    /// A zombie of the sea.
+    Drowned,
     Cod,
     Salmon,
     Squid,
@@ -71,7 +73,7 @@ impl Species {
         Self::Wolf,
         Self::Cat,
     ];
-    pub const MONSTERS: [Self; 9] = [
+    pub const MONSTERS: [Self; 10] = [
         Self::Zombie,
         Self::Skeleton,
         Self::Creeper,
@@ -81,6 +83,7 @@ impl Species {
         Self::Parched,
         Self::Enderman,
         Self::Witch,
+        Self::Drowned,
     ];
 
     /// Nothing about monsters is stored.
@@ -94,7 +97,7 @@ impl Species {
     }
 
     pub fn is_zombie(self) -> bool {
-        matches!(self, Self::Zombie | Self::Husk)
+        matches!(self, Self::Zombie | Self::Husk | Self::Drowned)
     }
 
     /// Whether it has a bow.
@@ -104,7 +107,8 @@ impl Species {
 
     /// Whether it burns in daylight.
     pub fn fears_sun(self) -> bool {
-        matches!(self, Self::Zombie | Self::Skeleton | Self::Stray)
+        use Species::*;
+        matches!(self, Zombie | Skeleton | Stray | Drowned)
     }
 
     /// Whether it only appears under the open sky.

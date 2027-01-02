@@ -10,6 +10,7 @@ use crate::{
     bytes::Put,
     charms::Spoils,
     difficulty::Difficulty,
+    drowned::SOAKS,
     edits::{Failed, Flash},
     effects::{Effects, MOST_OF_MOB},
     fighting::{Foe, GUARD, KNOCK, PLAYERS, Target, Who, away_from, soften},
@@ -290,6 +291,12 @@ static WITCH_TRAITS: Traits = Traits {
     ..MONSTER
 };
 
+static DROWNED_TRAITS: Traits = Traits {
+    kind: ENTITY_DROWNED,
+    voice: SOUND_DROWNED_AMBIENT,
+    ..ZOMBIE_TRAITS
+};
+
 static COD_TRAITS: Traits = Traits {
     kind: ENTITY_COD,
     health: 3.0,
@@ -321,7 +328,7 @@ impl Species {
     /// What hurts others heals these, and the other way round.
     pub(crate) fn is_undead(self) -> bool {
         use Species::*;
-        matches!(self, Zombie | Husk | Skeleton | Stray | Parched)
+        self.is_zombie() || matches!(self, Skeleton | Stray | Parched)
     }
 
     pub fn traits(self) -> &'static Traits {
@@ -341,6 +348,7 @@ impl Species {
             Self::Parched => &PARCHED_TRAITS,
             Self::Enderman => &ENDERMAN_TRAITS,
             Self::Witch => &WITCH_TRAITS,
+            Self::Drowned => &DROWNED_TRAITS,
             Self::Cod => &COD_TRAITS,
             Self::Salmon => &SALMON_TRAITS,
             Self::Squid => &SQUID_TRAITS,
@@ -365,6 +373,7 @@ impl Species {
             Self::Parched => "parched",
             Self::Enderman => "enderman",
             Self::Witch => "witch",
+            Self::Drowned => "drowned",
             Self::Cod => "cod",
             Self::Salmon => "salmon",
             Self::Squid => "squid",
@@ -389,6 +398,7 @@ impl Species {
             Self::Parched => PARCHED_SPAWN_EGG,
             Self::Enderman => ENDERMAN_SPAWN_EGG,
             Self::Witch => WITCH_SPAWN_EGG,
+            Self::Drowned => DROWNED_SPAWN_EGG,
             Self::Cod => COD_SPAWN_EGG,
             Self::Salmon => SALMON_SPAWN_EGG,
             Self::Squid => SQUID_SPAWN_EGG,
@@ -556,6 +566,8 @@ pub struct Mob {
     pub carries: u16,
     /// How likely it is that a zombie gets help when it is hurt, in half percents.
     pub friends: u8,
+    /// How far a zombie is on its way to become a drowned. See [`Game::drown`].
+    pub soaked: u8,
     pub health: f32,
     /// In ticks. See [`Record::age`].
     pub age: i16,
@@ -622,6 +634,7 @@ impl Mob {
             gear: Gear::default(),
             carries: AIR,
             friends: 0,
+            soaked: 0,
             health: record.health,
             age: record.age,
             home,
@@ -853,8 +866,13 @@ impl Mob {
         self.is_safe = false;
     }
 
+    /// How fast it goes now, with the original's number.
+    pub(crate) fn walking_pace(&self) -> f32 {
+        self.species.traits().pace * self.hurry() * self.pace()
+    }
+
     /// Goes on for one tick: along its way or `aside`, and to where it is pushed.
-    fn travel<F: Flash>(
+    pub(crate) fn travel<F: Flash>(
         &mut self,
         world: &mut crate::world::World<F>,
         paddles: bool,
@@ -902,7 +920,7 @@ impl Mob {
                 true => [x / away, z / away],
                 false => self.yaw.way(),
             };
-            drive.speed = self.species.traits().pace * self.hurry() * self.pace();
+            drive.speed = self.walking_pace();
             const CLIMBS: f32 = 0.6;
             let is_close = away < (2.0 * size.half).max(1.0);
             if y > CLIMBS && is_close && self.jump_pause == 0 {
@@ -1212,6 +1230,9 @@ impl<F: Flash> Game<'_, F> {
         let fallen = if is_swimmer {
             self.swim(mob, people)?;
             None
+        } else if mob.species == Species::Drowned && mob.motion.depth > 0.0 && !mob.motion.in_lava {
+            self.dive(mob, people);
+            None
         } else {
             let paddles = self.random.below(10) < 8;
             mob.travel(&mut self.world, paddles, aside)
@@ -1233,7 +1254,9 @@ impl<F: Flash> Game<'_, F> {
                 self.trample(below.cell, fallen.into())?;
             }
         }
+        const { assert!(SOAKS == CHECKED) };
         if ticks.is_multiple_of(CHECKED) && mob.dying == 0 {
+            self.drown(mob);
             self.check_around(mob)?;
             let stays = match mob.species {
                 _ if mob.dying > 0 => true,
@@ -1482,7 +1505,7 @@ impl<F: Flash> Game<'_, F> {
                 return Some(graze);
             }
         }
-        if can(&Task::Stroll) && self.random.below(60) == 0 {
+        if can(&Task::Stroll) && (self.random.below(60) == 0 || self.is_out_of_place(mob)) {
             return Some(Task::Stroll);
         }
         let way = Turn(0);
@@ -1508,7 +1531,11 @@ impl<F: Flash> Game<'_, F> {
             }
             Task::Stroll => {
                 let reach = if mob.motion.depth > 0.0 { 15 } else { 10 };
-                if let Some(goal) = self.random_place(cell, reach, 7) {
+                let goal = match mob.species {
+                    Species::Drowned => self.place_for_drowned(mob),
+                    _ => self.random_place(cell, reach, 7),
+                };
+                if let Some(goal) = goal {
                     mob.head_for(goal);
                 }
             }
@@ -1958,7 +1985,7 @@ impl<F: Flash> Game<'_, F> {
         if mob.dying > 0 {
             return Ok(false);
         }
-        if mob.is_enderman() && matches!(kind, DAMAGE_ARROW | DAMAGE_THROWN) {
+        if mob.is_enderman() && matches!(kind, DAMAGE_ARROW | DAMAGE_THROWN | DAMAGE_TRIDENT) {
             self.dodge(mob);
             return Ok(false);
         }
@@ -2055,7 +2082,7 @@ impl<F: Flash> Game<'_, F> {
         if mob.credit > 0 {
             let points = self.worth(mob);
             self.award(mob.motion.spot.exact(), points);
-            self.note_kill(mob, kind == DAMAGE_ARROW);
+            self.note_kill(mob, matches!(kind, DAMAGE_ARROW | DAMAGE_TRIDENT));
         }
         let home = core::mem::replace(&mut mob.home, Home::New);
         herds::forget(&mut self.world.edits, home)?;
@@ -2095,7 +2122,8 @@ impl<F: Flash> Game<'_, F> {
             _ if mob.is_young() => 0,
             _ => 1 + self.random.below(3),
         };
-        for _ in mob.gear.items().iter().filter(|&&item| item != 0) {
+        let items = mob.gear.items();
+        for _ in (items.iter()).filter(|&&item| item != 0 && item != NAUTILUS_SHELL) {
             points += 1 + self.random.below(3);
         }
         points
@@ -2138,6 +2166,12 @@ impl<F: Flash> Game<'_, F> {
                 };
                 [(ROTTEN_FLESH, 0, 2), (rare, 1, 1)]
             }
+            Species::Drowned => {
+                // In percent.
+                let likely = [11, 13, 15, 17][looting.min(3) as usize];
+                let is_lucky = mob.credit > 0 && self.random.below(100) < likely;
+                [(ROTTEN_FLESH, 0, 2), (COPPER_INGOT, 1, i32::from(is_lucky))]
+            }
             Species::Skeleton | Species::Stray | Species::Parched => [(ARROW, 0, 2), (BONE, 0, 2)],
             Species::Creeper => [(GUNPOWDER, 0, 2), (0, 0, 0)],
             Species::Enderman => {
@@ -2162,7 +2196,12 @@ impl<F: Flash> Game<'_, F> {
         };
         for item in mob.gear.items() {
             let often = 85 + 10 * looting;
-            if item != 0 && mob.credit > 0 && self.random.below(1000) < often {
+            let is_found = match item {
+                0 => false,
+                NAUTILUS_SHELL => true,
+                _ => mob.credit > 0 && self.random.below(1000) < often,
+            };
+            if is_found {
                 let used = gear::used(item, &mut self.random);
                 self.toss(&mob.motion.spot, used);
             }

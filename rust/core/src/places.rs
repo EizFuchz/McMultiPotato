@@ -11,7 +11,7 @@ use crate::{
     edits::{Edits, Failed, Flash, MAX_NUMBERS, kept},
     effects::{self, Effect, Effects},
     experience::Experience,
-    feats,
+    feats::{self, Done},
     game::{Mode, Name},
     inventory::{Inventory, SLOTS, Stack},
     math::Turn,
@@ -31,13 +31,13 @@ const NUMBERS: usize = 3 * PARTS + 2;
 const HOME: usize = NUMBERS;
 const HOME_NUMBERS: usize = 5;
 
-/// The player's advancements, in two parts.
-const FEATS: usize = HOME + HOME_NUMBERS;
-const FEAT_BITS: usize = feats::BITS / 2;
 /// Decides what enchanting tables offer, in two parts.
-const SEED: usize = FEATS + 2;
+const SEED: usize = HOME + HOME_NUMBERS + 2;
 const SEED_BITS: u32 = 15;
-const _: () = assert!(SEED + 2 <= ITEMS);
+/// The player's advancements, in three parts. There were fewer in the beginning.
+const FEATS: [usize; 3] = [HOME + HOME_NUMBERS, HOME + HOME_NUMBERS + 1, SEED + 2];
+const FEAT_BITS: usize = feats::BITS / FEATS.len();
+const _: () = assert!(FEATS[2] < ITEMS && FEAT_BITS == 15);
 
 /// Further numbers for the inventory: the item in each slot, how many, and the selected place.
 ///
@@ -78,8 +78,7 @@ pub struct Condition {
     pub experience: Experience,
     pub effects: Effects,
     pub gold: f32,
-    /// See [`feats`].
-    pub feats: u32,
+    pub feats: Done,
     /// What decides the offers of enchanting tables, or 0 if nothing does yet.
     pub seed: i32,
 }
@@ -219,7 +218,8 @@ pub fn load<F: Flash>(
             Effect::from_numbers([numbers[EFFECTS + 2 * i], numbers[EFFECTS + 2 * i + 1]])
         })),
         gold: f32::from(numbers[GOLD]) / GOLD_STEPS,
-        feats: u32::from(numbers[FEATS + 1]) << FEAT_BITS | u32::from(numbers[FEATS]),
+        feats: (FEATS.iter().rev())
+            .fold(0, |feats, &at| feats << FEAT_BITS | Done::from(numbers[at])),
         seed: i32::from(numbers[SEED + 1]) << SEED_BITS | i32::from(numbers[SEED]),
     });
     (place.filter(is_fine), inventory, condition)
@@ -247,8 +247,9 @@ pub fn save<F: Flash>(
     if let Some(home) = &condition.home {
         numbers[HOME..][..HOME_NUMBERS].copy_from_slice(&numbers_of_home(home));
     }
-    numbers[FEATS] = (condition.feats & ((1 << FEAT_BITS) - 1)) as u16;
-    numbers[FEATS + 1] = (condition.feats >> FEAT_BITS) as u16;
+    for (part, &at) in FEATS.iter().enumerate() {
+        numbers[at] = (condition.feats >> (part * FEAT_BITS)) as u16 & ((1 << FEAT_BITS) - 1);
+    }
     numbers[SEED] = (condition.seed & ((1 << SEED_BITS) - 1)) as u16;
     numbers[SEED + 1] = (condition.seed >> SEED_BITS) as u16 & ((1 << SEED_BITS) - 1);
     numbers[SURVIVAL] = 1 + u16::from(condition.mode == Mode::Survival);

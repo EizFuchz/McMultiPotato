@@ -14,7 +14,10 @@ use crate::{
         effect::{GLOWING, SLOWNESS, WEAKNESS},
         item::{ARROW, SPECTRAL_ARROW, TIPPED_ARROW},
         packet::play::clientbound,
-        registry::{DAMAGE_ARROW, DAMAGE_THROWN, SOUND_ARROW_HIT, SOUND_PLAYER_TELEPORT},
+        registry::{
+            DAMAGE_ARROW, DAMAGE_THROWN, SOUND_ARROW_HIT, SOUND_PLAYER_TELEPORT,
+            SOUND_TRIDENT_HIT_GROUND,
+        },
     },
     herds::{Climate, Species},
     inventory::Stack,
@@ -25,6 +28,7 @@ use crate::{
     sight,
     terrain::MIN_Y,
     tnt::is_tnt,
+    tridents,
     walking::{Matter, Spot},
 };
 
@@ -60,6 +64,17 @@ pub enum Kind {
         holds: u16,
         /// Whether a fish does.
         bites: bool,
+    },
+    /// See [`tridents`](crate::tridents).
+    Trident {
+        /// What is special about it, as in a [`Stack`].
+        extra: u16,
+        /// How much it is worn out.
+        worn: u16,
+        /// The level of this enchantment.
+        loyalty: u8,
+        /// Whether it is on its way back.
+        returns: bool,
     },
 }
 
@@ -100,7 +115,7 @@ impl Tip {
     }
 
     /// The arrow as an item.
-    fn item(self) -> Stack {
+    pub(crate) fn item(self) -> Stack {
         match self {
             Self::Potion(number) => Stack {
                 damage: number.into(),
@@ -129,7 +144,8 @@ pub struct Shot {
     pub speed: [f32; 3],
     pub yaw: Turn,
     pub pitch: Turn,
-    /// How much it hurts for each block per tick.
+    /// How much it hurts for each block per tick. A trident hurts this much at any speed, and only
+    /// once: then this is 0.
     pub(crate) harm: f32,
     /// Whether it hurts more, and leaves a trail of stars.
     pub critical: bool,
@@ -151,6 +167,10 @@ pub struct Shot {
 impl Shot {
     pub fn new(kind: Kind, by: u16, spot: Spot, speed: [f32; 3]) -> Self {
         let (yaw, pitch) = directions(speed);
+        let harm = match kind {
+            Kind::Trident { .. } => tridents::HARM,
+            _ => 2.0,
+        };
         Self {
             _mark: Mark::Used,
             kind,
@@ -160,7 +180,7 @@ impl Shot {
             speed,
             yaw,
             pitch,
-            harm: 2.0,
+            harm,
             critical: false,
             keep: Keep::Nobody,
             tip: Tip::Plain,
@@ -187,8 +207,7 @@ impl Shot {
         const SHAKES: u16 = 7;
         const HALF: f32 = 0.25;
         let [x, y, z] = player.to(&self.spot);
-        self.stuck
-            && self.age >= SHAKES
+        (self.stuck && self.age >= SHAKES || self.returns())
             && x.abs().max(z.abs()) < 1.3 + HALF
             && (-0.5 - 2.0 * HALF..1.8 + 0.5).contains(&y)
     }
@@ -249,6 +268,12 @@ impl Shots {
         let value = |shot: &Option<Shot>| match shot {
             None => 0,
             Some(shot) if matches!(shot.kind, Kind::Tnt(_) | Kind::Bobber { .. }) => u32::MAX,
+            // Someone wants to have it back.
+            Some(shot)
+                if matches!(shot.kind, Kind::Trident { .. }) && shot.keep == Keep::Everyone =>
+            {
+                u32::MAX - 1
+            }
             Some(shot) if shot.stuck => 1 + u32::from(u16::MAX - shot.age),
             Some(shot) => 1 << 16 | u32::from(u16::MAX - shot.age),
         };
@@ -265,7 +290,7 @@ impl Default for Shots {
 }
 
 /// Which way a shot points that goes this fast.
-fn directions([x, y, z]: [f32; 3]) -> (Turn, Turn) {
+pub(crate) fn directions([x, y, z]: [f32; 3]) -> (Turn, Turn) {
     // Unlike everything else, they turn to the left.
     let pitch = Turn::along(-y, root(x * x + z * z));
     (Turn::along(-x, z), pitch)
@@ -311,6 +336,8 @@ impl<F: Flash> Game<'_, F> {
 
     /// Lets a player pick up the arrows around them.
     pub(crate) fn collect_arrows(&mut self, slot: usize) {
+        let all = self.players.each_ref();
+        let all = all.map(|player| player.as_ref().map(|player| player.id));
         let Some(player) = &mut self.players[slot] else {
             return;
         };
@@ -319,10 +346,17 @@ impl<F: Flash> Game<'_, F> {
             let Some(shot) = place.filter(|shot| shot.is_in_reach(&spot)) else {
                 continue;
             };
+            // Nobody else can take a trident while its owner is around.
+            let by = Some(i32::from(shot.by));
+            let is_trident = matches!(shot.kind, Kind::Trident { .. });
+            if is_trident && by != Some(player.id) && all.contains(&by) {
+                continue;
+            }
             let is_taken = match shot.keep {
                 Keep::Nobody => false,
-                Keep::Creative => player.mode == Mode::Creative,
-                Keep::Everyone => player.inventory.add(&mut shot.tip.item()),
+                Keep::Creative if player.mode == Mode::Creative => true,
+                Keep::Creative if !shot.returns() => false,
+                _ => player.inventory.add(&mut shot.item()),
             };
             if is_taken {
                 *place = None;
@@ -380,6 +414,9 @@ impl<F: Flash> Game<'_, F> {
         if shot.fire > 0 {
             self.smoulder(shot)?;
         }
+        if let Some(stays) = self.come_back(shot) {
+            return Ok(stays);
+        }
         if shot.stuck {
             if shot.age == FADES && matches!(shot.tip, Tip::Potion(_)) {
                 const FADED: u8 = 0;
@@ -390,10 +427,11 @@ impl<F: Flash> Game<'_, F> {
                 shot.stuck = false;
                 shot.revision = shot.revision.wrapping_add(1);
             }
-            return Ok(shot.age < LIFETIME);
+            return Ok(shot.age < LIFETIME || shot.is_loyal());
         }
         shot.has_left = shot.has_left || self.has_left(shot);
-        let is_thrown = shot.kind != Kind::Arrow;
+        let is_trident = matches!(shot.kind, Kind::Trident { .. });
+        let is_thrown = shot.kind != Kind::Arrow && !is_trident;
         if is_thrown {
             shot.speed[1] -= match shot.kind {
                 Kind::Bottle => BOTTLE_GRAVITY,
@@ -407,25 +445,34 @@ impl<F: Flash> Game<'_, F> {
         let way = shot.speed;
         let block = sight::first_block(&mut self.world, &shot.spot, way);
         let free = block.map_or(1.0, |(free, _)| free);
-        if !is_thrown {
+        if shot.kind == Kind::Arrow {
             self.pass_fire(shot, free);
         }
-        if let Some((share, target)) = self.first_in_way(shot, free) {
+        let target = match shot.harm > 0.0 {
+            true => self.first_in_way(shot, free),
+            false => None,
+        };
+        if let Some((share, target)) = target {
             if is_thrown {
                 self.splash(shot, free, Hit::Target(target))?;
-                return Ok(false);
-            }
-            if self.pierce(shot, target)? {
                 return Ok(false);
             }
             // It bounces off, and falls down from there.
             const INTO: f32 = 0.001;
             const BOUNCE: f32 = -0.1;
+            const ASIDE: f32 = -0.01;
+            let mut bounce = [BOUNCE; 3];
+            if is_trident {
+                self.impale(shot, target)?;
+                bounce = [ASIDE, BOUNCE, ASIDE];
+            } else if self.pierce(shot, target)? {
+                return Ok(false);
+            }
             for (part, way) in shot.spot.part.iter_mut().zip(way) {
                 *part += way * free * share + INTO.copysign(way);
             }
             shot.spot.settle();
-            shot.speed = way.map(|speed| speed * BOUNCE);
+            shot.speed = [0, 1, 2].map(|i| way[i] * bounce[i]);
             shot.speed[1] -= GRAVITY;
             shot.revision = shot.revision.wrapping_add(1);
             return Ok(true);
@@ -458,7 +505,10 @@ impl<F: Flash> Game<'_, F> {
         shot.spot.settle();
         if !is_thrown {
             let is_wet = self.world.footing(shot.spot.cell).is_wet();
-            let drag = if is_wet { WATER_DRAG } else { DRAG };
+            let drag = match is_wet && !is_trident {
+                true => WATER_DRAG,
+                false => DRAG,
+            };
             shot.speed = way.map(|speed| speed * drag);
             shot.speed[1] -= GRAVITY;
         }
@@ -488,7 +538,11 @@ impl<F: Flash> Game<'_, F> {
     fn hear_shot(&mut self, shot: &Shot) {
         let pitch = 1.2 / (0.9 + self.random.up_to(0.2));
         let at = shot.spot.exact();
-        self.play(SOUND_ARROW_HIT, NEUTRAL, at, 1.0, pitch);
+        let sound = match shot.kind {
+            Kind::Trident { .. } => SOUND_TRIDENT_HIT_GROUND,
+            _ => SOUND_ARROW_HIT,
+        };
+        self.play(sound, NEUTRAL, at, 1.0, pitch);
     }
 
     /// Whether something is so far away from whoever shot it that it can hit them too.
@@ -691,6 +745,7 @@ impl<F: Flash> Game<'_, F> {
             Some(player) => Who::Player(player.name),
             None if shot.keep == Keep::Nobody => Who::Monster(match shot.tip {
                 _ if matches!(shot.kind, Kind::Potion(_)) => Species::Witch,
+                _ if matches!(shot.kind, Kind::Trident { .. }) => Species::Drowned,
                 Tip::Effect(SLOWNESS) => Species::Stray,
                 Tip::Effect(WEAKNESS) => Species::Parched,
                 _ => Species::Skeleton,
@@ -727,7 +782,11 @@ impl<F: Flash> Game<'_, F> {
             }
         }
         match shot.kind {
-            Kind::Arrow | Kind::Tnt(_) | Kind::Bobber { .. } | Kind::Cloud { .. } => {}
+            Kind::Arrow
+            | Kind::Tnt(_)
+            | Kind::Bobber { .. }
+            | Kind::Cloud { .. }
+            | Kind::Trident { .. } => {}
             Kind::Pearl => self.follow(shot),
             Kind::Potion(number) | Kind::Lingering(number) => {
                 if let (Kind::Lingering(_), Hit::Target(target)) = (shot.kind, hit) {

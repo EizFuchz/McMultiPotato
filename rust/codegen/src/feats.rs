@@ -35,6 +35,8 @@ const POSSIBLE: &[&str] = &[
     "husbandry/make_a_sign_glow",
     "husbandry/wax_on",
     "husbandry/wax_off",
+    "story/enchant_item",
+    "adventure/throw_trident",
 ];
 
 /// The source code of `feats.rs`.

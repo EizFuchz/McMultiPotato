@@ -29,6 +29,8 @@ pub enum Tool {
     Sword,
     Spear,
     Shovel,
+    Trident,
+    Rod,
 }
 
 impl Tool {
@@ -39,6 +41,8 @@ impl Tool {
             Self::Sword => IRON_SWORD,
             Self::Spear => IRON_SPEAR,
             Self::Shovel => IRON_SHOVEL,
+            Self::Trident => TRIDENT,
+            Self::Rod => FISHING_ROD,
         }
     }
 }
@@ -52,6 +56,8 @@ pub struct Gear {
     pub worn: u8,
     /// Whether it can break doors when the world is hard.
     pub breaks_doors: bool,
+    /// Whether it has a nautilus shell in its other hand, which it always drops.
+    pub has_shell: bool,
 }
 
 impl Gear {
@@ -68,6 +74,15 @@ impl Gear {
     ) -> Self {
         let mut gear = Self::default();
         if !species.is_zombie() && !species.is_archer() {
+            return gear;
+        }
+        if species == Species::Drowned {
+            gear.tool = match random.below(160) {
+                0..10 => Tool::Trident,
+                10..16 => Tool::Rod,
+                _ => Tool::Nothing,
+            };
+            gear.has_shell = random.below(100) < 3;
             return gear;
         }
         let is_hard = difficulty == Difficulty::Hard;
@@ -100,7 +115,16 @@ impl Gear {
             0 => 0,
             _ => HELMETS[usize::from(self.kind)] + u16::from(i),
         };
-        [self.tool.item(), 0, piece(3), piece(2), piece(1), piece(0)]
+        let shell = if self.has_shell { NAUTILUS_SHELL } else { 0 };
+        let pieces = [piece(3), piece(2), piece(1), piece(0)];
+        [
+            self.tool.item(),
+            shell,
+            pieces[0],
+            pieces[1],
+            pieces[2],
+            pieces[3],
+        ]
     }
 
     /// How well it protects the monster.
@@ -180,6 +204,17 @@ mod tests {
     }
 
     #[test]
+    fn few_drowned_have_tridents() {
+        for difficulty in [Difficulty::Easy, Difficulty::Hard] {
+            let all = pick(Species::Drowned, difficulty, 1.0);
+            near(share(&all, |g| g.tool == Tool::Trident), 62.5, 4.0);
+            near(share(&all, |g| g.tool == Tool::Rod), 37.5, 4.0);
+            near(share(&all, |g| g.has_shell), 30.0, 4.0);
+            assert!(all.iter().all(|gear| gear.worn == 0 && !gear.breaks_doors));
+        }
+    }
+
+    #[test]
     fn armour_depends_on_the_danger() {
         let shares = [
             (Difficulty::Normal, 0.25, 0.75),
@@ -219,7 +254,7 @@ mod tests {
             tool: Tool::Shovel,
             kind: 4,
             worn: 0b1011,
-            breaks_doors: false,
+            ..Gear::default()
         };
         let expected = [IRON_SHOVEL, 0, IRON_BOOTS, 0, IRON_CHESTPLATE, IRON_HELMET];
         assert_eq!(gear.items(), expected);

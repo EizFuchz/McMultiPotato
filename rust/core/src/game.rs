@@ -21,6 +21,7 @@ use crate::{
     effects::Effects,
     experience::{Experience, Orbs},
     falling::{self, Falling, FallingBlocks, MAX_FALLING, Step},
+    feats::Done,
     fighting::{Death, LONGEST_LOADING, Stance},
     fire::{EXTINGUISHED, Fires},
     fishing::Line,
@@ -29,7 +30,7 @@ use crate::{
     generated::ids::{
         block::{AIR, DEEPSLATE, HAY_BLOCK, HONEY_BLOCK, ICE, SLIME_BLOCK, STONE, WATER},
         effect::{JUMP_BOOST, LEVITATION, SLOW_FALLING},
-        item::{BOW, BUCKET, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, LILY_PAD},
+        item::{BOW, BUCKET, FISHING_ROD, FROGSPAWN, GLASS_BOTTLE, LILY_PAD, TRIDENT},
         packet::play::clientbound,
         registry::{SOUND_GENERIC_BURN, SOUND_STONECUTTER_TAKE_RESULT},
     },
@@ -159,6 +160,8 @@ pub struct Player {
     pub has_poured: bool,
     digging: Option<Digging>,
     pub(crate) using: Option<Using>,
+    /// For how many more ticks the player spins with a trident.
+    pub(crate) spin: u8,
     /// What the player has thrown into the water to catch fish, or just somewhere.
     pub line: Option<Line>,
     /// The item in the main hand, and the tick since when it can be used for a blow.
@@ -170,10 +173,10 @@ pub struct Player {
     pub safe_until: Option<u32>,
     /// Decides what enchanting tables offer, or 0 if nothing does yet.
     pub(crate) seed: i32,
-    /// The advancements that the player has made, one bit each. See [`feats`](crate::feats).
-    pub feats: u32,
+    /// The advancements that the player has made.
+    pub feats: Done,
     /// Those that the others know of.
-    pub(crate) praised: u32,
+    pub(crate) praised: Done,
 }
 
 impl Player {
@@ -231,7 +234,8 @@ impl Player {
     /// Whether the player uses an item for a while, and with which hand, one bit each.
     pub fn use_flags(&self) -> u8 {
         let hand = self.using.as_ref().map(|using| using.hand);
-        hand.map_or(0, |hand| 1 | u8::from(hand == OTHER_HAND) << 1)
+        let uses = hand.map_or(0, |hand| 1 | u8::from(hand == OTHER_HAND) << 1);
+        uses | u8::from(self.spins()) << 2
     }
 
     /// How hard the player can hit at the moment, from 0 to 1. It takes a while after each blow.
@@ -546,6 +550,7 @@ impl<'a, F: Flash> Game<'a, F> {
             has_poured: false,
             digging: None,
             using: None,
+            spin: 0,
             weapon: (0, 0),
             stance: Stance::default(),
             loading: Some(self.ticks),
@@ -776,7 +781,7 @@ impl<'a, F: Flash> Game<'a, F> {
             }
             self.refresh_charms(slot);
             self.walk_on_souls(slot);
-            result = result.and(self.sting(slot));
+            result = result.and(self.sting(slot)).and(self.whirl(slot));
             let Some(player) = &mut self.players[slot] else {
                 continue;
             };
@@ -1790,6 +1795,12 @@ impl<'a, F: Flash> Game<'a, F> {
         } else if let Some(spear) = Spear::of(item) {
             player.using = Some(using);
             self.hold_out(slot, spear);
+        } else if item == TRIDENT {
+            if self.can_raise(slot, hand)
+                && let Some(player) = &mut self.players[slot]
+            {
+                player.using = Some(using);
+            }
         } else if item == BOW {
             if !survival || next_arrow(&player.inventory).is_some() {
                 player.using = Some(using);
@@ -1804,10 +1815,13 @@ impl<'a, F: Flash> Game<'a, F> {
     pub fn stop_using(&mut self, slot: usize) {
         self.go_on_using(slot); // the player may hold something else by now
         let player = self.players[slot].as_mut();
-        if let Some(using) = player.and_then(|player| player.using.take())
-            && using.item == BOW
-        {
-            self.release(slot, using.hand, using.since);
+        let Some(using) = player.and_then(|player| player.using.take()) else {
+            return;
+        };
+        match using.item {
+            BOW => self.release(slot, using.hand, using.since),
+            TRIDENT => self.let_fly(slot, using.hand, using.since),
+            _ => {}
         }
     }
 

@@ -157,6 +157,9 @@ const SOUNDS: &[&str] = &[
     "entity.cow.ambient",
     "entity.cow.milk",
     "entity.creeper.primed",
+    "entity.drowned.ambient",
+    "entity.drowned.ambient_water",
+    "entity.drowned.shoot",
     "entity.enderman.ambient",
     "entity.enderman.scream",
     "entity.enderman.teleport",
@@ -230,6 +233,14 @@ const SOUNDS: &[&str] = &[
     "item.shield.break",
     "ui.stonecutter.take_result",
     "item.shovel.flatten",
+    "item.trident.hit",
+    "item.trident.hit_ground",
+    "item.trident.return",
+    "item.trident.riptide_1",
+    "item.trident.riptide_2",
+    "item.trident.riptide_3",
+    "item.trident.throw",
+    "item.trident.thunder",
 ];
 
 /// Entry names of each registry, without `minecraft:`. The position is the numeric ID.
@@ -432,6 +443,7 @@ fn ids(
         ("DAMAGE_STARVE", "damage_type", "starve"),
         ("DAMAGE_THORNS", "damage_type", "thorns"),
         ("DAMAGE_THROWN", "damage_type", "thrown"),
+        ("DAMAGE_TRIDENT", "damage_type", "trident"),
         ("DAMAGE_WITHER", "damage_type", "wither"),
         ("CAT_BLACK", "cat_variant", "black"),
         ("CAT_WHITE", "cat_variant", "white"),
@@ -526,6 +538,7 @@ fn ids(
         ("ENTITY_COD", "entity_type", "cod"),
         ("ENTITY_COW", "entity_type", "cow"),
         ("ENTITY_CREEPER", "entity_type", "creeper"),
+        ("ENTITY_DROWNED", "entity_type", "drowned"),
         ("ENTITY_EGG", "entity_type", "egg"),
         ("ENTITY_ENDER_PEARL", "entity_type", "ender_pearl"),
         (
@@ -560,6 +573,7 @@ fn ids(
         ("ENTITY_SQUID", "entity_type", "squid"),
         ("ENTITY_STRAY", "entity_type", "stray"),
         ("ENTITY_TNT", "entity_type", "tnt"),
+        ("ENTITY_TRIDENT", "entity_type", "trident"),
         ("ENTITY_WITCH", "entity_type", "witch"),
         ("ENTITY_WOLF", "entity_type", "wolf"),
         ("ENTITY_ZOMBIE", "entity_type", "zombie"),

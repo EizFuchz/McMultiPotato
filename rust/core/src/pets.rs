@@ -95,6 +95,7 @@ impl<F: Flash> Game<'_, F> {
             Species::Cat if mob.is_in_love() => SOUND_CAT_PURR,
             Species::Cat if self.random.below(4) == 0 => SOUND_CAT_PURREOW,
             Species::Enderman if mob.is_in(mood::ATTACKS) => SOUND_ENDERMAN_SCREAM,
+            Species::Drowned if mob.motion.depth > 0.0 => SOUND_DROWNED_AMBIENT_WATER,
             species => species.traits().voice,
         }
     }

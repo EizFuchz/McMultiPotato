@@ -360,7 +360,7 @@ impl<F: Flash> Game<'_, F> {
 
     /// Lets lightning strike, which hurts everyone there and lights a few fires.
     #[inline(never)]
-    fn strike_at(&mut self, at: Pos) -> Result<(), Failed> {
+    pub(crate) fn strike_at(&mut self, at: Pos) -> Result<(), Failed> {
         const HARM: f32 = 5.0;
         const FAR: f32 = 3.0;
         const HIGH: f32 = 9.0;

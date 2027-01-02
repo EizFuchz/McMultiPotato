@@ -367,13 +367,17 @@ impl Chaos {
                     DIAMOND_SPEAR,
                     BOW,
                     BOW,
+                    TRIDENT,
+                    TRIDENT,
                     FISHING_ROD,
                 ]);
                 let mut plan = vec![Arm(tool)];
                 for _ in 0..8 {
                     let at = self.block_near(number);
                     plan.extend(match tool {
-                        BOW | FISHING_ROD => vec![Use(0.0), Wait, Wait, Wait, Wait, Do(RELEASE)],
+                        BOW | TRIDENT | FISHING_ROD => {
+                            vec![Use(0.0), Wait, Wait, Wait, Wait, Do(RELEASE)]
+                        }
                         DIAMOND_SPEAR => vec![GoTo(creature), Wait, Wait, Do(STAB)],
                         DIAMOND_PICKAXE | DIAMOND_SHOVEL => {
                             vec![Dig(START_DIGGING, at), Wait, Wait, Dig(FINISH, at)]

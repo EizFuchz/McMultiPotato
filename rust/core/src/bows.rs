@@ -150,7 +150,7 @@ impl<F: Flash> Game<'_, F> {
     }
 
     /// Something that leaves a player's hands to where they look.
-    fn thrown(&mut self, slot: usize, kind: Kind, speed: f32) -> Option<Shot> {
+    pub(crate) fn thrown(&mut self, slot: usize, kind: Kind, speed: f32) -> Option<Shot> {
         const SPREAD: f32 = 0.0172275;
         const HEIGHT: f64 = 0.1;
         let player = self.players[slot].as_ref()?;

@@ -63,7 +63,7 @@ impl Charms {
             return 1.0;
         }
         let more = match cause {
-            Cause::Arrow => 2 * self.projectile_protection,
+            Cause::Arrow | Cause::Trident => 2 * self.projectile_protection,
             Cause::Explosion => 2 * self.blast_protection,
             Cause::Fall => 3 * self.feather_falling,
             _ if cause.is_fire() => 2 * self.fire_protection,
@@ -218,7 +218,7 @@ impl<F: Flash> Game<'_, F> {
             Target::Player(_) => None,
             Target::Mob(i) => self.mobs.list()[i].as_ref().map(|mob| mob.species),
         };
-        sharpness(weapon, victim)
+        sharpness(weapon, victim) + self.impaling(weapon.level(IMPALING), target)
     }
 
     /// What a weapon does to someone it has hit, besides hurting.

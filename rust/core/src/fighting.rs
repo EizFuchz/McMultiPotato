@@ -108,6 +108,7 @@ impl Death {
                 | Cause::Spear
                 | Cause::Spell
                 | Cause::Thorns
+                | Cause::Trident
         );
         let ending = match self.by {
             Some(who) if !is_direct && who != Who::Tnt => ".player",
@@ -298,9 +299,10 @@ impl<F: Flash> Game<'_, F> {
             return false;
         }
         // Like in the original, an arrow is as harmful as ever when the monster is gone.
+        let is_shot = matches!(cause, Cause::Arrow | Cause::Trident);
         let is_by_monster = by.is_some_and(|foe| {
             let is_there = || self.mobs.index(foe.id as u16).is_some();
-            matches!(foe.who, Who::Monster(_)) && (cause != Cause::Arrow || is_there())
+            matches!(foe.who, Who::Monster(_)) && (!is_shot || is_there())
         });
         if is_by_monster || cause == Cause::Explosion {
             amount = self.clock.difficulty.scale(amount);
@@ -322,7 +324,7 @@ impl<F: Flash> Game<'_, F> {
             !cause.ignores_armour() && by.is_some_and(|foe| self.block(slot, amount, foe));
         if is_blocked {
             amount = 0.0;
-            if cause == Cause::Arrow {
+            if is_shot {
                 self.achieve(slot, STORY_DEFLECT_ARROW);
             }
         }
@@ -377,7 +379,7 @@ impl<F: Flash> Game<'_, F> {
         }
         let is_touched = matches!(
             cause,
-            Cause::Arrow | Cause::Monster | Cause::Player | Cause::Spear
+            Cause::Arrow | Cause::Monster | Cause::Player | Cause::Spear | Cause::Trident
         );
         if let (Some(foe), true, false) = (by, is_touched, is_blocked) {
             self.prick(slot, foe);
@@ -475,7 +477,7 @@ impl<F: Flash> Game<'_, F> {
         }
         player.effects = Effects::default();
         player.body.gold = 0.0;
-        player.using = None;
+        (player.using, player.spin) = (None, 0);
         let (id, name, at) = (player.id, player.name, player.at);
         if !self.clock.keep_inventory {
             let mut inventory = core::mem::take(&mut player.inventory);

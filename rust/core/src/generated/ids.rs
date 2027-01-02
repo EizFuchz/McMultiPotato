@@ -3369,6 +3369,7 @@ pub mod registry {
     pub const DAMAGE_STARVE: i32 = 40;
     pub const DAMAGE_THORNS: i32 = 44;
     pub const DAMAGE_THROWN: i32 = 45;
+    pub const DAMAGE_TRIDENT: i32 = 46;
     pub const DAMAGE_WITHER: i32 = 49;
     pub const CAT_BLACK: i32 = 1;
     pub const CAT_WHITE: i32 = 10;
@@ -3413,6 +3414,7 @@ pub mod registry {
     pub const ENTITY_COD: i32 = 27;
     pub const ENTITY_COW: i32 = 30;
     pub const ENTITY_CREEPER: i32 = 32;
+    pub const ENTITY_DROWNED: i32 = 39;
     pub const ENTITY_EGG: i32 = 40;
     pub const ENTITY_ENDER_PEARL: i32 = 45;
     pub const ENTITY_EXPERIENCE_BOTTLE: i32 = 49;
@@ -3439,6 +3441,7 @@ pub mod registry {
     pub const ENTITY_SQUID: i32 = 130;
     pub const ENTITY_STRAY: i32 = 131;
     pub const ENTITY_TNT: i32 = 136;
+    pub const ENTITY_TRIDENT: i32 = 139;
     pub const ENTITY_WITCH: i32 = 148;
     pub const ENTITY_WOLF: i32 = 152;
     pub const ENTITY_ZOMBIE: i32 = 154;
@@ -3552,6 +3555,9 @@ pub mod registry {
     pub const SOUND_COW_AMBIENT: i32 = 450;
     pub const SOUND_COW_MILK: i32 = 449;
     pub const SOUND_CREEPER_PRIMED: i32 = 481;
+    pub const SOUND_DROWNED_AMBIENT: i32 = 566;
+    pub const SOUND_DROWNED_AMBIENT_WATER: i32 = 567;
+    pub const SOUND_DROWNED_SHOOT: i32 = 572;
     pub const SOUND_ENDERMAN_AMBIENT: i32 = 598;
     pub const SOUND_ENDERMAN_SCREAM: i32 = 601;
     pub const SOUND_ENDERMAN_TELEPORT: i32 = 603;
@@ -3625,6 +3631,14 @@ pub mod registry {
     pub const SOUND_SHIELD_BREAK: i32 = 1460;
     pub const SOUND_STONECUTTER_TAKE_RESULT: i32 = 1676;
     pub const SOUND_SHOVEL_FLATTEN: i32 = 1466;
+    pub const SOUND_TRIDENT_HIT: i32 = 1629;
+    pub const SOUND_TRIDENT_HIT_GROUND: i32 = 1630;
+    pub const SOUND_TRIDENT_RETURN: i32 = 1631;
+    pub const SOUND_TRIDENT_RIPTIDE_1: i32 = 1632;
+    pub const SOUND_TRIDENT_RIPTIDE_2: i32 = 1633;
+    pub const SOUND_TRIDENT_RIPTIDE_3: i32 = 1634;
+    pub const SOUND_TRIDENT_THROW: i32 = 1635;
+    pub const SOUND_TRIDENT_THUNDER: i32 = 1636;
 }
 
 /// Numbers of the biomes.

@@ -25,7 +25,7 @@ use crate::{
     mining::Breaker,
     mobs::{DEATH, MAX_ANIMALS, MAX_MOBS, Mob, People, Person, Task, nearest, owner},
     pets::{Bond, mark},
-    shots::{Kind, Tip},
+    shots::{Kind, Shot, Tip},
     sight,
     spears::{self, Spear},
     terrain as land,
@@ -58,6 +58,8 @@ pub mod mood {
     pub const ATTACKS: u8 = 4;
     /// Someone has looked into its eyes.
     pub const STARED: u8 = 8;
+    /// It swims. That goes on until [`Mob::swims`](crate::mobs::Mob) says something else.
+    pub const SWIMS: u8 = 16;
 }
 
 /// What a monster knows about the player it hunts.
@@ -131,13 +133,22 @@ impl Pack {
 
 impl Mob {
     pub(crate) fn set_mood(&mut self, mood: u8) {
+        let mood = mood | self.mood & mood::SWIMS;
         if self.mood != mood {
             self.mood = mood;
             self.change_looks();
         }
     }
 
-    /// Whether it does something that belongs to an attack.
+    /// Begins to swim, or ends it.
+    pub(crate) fn swims(&mut self, does: bool) {
+        if self.is_in(mood::SWIMS) != does {
+            self.mood ^= mood::SWIMS;
+            self.change_looks();
+        }
+    }
+
+    /// Whether it does something that belongs to an attack, or swims.
     pub fn is_in(&self, mood: u8) -> bool {
         self.mood & mood != 0
     }
@@ -220,6 +231,7 @@ impl<F: Flash> Game<'_, F> {
             person.is_prey && mob.motion.spot.square_to(&person.spot) < sight * sight
         });
         if let Some(person) = prey.copied()
+            && self.is_fair_game(mob, &person)
             && self.sees(mob, &person)
         {
             mob.start_hunting(person.slot, Hunt::MEMORY);
@@ -467,6 +479,7 @@ impl<F: Flash> Game<'_, F> {
         let person = self.hunted(people, hunt.slot);
         let person =
             person.filter(|person| mob.motion.spot.square_to(&person.spot) < sight * sight);
+        let person = person.filter(|person| self.is_fair_game(mob, person));
         let Some(person) = person else {
             mob.give_up();
             return Ok(None);
@@ -497,6 +510,7 @@ impl<F: Flash> Game<'_, F> {
             }
             Species::Witch => self.pelt(mob, &mut hunt, &person),
             _ if mob.gear.tool == Tool::Spear => self.joust(mob, &mut hunt, &person)?,
+            _ if mob.gear.tool == Tool::Trident => self.lob(mob, &mut hunt, &person),
             _ => self.pounce(mob, &mut hunt, &person)?,
         }
         mob.task = Task::Hunt(hunt);
@@ -510,6 +524,10 @@ impl<F: Flash> Game<'_, F> {
         /// ... and not so often if the last one didn't lead there.
         const LONG_PAUSE: u8 = 30;
         let goal = person.spot.cell;
+        if mob.is_in(mood::SWIMS) {
+            mob.go_straight_to(goal);
+            return;
+        }
         let [x, y, z] = mob.motion.spot.to(&person.spot);
         let is_beside = x.abs().max(z.abs()) < 1.6 && y.abs() < 1.0;
         let climbs = mob.species == Species::Spider;
@@ -777,8 +795,8 @@ impl<F: Flash> Game<'_, F> {
         })
     }
 
-    fn shoot_at(&mut self, mob: &Mob, person: &Person) {
-        const SPEED: f32 = 1.6;
+    /// Something that a monster shoots or throws at someone.
+    pub(crate) fn aim_at(&mut self, mob: &Mob, person: &Person, kind: Kind, speed: f32) -> Shot {
         let difficulty = f32::from(self.clock.difficulty.number());
         let spread = 0.0172 * (14.0 - 4.0 * difficulty);
         /// Where it aims at, from the feet.
@@ -787,7 +805,13 @@ impl<F: Flash> Game<'_, F> {
         let far = root(x * x + z * z);
         // Arrows fall on the way.
         let way = [x, y - mob.eyes() + 0.1 + CHEST + far * 0.2, z];
-        let mut shot = self.hurl(mob, Kind::Arrow, way, SPEED, spread);
+        self.hurl(mob, kind, way, speed, spread)
+    }
+
+    fn shoot_at(&mut self, mob: &Mob, person: &Person) {
+        const SPEED: f32 = 1.6;
+        let difficulty = f32::from(self.clock.difficulty.number());
+        let mut shot = self.aim_at(mob, person, Kind::Arrow, SPEED);
         shot.harm = 2.0 + 0.11 * difficulty + self.random.around(0.574);
         shot.tip = match mob.species {
             Species::Stray => Tip::Effect(SLOWNESS),
@@ -824,6 +848,13 @@ impl<F: Flash> Game<'_, F> {
             let Some(at) = self.dark_place(&person)? else {
                 return Ok(());
             };
+            if self.world.footing(at).is_wet() {
+                // They always come alone.
+                if is_far_enough(at, people, NEAREST) && self.is_murky(at)? {
+                    self.add_monster(place, Species::Drowned, at);
+                }
+                return Ok(());
+            }
             let land = self.world.terrain.column(at.x, at.z).kind;
             let species = self.kind_of_monster(land);
             self.mobs.pack = Pack {
@@ -931,7 +962,7 @@ impl<F: Flash> Game<'_, F> {
         let (difficulty, special) = (self.clock.difficulty, self.clock.special());
         let mut gear = Gear::pick(species, difficulty, special, &mut self.random);
         gear.breaks_doors |= leads;
-        let friends = match species.is_zombie() {
+        let friends = match species.is_zombie() && species != Species::Drowned {
             true => self.random.below(20) + more_friends,
             false => 0,
         };
@@ -960,10 +991,16 @@ impl<F: Flash> Game<'_, F> {
         if self.ticks & 4 == 0 {
             return self.built_place((x >> 4, z >> 4));
         }
+        let column = self.world.terrain.column(x, z);
+        let ground = i32::from(column.ground);
+        let is_sea = matches!(column.kind, land::Kind::Ocean | land::Kind::DeepOcean);
+        if is_sea && ground < land::WATER_Y {
+            return Ok(self.deep_place(x, z, ground));
+        }
         if self.clock.sky_for_monsters() >= TOO_BRIGHT {
             return Ok(None);
         }
-        let y = i32::from(self.world.terrain.column(x, z).ground) + 1;
+        let y = ground + 1;
         Ok(self.random_place(Pos { x, y, z }, 5, 2))
     }
 
@@ -1006,9 +1043,7 @@ impl<F: Flash> Game<'_, F> {
         nearest: f32,
     ) -> Result<bool, Failed> {
         let spot = Spot::on(at);
-        let away = |person: &Person| person.spot.square_to(&spot);
-        let closest = people.iter().flatten().map(away).fold(f32::MAX, f32::min);
-        if !(nearest * nearest..GONE * GONE).contains(&closest) || !self.can_stand(at) {
+        if !is_far_enough(at, people, nearest) || !self.can_stand(at) {
             return Ok(false);
         }
         if species.needs_sky() && !self.world.sees_sky(at)? {
@@ -1070,6 +1105,14 @@ impl<F: Flash> Game<'_, F> {
         }
         Ok(false)
     }
+}
+
+/// Whether no player is closer to a place than `nearest`, and somebody is near enough.
+fn is_far_enough(at: Pos, people: &People, nearest: f32) -> bool {
+    let spot = Spot::on(at);
+    let away = |person: &Person| person.spot.square_to(&spot);
+    let closest = people.iter().flatten().map(away).fold(f32::MAX, f32::min);
+    (nearest * nearest..GONE * GONE).contains(&closest)
 }
 
 const _: () = assert!(MAX_ANIMALS + MAX_MONSTERS == MAX_MOBS);

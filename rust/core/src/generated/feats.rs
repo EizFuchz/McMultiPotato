@@ -32,15 +32,17 @@ pub const HUSBANDRY_TAME_AN_ANIMAL: usize = 25;
 pub const HUSBANDRY_MAKE_A_SIGN_GLOW: usize = 26;
 pub const HUSBANDRY_WAX_ON: usize = 27;
 pub const HUSBANDRY_WAX_OFF: usize = 28;
+pub const STORY_ENCHANT_ITEM: usize = 29;
+pub const ADVENTURE_THROW_TRIDENT: usize = 30;
 
-pub static FEATS: [Feat; 29] = [
+pub static FEATS: [Feat; 31] = [
     Feat {
         name: "story/root",
         key: "story.root",
         parent: None,
         icon: item::GRASS_BLOCK,
         frame: Frame::Task,
-        at: [0.0, 1.0],
+        at: [0.0, 1.25],
         points: 0,
     },
     Feat {
@@ -49,7 +51,7 @@ pub static FEATS: [Feat; 29] = [
         parent: Some(0),
         icon: item::WOODEN_PICKAXE,
         frame: Frame::Task,
-        at: [1.0, 1.0],
+        at: [1.0, 1.25],
         points: 0,
     },
     Feat {
@@ -58,7 +60,7 @@ pub static FEATS: [Feat; 29] = [
         parent: Some(1),
         icon: item::STONE_PICKAXE,
         frame: Frame::Task,
-        at: [2.0, 1.0],
+        at: [2.0, 1.25],
         points: 0,
     },
     Feat {
@@ -67,7 +69,7 @@ pub static FEATS: [Feat; 29] = [
         parent: Some(2),
         icon: item::IRON_INGOT,
         frame: Frame::Task,
-        at: [3.0, 1.0],
+        at: [3.0, 1.25],
         points: 0,
     },
     Feat {
@@ -94,7 +96,7 @@ pub static FEATS: [Feat; 29] = [
         parent: Some(3),
         icon: item::IRON_PICKAXE,
         frame: Frame::Task,
-        at: [4.0, 2.0],
+        at: [4.0, 2.5],
         points: 0,
     },
     Feat {
@@ -121,7 +123,7 @@ pub static FEATS: [Feat; 29] = [
         parent: Some(6),
         icon: item::DIAMOND,
         frame: Frame::Task,
-        at: [5.0, 2.0],
+        at: [5.0, 2.5],
         points: 0,
     },
     Feat {
@@ -139,7 +141,7 @@ pub static FEATS: [Feat; 29] = [
         parent: None,
         icon: item::MAP,
         frame: Frame::Task,
-        at: [0.0, 2.625],
+        at: [0.0, 3.375],
         points: 0,
     },
     Feat {
@@ -148,7 +150,7 @@ pub static FEATS: [Feat; 29] = [
         parent: Some(11),
         icon: item::IRON_SWORD,
         frame: Frame::Task,
-        at: [1.0, 1.25],
+        at: [1.0, 1.75],
         points: 0,
     },
     Feat {
@@ -193,7 +195,7 @@ pub static FEATS: [Feat; 29] = [
         parent: Some(11),
         icon: item::RED_BED,
         frame: Frame::Task,
-        at: [1.0, 3.0],
+        at: [1.0, 4.0],
         points: 0,
     },
     Feat {
@@ -202,7 +204,7 @@ pub static FEATS: [Feat; 29] = [
         parent: Some(11),
         icon: item::WATER_BUCKET,
         frame: Frame::Task,
-        at: [1.0, 4.0],
+        at: [1.0, 5.0],
         points: 0,
     },
     Feat {
@@ -293,6 +295,24 @@ pub static FEATS: [Feat; 29] = [
         icon: item::STONE_AXE,
         frame: Frame::Task,
         at: [2.0, 5.0],
+        points: 0,
+    },
+    Feat {
+        name: "story/enchant_item",
+        key: "story.enchant_item",
+        parent: Some(9),
+        icon: item::ENCHANTED_BOOK,
+        frame: Frame::Task,
+        at: [6.0, 3.0],
+        points: 0,
+    },
+    Feat {
+        name: "adventure/throw_trident",
+        key: "adventure.throw_trident",
+        parent: Some(12),
+        icon: item::TRIDENT,
+        frame: Frame::Task,
+        at: [2.0, 3.0],
         points: 0,
     },
 ];

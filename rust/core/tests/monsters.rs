@@ -803,7 +803,7 @@ fn monsters_come_at_night() {
     observe(&game, &mut client, 400, |mob| panic!("{mob:?}"));
 
     client.command("time set night");
-    let mut found = [0; 4];
+    let mut found = [0; Species::MONSTERS.len()];
     observe(&game, &mut client, 1200, |mob| {
         found[mob.species as usize - Species::Zombie as usize] += 1;
         let Pos { x, y, z } = mob.motion.spot.cell;
@@ -1099,6 +1099,7 @@ fn armour_protects_monsters() {
             kind,
             worn,
             breaks_doors: false,
+            has_shell: false,
         };
         dress(&site, &mob, gear);
         site.give(36, IRON_SWORD, 1);
@@ -1122,6 +1123,7 @@ fn monsters_drop_what_they_wear() {
         kind: 5,
         worn: 15,
         breaks_doors: false,
+        has_shell: false,
     };
     let mut dropped = Vec::new();
     for _ in 0..40 {
@@ -1167,6 +1169,7 @@ fn helmets_keep_the_sun_away_for_a_while() {
         kind: 0,
         worn: 3,
         breaks_doors: false,
+        has_shell: false,
     };
     dress(&site, &zombie, gear);
     let mut other = TestClient::on(&site.game, "Tester_2");
